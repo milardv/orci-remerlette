@@ -1,0 +1,83 @@
+import * as THREE from 'three';
+
+export interface Piste { id: number; name: string | null; difficulty: number; kind: 'downhill' | 'connection'; area: boolean; pts: [number, number][]; }
+export interface Lift { id: number; name: string; type: string; speed: number; length: number; occupancy: number; pts: [number, number, number][]; pylon: boolean[]; rise: number; }
+export interface Building { pts: [number, number][]; base: number; ground: number; wall: number; roof: number; floors: number | null; use: string | null; light: boolean; mat: string | null; }
+export interface World {
+  origin: { lat: number; lon: number; mLat: number; mLon: number };
+  near: { size: number; n: number; file: string };
+  far: { size: number; n: number; file: string };
+  sun: [number, number, number];
+  pistes: Piste[]; lifts: Lift[]; buildings: Building[];
+  peaks: { name: string; ele: number; x: number; z: number }[];
+  places: { name: string; x: number; z: number }[];
+  pois: { name: string; kind: string; x: number; z: number }[];
+  sources: string;
+}
+
+/** Grille d'altitudes carrée centrée sur l'origine, x vers l'est, z vers le sud. */
+export class HeightField {
+  readonly cell: number;
+  readonly half: number;
+  constructor(readonly data: Float32Array, readonly n: number, readonly size: number) {
+    this.cell = size / (n - 1);
+    this.half = size / 2;
+  }
+  /** Altitude interpolée sur les mêmes triangles que le maillage du terrain. */
+  height(x: number, z: number): number {
+    const n = this.n;
+    let fx = (x + this.half) / this.cell, fz = (z + this.half) / this.cell;
+    fx = Math.min(Math.max(fx, 0), n - 1.001); fz = Math.min(Math.max(fz, 0), n - 1.001);
+    const ix = fx | 0, iz = fz | 0, tx = fx - ix, tz = fz - iz;
+    const d = this.data, i = iz * n + ix;
+    const h00 = d[i], h10 = d[i + 1], h01 = d[i + n], h11 = d[i + n + 1];
+    // triangulation (a, c, b) / (b, c, d) de PlaneGeometry
+    if (tx + tz < 1) return h00 + (h10 - h00) * tx + (h01 - h00) * tz;
+    return h11 + (h01 - h11) * (1 - tx) + (h10 - h11) * (1 - tz);
+  }
+  /** Altitude bilinéaire lissée, pour les objets posés. */
+  smooth(x: number, z: number): number {
+    const n = this.n;
+    let fx = (x + this.half) / this.cell, fz = (z + this.half) / this.cell;
+    fx = Math.min(Math.max(fx, 0), n - 1.001); fz = Math.min(Math.max(fz, 0), n - 1.001);
+    const ix = fx | 0, iz = fz | 0, tx = fx - ix, tz = fz - iz, d = this.data, i = iz * n + ix;
+    return (d[i] * (1 - tx) + d[i + 1] * tx) * (1 - tz) + (d[i + n] * (1 - tx) + d[i + n + 1] * tx) * tz;
+  }
+  normal(x: number, z: number, out = new THREE.Vector3(), e = 1.5): THREE.Vector3 {
+    const hx = this.smooth(x + e, z) - this.smooth(x - e, z);
+    const hz = this.smooth(x, z + e) - this.smooth(x, z - e);
+    return out.set(-hx, 2 * e, -hz).normalize();
+  }
+  inside(x: number, z: number, margin = 0) { return Math.abs(x) < this.half - margin && Math.abs(z) < this.half - margin; }
+}
+
+export interface Loaded {
+  world: World; near: HeightField; far: HeightField; trees: Float32Array;
+  tex: { splat: THREE.Texture; light: THREE.Texture; normal: THREE.Texture; ortho: THREE.Texture; orthoFar: THREE.Texture; farNormal: THREE.Texture };
+}
+
+export async function loadWorld(onProgress: (f: number, label: string) => void): Promise<Loaded> {
+  const base = 'data/';
+  let done = 0; const total = 9;
+  const step = (label: string) => onProgress(++done / total, label);
+  const bin = async (f: string) => { const r = await fetch(base + f); const b = await r.arrayBuffer(); return new Float32Array(b); };
+  const loader = new THREE.TextureLoader();
+  const tex = (f: string, color = false) => new Promise<THREE.Texture>((res, rej) => loader.load(base + f, t => {
+    t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 4; t.generateMipmaps = true;
+    t.minFilter = THREE.LinearMipmapLinearFilter; res(t); step(f);
+  }, undefined, rej));
+  const world: World = await (await fetch(base + 'world.json')).json(); step('carte des pistes');
+  const [nearD, farD, trees, splat, light, normal, ortho, orthoFar, farNormal] = await Promise.all([
+    bin(world.near.file).then(d => { step('relief IGN'); return d; }),
+    bin(world.far.file),
+    bin('trees.bin'),
+    tex('splat.png'), tex('light.png'), tex('normal.png'), tex('ortho.jpg', true), tex('ortho-far.jpg', true), tex('far-normal.png'),
+  ]);
+  return {
+    world, trees,
+    near: new HeightField(nearD, world.near.n, world.near.size),
+    far: new HeightField(farD, world.far.n, world.far.size),
+    tex: { splat, light, normal, ortho, orthoFar, farNormal },
+  };
+}

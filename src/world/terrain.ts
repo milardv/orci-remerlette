@@ -1,0 +1,260 @@
+import * as THREE from 'three';
+import type { Loaded } from './data';
+import { NOISE_GLSL } from './noise';
+
+const CH = 64;            // mailles par bloc
+const LODS = 5;           // pas 1, 2, 4, 8, 16
+
+/** Géométrie d'un bloc : sommets en unités de maille, y = 1 pour la jupe. */
+function chunkGeometry(step: number): THREE.InstancedBufferGeometry {
+  const n = CH / step + 1;
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) pos.push(x * step, 0, z * step);
+  for (let z = 0; z < n - 1; z++) for (let x = 0; x < n - 1; x++) {
+    const a = z * n + x, b = a + 1, c = a + n, d = c + 1;
+    idx.push(a, c, b, b, c, d);
+  }
+  // jupes sur les 4 bords pour masquer les fissures entre niveaux de détail
+  const edge = (list: number[]) => {
+    const base = pos.length / 3;
+    for (const i of list) pos.push(pos[i * 3], 1, pos[i * 3 + 2]);
+    for (let k = 0; k < list.length - 1; k++) {
+      const a = list[k], b = list[k + 1], c = base + k, d = base + k + 1;
+      idx.push(a, b, c, b, d, c, a, c, b, b, c, d);
+    }
+  };
+  const top = [], bottom = [], left = [], right = [];
+  for (let i = 0; i < n; i++) { top.push(i); bottom.push((n - 1) * n + i); left.push(i * n); right.push(i * n + n - 1); }
+  edge(top); edge(bottom); edge(left); edge(right);
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return g;
+}
+
+export const SNOW_GLSL = /* glsl */`
+vec3 snowAlbedo(vec3 wp, vec4 sp, vec3 ortho, float slope, float dist, out float rough) {
+  float n1 = fbm(wp.xz * 0.045);
+  float n2 = noise(wp.xz * 0.6);
+  vec3 powder = vec3(0.86, 0.885, 0.93) * (0.95 + 0.05 * n1);
+  // piste damée : grain plus gris, sillons de dameuse dans la ligne de pente
+  vec3 groomed = vec3(0.83, 0.85, 0.89) * (0.96 + 0.04 * n2);
+  vec3 col = mix(powder, groomed, sp.r);
+  // traces de passages hors piste
+  float tracks = smoothstep(0.62, 0.7, noise(wp.xz * vec2(0.08, 0.5))) * (1.0 - sp.r) * 0.05;
+  col -= tracks;
+  // rocher et éboulis : couleur de l'orthophoto désaturée, neige accrochée sur les replats
+  float rk = sp.b * smoothstep(0.25, 0.6, slope + 0.25 * (n1 - 0.5));
+  rk = max(rk, smoothstep(0.62, 0.78, slope + 0.1 * (n2 - 0.5)));
+  vec3 rock = mix(vec3(dot(ortho, vec3(0.33))), ortho, 0.55) * 0.78;
+  col = mix(col, rock, clamp(rk, 0.0, 1.0));
+  // sous-bois : neige plus terne ; au loin, la masse sombre des forêts
+  col *= 1.0 - sp.g * 0.13;
+  col = mix(col, vec3(0.17, 0.2, 0.19), sp.g * smoothstep(250.0, 1800.0, dist) * 0.7);
+  // routes de station déneigées
+  col = mix(col, vec3(0.42, 0.41, 0.4) * (0.9 + 0.2 * n2), clamp(sp.a * 1.3 - 0.15, 0.0, 0.85));
+  rough = mix(mix(0.62, 0.5, sp.r), 0.9, rk);
+  return col;
+}
+`;
+
+export class Terrain {
+  readonly group = new THREE.Group();
+  readonly material: THREE.MeshStandardMaterial;
+  private meshes: THREE.Mesh[] = [];
+  private chunkAttr: THREE.InstancedBufferAttribute[] = [];
+  private minMax: Float32Array;
+  private nChunks: number;
+  private frustum = new THREE.Frustum();
+  private box = new THREE.Box3();
+  private m = new THREE.Matrix4();
+  uniforms: Record<string, THREE.IUniform>;
+
+  constructor(private L: Loaded) {
+    const hf = L.near;
+    this.nChunks = (hf.n - 1) / CH;
+    const heightTex = new THREE.DataTexture(hf.data, hf.n, hf.n, THREE.RedFormat, THREE.FloatType);
+    heightTex.minFilter = heightTex.magFilter = THREE.NearestFilter;
+    heightTex.needsUpdate = true;
+
+    this.minMax = new Float32Array(this.nChunks * this.nChunks * 2);
+    for (let cz = 0; cz < this.nChunks; cz++) for (let cx = 0; cx < this.nChunks; cx++) {
+      let lo = 1e9, hi = -1e9;
+      for (let z = 0; z <= CH; z += 4) for (let x = 0; x <= CH; x += 4) {
+        const v = hf.data[(cz * CH + z) * hf.n + cx * CH + x]; lo = Math.min(lo, v); hi = Math.max(hi, v);
+      }
+      const k = (cz * this.nChunks + cx) * 2; this.minMax[k] = lo - 30; this.minMax[k + 1] = hi + 5;
+    }
+
+    this.uniforms = {
+      uHeight: { value: heightTex }, uN: { value: hf.n }, uCell: { value: hf.cell }, uHalf: { value: hf.half },
+      uSplat: { value: L.tex.splat }, uLight: { value: L.tex.light }, uNormalT: { value: L.tex.normal }, uOrtho: { value: L.tex.ortho },
+      uSkirt: { value: 40 }, uSunVis: { value: 1 }, uTime: { value: 0 }, uSunDir: { value: new THREE.Vector3(...L.world.sun) },
+    };
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0 });
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, this.uniforms);
+      sh.vertexShader = sh.vertexShader
+        .replace('void main() {', `attribute vec2 aChunk; uniform sampler2D uHeight; uniform float uN, uCell, uHalf, uSkirt; varying vec3 vWP; varying float vSkirt;
+void main() {`)
+        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
+        .replace('#include <begin_vertex>', `
+          vec2 g = clamp(position.xz + aChunk, vec2(0.0), vec2(uN - 1.0));
+          float hgt = texelFetch(uHeight, ivec2(g), 0).r;
+          vec3 transformed = vec3(-uHalf + g.x * uCell, hgt - position.y * uSkirt, -uHalf + g.y * uCell);
+          vWP = transformed; vSkirt = position.y;`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('void main() {', `uniform sampler2D uSplat, uLight, uNormalT, uOrtho; uniform float uHalf, uSunVis, uTime; uniform vec3 uSunDir; varying vec3 vWP; varying float vSkirt;
+${NOISE_GLSL}
+${SNOW_GLSL}
+vec3 gWN; float gSunVis; float gAO; vec4 gSp;
+void main() {`)
+        .replace('#include <map_fragment>', `
+          vec2 tuv = (vWP.xz + uHalf) / (2.0 * uHalf);
+          gSp = texture(uSplat, tuv);
+          vec4 li = texture(uLight, tuv);
+          vec3 nt = texture(uNormalT, tuv).xyz;
+          vec3 wn = vec3(nt.x * 2.0 - 1.0, 0.0, nt.y * 2.0 - 1.0);
+          wn.y = sqrt(max(0.0, 1.0 - dot(wn.xz, wn.xz)));
+          float dist = length(vViewPosition);
+          // micro-relief de la neige, s'estompe au loin
+          float fade = 1.0 - smoothstep(30.0, 400.0, dist);
+          vec2 e = vec2(0.35, 0.0);
+          float a0 = 0.0, ax = 0.0, az = 0.0;
+          if (fade > 0.0) { a0 = fbm(vWP.xz * 0.35); ax = fbm((vWP.xz + e.xy) * 0.35); az = fbm((vWP.xz + e.yx) * 0.35); }
+          float corduroy = sin(dot(vWP.xz, normalize(vec2(-wn.z, wn.x) + 1e-4)) * 26.0) * gSp.r * (1.0 - smoothstep(6.0, 70.0, dist));
+          // ondulations de neige soufflée, visibles de loin
+          vec2 e2 = vec2(3.0, 0.0);
+          float far = 1.0 - smoothstep(600.0, 3000.0, dist);
+          float b0 = 0.0, bx = 0.0, bz = 0.0;
+          if (far > 0.0) { b0 = noise(vWP.xz * 0.03); bx = noise((vWP.xz + e2.xy) * 0.03); bz = noise((vWP.xz + e2.yx) * 0.03); }
+          wn = normalize(wn + vec3(a0 - ax, 0.0, a0 - az) * 1.8 * fade * (1.0 - gSp.r * 0.6)
+                            + vec3(b0 - bx, 0.0, b0 - bz) * 2.2 * far * (1.0 - gSp.r * 0.7)
+                            + vec3(wn.z, 0.0, -wn.x) * corduroy * 0.14);
+          gWN = wn;
+          gSunVis = mix(li.r, 1.0, 0.0) * uSunVis;
+          gAO = mix(0.55, 1.0, li.g);
+          float rough;
+          vec3 alb = snowAlbedo(vWP, gSp, texture(uOrtho, tuv).rgb, nt.z * 1.8, dist, rough);
+          diffuseColor.rgb = alb * (1.0 - corduroy * 0.035);
+          float gRough = rough;`)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
+        .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+          normal = normalize((viewMatrix * vec4(gWN, 0.0)).xyz);`)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          reflectedLight.directDiffuse *= gSunVis;
+          reflectedLight.directSpecular *= gSunVis;
+          // neige à l'ombre : forte lumière du ciel en altitude, teinte bleutée
+          reflectedLight.indirectDiffuse *= gAO * 2.3;
+          reflectedLight.indirectSpecular *= gAO;
+          // éclats de cristaux de neige au soleil
+          vec3 V = normalize(cameraPosition - vWP);
+          vec3 H = normalize(V + uSunDir);
+          vec2 cell = floor(vWP.xz * 9.0);
+          float r = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+          float glint = step(0.993, r) * pow(max(dot(gWN, H), 0.0), 40.0) * (1.0 - smoothstep(3.0, 45.0, length(vViewPosition)));
+          reflectedLight.directSpecular += vec3(glint * 6.0) * gSunVis * (1.0 - gSp.b);`);
+    };
+    this.material = mat;
+
+    for (let l = 0; l < LODS; l++) {
+      const g = chunkGeometry(1 << l);
+      const attr = new THREE.InstancedBufferAttribute(new Float32Array(this.nChunks * this.nChunks * 2), 2);
+      attr.setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute('aChunk', attr);
+      g.instanceCount = 0;
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.frustumCulled = false;
+      mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      this.group.add(mesh);
+      this.meshes.push(mesh); this.chunkAttr.push(attr);
+    }
+  }
+
+  /** Choisit le niveau de détail et filtre les blocs hors du champ. */
+  update(camera: THREE.PerspectiveCamera) {
+    const hf = this.L.near;
+    this.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.m);
+    const counts = new Array(LODS).fill(0);
+    const cs = CH * hf.cell;
+    const cp = camera.position;
+    for (let cz = 0; cz < this.nChunks; cz++) for (let cx = 0; cx < this.nChunks; cx++) {
+      const k = (cz * this.nChunks + cx) * 2;
+      const x0 = -hf.half + cx * cs, z0 = -hf.half + cz * cs;
+      this.box.min.set(x0, this.minMax[k], z0); this.box.max.set(x0 + cs, this.minMax[k + 1], z0 + cs);
+      if (!this.frustum.intersectsBox(this.box)) continue;
+      const d = this.box.distanceToPoint(cp);
+      const lod = d < 260 ? 0 : d < 750 ? 1 : d < 1700 ? 2 : d < 3600 ? 3 : 4;
+      const a = this.chunkAttr[lod].array as Float32Array;
+      a[counts[lod] * 2] = cx * CH; a[counts[lod] * 2 + 1] = cz * CH;
+      counts[lod]++;
+    }
+    for (let l = 0; l < LODS; l++) {
+      (this.meshes[l].geometry as THREE.InstancedBufferGeometry).instanceCount = counts[l];
+      this.chunkAttr[l].needsUpdate = true;
+      this.chunkAttr[l].clearUpdateRanges(); this.chunkAttr[l].addUpdateRange(0, counts[l] * 2);
+    }
+  }
+}
+
+/** Relief lointain (64 km) autour de la zone, version allégée du même ombrage. */
+export class FarTerrain {
+  readonly mesh: THREE.Mesh;
+  constructor(L: Loaded) {
+    const hf = L.far, n = hf.n;
+    const pos = new Float32Array(n * n * 3);
+    for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
+      const i = z * n + x;
+      pos[i * 3] = -hf.half + x * hf.cell; pos[i * 3 + 1] = hf.data[i] - 4; pos[i * 3 + 2] = -hf.half + z * hf.cell;
+    }
+    const idx = new Uint32Array((n - 1) * (n - 1) * 6);
+    let k = 0;
+    for (let z = 0; z < n - 1; z++) for (let x = 0; x < n - 1; x++) {
+      const a = z * n + x, b = a + 1, c = a + n, d = c + 1;
+      idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = d;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.computeBoundingSphere();
+    const nearHalf = L.near.half;
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 });
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uFarN = { value: L.tex.farNormal };
+      sh.uniforms.uOrthoF = { value: L.tex.orthoFar };
+      sh.uniforms.uFarHalf = { value: hf.half };
+      sh.uniforms.uNearHalf = { value: nearHalf };
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vWP;\nvoid main() {')
+        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0,1.0,0.0);')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = position;');
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', `uniform sampler2D uFarN, uOrthoF; uniform float uFarHalf, uNearHalf; varying vec3 vWP;
+${NOISE_GLSL}
+vec3 gWN; float gSun;
+void main() {
+  if (abs(vWP.x) < uNearHalf - 8.0 && abs(vWP.z) < uNearHalf - 8.0) discard;`)
+        .replace('#include <map_fragment>', `
+          vec2 tuv = (vWP.xz + uFarHalf) / (2.0 * uFarHalf);
+          vec4 fn = texture(uFarN, tuv);
+          vec3 wn = vec3(fn.x * 2.0 - 1.0, 0.0, fn.y * 2.0 - 1.0); wn.y = sqrt(max(0.0, 1.0 - dot(wn.xz, wn.xz)));
+          gWN = wn; gSun = fn.z;
+          float slope = 1.0 - wn.y;
+          vec3 ortho = texture(uOrthoF, tuv).rgb;
+          float n1 = fbm(vWP.xz * 0.004);
+          float snowLine = smoothstep(1050.0, 1350.0, vWP.y + n1 * 250.0);
+          vec3 col = vec3(0.95, 0.965, 0.99);
+          float rk = smoothstep(0.42, 0.6, slope + (n1 - 0.5) * 0.2);
+          col = mix(col, mix(vec3(dot(ortho, vec3(0.33))), ortho, 0.5) * 0.8, rk);
+          // forêts sombres saupoudrées de neige
+          col = mix(col, vec3(0.16, 0.2, 0.17), fn.w * 0.75);
+          col = mix(mix(ortho * 0.9, vec3(0.8, 0.82, 0.84), 0.45), col, snowLine);
+          diffuseColor.rgb = col;`)
+        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize((viewMatrix * vec4(gWN, 0.0)).xyz);')
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= gSun; reflectedLight.directSpecular *= gSun;');
+    };
+    this.mesh = new THREE.Mesh(g, mat);
+    this.mesh.receiveShadow = false;
+  }
+}

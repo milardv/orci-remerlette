@@ -1,0 +1,273 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { Building, Loaded } from './data';
+import { NOISE_GLSL } from './noise';
+
+function inPoly(pts: [number, number][], x: number, z: number) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    if ((pts[i][1] > z) !== (pts[j][1] > z) && x < (pts[j][0] - pts[i][0]) * (z - pts[i][1]) / (pts[j][1] - pts[i][1]) + pts[i][0]) inside = !inside;
+  }
+  return inside;
+}
+
+/** Rectangle englobant d'aire minimale (pour poser les toits à deux pans). */
+function minRect(pts: [number, number][]) {
+  let best = { area: Infinity, a: 0, cx: 0, cz: 0, w: 0, d: 0 };
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length];
+    const a = Math.atan2(z1 - z0, x1 - x0), c = Math.cos(a), s = Math.sin(a);
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const [x, z] of pts) { const u = x * c + z * s, v = -x * s + z * c; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    const area = (u1 - u0) * (v1 - v0);
+    if (area < best.area) {
+      const uc = (u0 + u1) / 2, vc = (v0 + v1) / 2;
+      best = { area, a, cx: uc * c - vc * s, cz: uc * s + vc * c, w: u1 - u0, d: v1 - v0 };
+    }
+  }
+  return best;
+}
+
+function style(b: Building, area: number): number {
+  if (b.light) return 3;                         // construction légère : bois brut
+  if (b.roof > 0 && area < 260) return 0;        // chalet
+  if (b.wall > 14 || area > 900) return 1;        // résidence de station
+  return 2;                                       // soubassement pierre, étage bois
+}
+
+export class Buildings {
+  readonly mesh: THREE.Mesh;
+  private grid = new Map<number, number[]>();
+  private polys: { pts: [number, number][]; minx: number; maxx: number; minz: number; maxz: number; top: number }[] = [];
+
+  constructor(L: Loaded) {
+    const parts: THREE.BufferGeometry[] = [];
+    for (const b of L.world.buildings) {
+      let pts = b.pts.slice();
+      // sens anti-horaire vu du dessus (x est, z sud)
+      let s = 0; for (let i = 0; i < pts.length; i++) { const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length]; s += x0 * z1 - x1 * z0; }
+      if (s > 0) pts = pts.reverse();
+      const area = Math.abs(s) / 2;
+      const st = style(b, area);
+      const top = b.ground + b.wall;
+      // étages réels (BD TOPO) pour caler fenêtres et balcons
+      // (la fiche IGN peut annoncer plus d'étages que la hauteur mesurée n'en permet : on garde 2,5 à 3,6 m par étage)
+      let floors = b.floors && b.floors > 0 ? b.floors : Math.round(b.wall / 2.9);
+      if (b.wall / Math.max(1, floors) < 2.5 || b.wall / Math.max(1, floors) > 3.6) floors = Math.round(b.wall / 2.9);
+      floors = Math.max(1, floors);
+      const fh = b.wall / floors;
+      // matériaux des murs BD TOPO : 1er chiffre = rez-de-chaussée, 2e = étages (1 pierre, 3 béton, 5 enduit, 6 bois…)
+      const mat = b.mat && /^\d\d$/.test(b.mat) ? +b.mat : 0;
+      const shop = b.use === 'Commercial et services' ? 1 : 0;
+      const info = [mat, shop, fh];
+      const pos: number[] = [], uvw: number[] = [], sty: number[] = [], inf: number[] = [];
+      const add = (geo: THREE.BufferGeometry, styleId: number) => {
+        const n = geo.attributes.position.count;
+        // v élevé : pas de neige « au pied du mur » sur balcons et toits
+        const w = new Float32Array(n * 2); for (let i = 0; i < n; i++) w[i * 2 + 1] = 10;
+        geo.setAttribute('aWall', new THREE.Float32BufferAttribute(w, 2));
+        geo.setAttribute('aStyle', new THREE.Float32BufferAttribute(new Float32Array(n).fill(styleId), 1));
+        const a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(info, i * 3);
+        geo.setAttribute('aInfo', new THREE.Float32BufferAttribute(a, 3));
+        if (geo.index) geo = geo.toNonIndexed();
+        geo.deleteAttribute('uv');
+        if (!geo.attributes.normal) geo.computeVertexNormals();
+        parts.push(geo);
+      };
+      let u = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length];
+        const len = Math.hypot(x1 - x0, z1 - z0);
+        const quad = [[x0, b.base, z0, u, b.base - b.ground], [x1, b.base, z1, u + len, b.base - b.ground], [x1, top, z1, u + len, b.wall], [x0, top, z0, u, b.wall]];
+        for (const k of [0, 2, 1, 0, 3, 2]) { const q = quad[k]; pos.push(q[0], q[1], q[2]); uvw.push(q[3], q[4]); sty.push(st); inf.push(...info); }
+        u += len;
+      }
+      // balcons filants des résidences de station, sur les façades au soleil
+      const resid = st === 1 && floors >= 3 && b.use !== 'Commercial et services' && !b.light;
+      if (resid) {
+        for (let i = 0; i < pts.length; i++) {
+          const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length];
+          const len = Math.hypot(x1 - x0, z1 - z0); if (len < 7) continue;
+          const tx = (x1 - x0) / len, tz = (z1 - z0) / len;
+          let nx = tz, nz = -tx;                     // normale extérieure (contour anti-horaire)
+          const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+          if (inPoly(pts, mx + nx * 0.5, mz + nz * 0.5)) { nx = -nx; nz = -nz; }
+          if (nz < -0.35) continue;                  // pas de balcons au nord
+          const yaw = Math.atan2(tx, tz);
+          for (let f = 1; f < floors; f++) {
+            const y = b.ground + f * fh - 0.12;
+            const slab = new THREE.BoxGeometry(0.18, 0.2, len - 0.8).rotateY(yaw).translate(mx + nx * 0.75, y, mz + nz * 0.75);
+            slab.scale(1, 1, 1);
+            const s2 = new THREE.BoxGeometry(1.5, 0.2, len - 0.8).rotateY(yaw).translate(mx + nx * 0.75, y, mz + nz * 0.75);
+            add(s2, 5);
+            const rail = new THREE.BoxGeometry(0.06, 1.0, len - 0.8).rotateY(yaw).translate(mx + nx * 1.48, y + 0.6, mz + nz * 1.48);
+            add(rail, 4);
+            // séparations entre logements
+            const nsep = Math.floor((len - 0.8) / 6.5);
+            for (let k = 1; k <= nsep; k++) {
+              const t = -((len - 0.8) / 2) + k * (len - 0.8) / (nsep + 1);
+              const sep = new THREE.BoxGeometry(1.4, fh - 0.25, 0.08).rotateY(yaw).translate(mx + nx * 0.75 + tx * t, y + (fh - 0.25) / 2 + 0.1, mz + nz * 0.75 + tz * t);
+              add(sep, 4);
+            }
+            void slab;
+          }
+        }
+      }
+      const walls = new THREE.BufferGeometry();
+      walls.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      walls.setAttribute('aWall', new THREE.Float32BufferAttribute(uvw, 2));
+      walls.setAttribute('aStyle', new THREE.Float32BufferAttribute(sty, 1));
+      walls.setAttribute('aInfo', new THREE.Float32BufferAttribute(inf, 3));
+      walls.computeVertexNormals();
+      parts.push(walls);
+
+      // toit
+      let roof: THREE.BufferGeometry;
+      const rr = b.roof > 0 ? minRect(pts) : null;
+      // grands immeubles de station : toits plats enneigés ; les pans restent aux chalets et petits collectifs
+      if (rr && Math.min(rr.w, rr.d) < 18) {
+        const r = rr;
+        const long = r.w >= r.d;
+        const L2 = (long ? r.w : r.d) / 2 + 0.9, W2 = (long ? r.d : r.w) / 2 + 1.0;
+        const h = Math.min(b.roof, W2 * 0.75, 5);
+        const shape = new THREE.Shape([new THREE.Vector2(-W2, 0), new THREE.Vector2(W2, 0), new THREE.Vector2(0, h)]);
+        roof = new THREE.ExtrudeGeometry(shape, { depth: L2 * 2, bevelEnabled: false });
+        roof.translate(0, 0, -L2);
+        // axe du faîtage = grand côté
+        roof.rotateY(-(r.a + (long ? 0 : Math.PI / 2)) + Math.PI / 2);
+        roof.translate(r.cx, top - 0.25, r.cz);
+        roof = roof.toNonIndexed();
+        roof.deleteAttribute('uv');
+      } else {
+        const contour = pts.map(([x, z]) => new THREE.Vector2(x, z));
+        const tris = THREE.ShapeUtils.triangulateShape(contour, []);
+        const p: number[] = [];
+        for (const t of tris) for (const k of [t[0], t[2], t[1]]) p.push(pts[k][0], top + 0.35, pts[k][1]);
+        roof = new THREE.BufferGeometry();
+        roof.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+        roof.computeVertexNormals();
+      }
+      add(roof, 9);
+
+      let minx = Infinity, maxx = -Infinity, minz = Infinity, maxz = -Infinity;
+      for (const [x, z] of pts) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); minz = Math.min(minz, z); maxz = Math.max(maxz, z); }
+      const id = this.polys.length;
+      this.polys.push({ pts, minx, maxx, minz, maxz, top: top + b.roof });
+      for (let gx = Math.floor(minx / 25); gx <= Math.floor(maxx / 25); gx++) for (let gz = Math.floor(minz / 25); gz <= Math.floor(maxz / 25); gz++) {
+        const k = ((gx + 1000) << 16) | (gz + 1000); let a = this.grid.get(k); if (!a) this.grid.set(k, a = []); a.push(id);
+      }
+    }
+    const g = mergeGeometries(parts, false)!;
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.85 });
+    const half = L.near.half, lightTex = L.tex.light;
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uLightT = { value: lightTex }; sh.uniforms.uHalf = { value: half };
+      sh.vertexShader = sh.vertexShader.replace('void main() {', `attribute vec2 aWall; attribute float aStyle; attribute vec3 aInfo; varying vec2 vWall; varying float vStyle; varying vec3 vWP; varying vec3 vN; varying vec3 vInfo;
+void main() { vWall = aWall; vStyle = aStyle; vWP = position; vN = normal; vInfo = aInfo;`);
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', `uniform sampler2D uLightT; uniform float uHalf; varying vec2 vWall; varying float vStyle; varying vec3 vWP; varying vec3 vN; varying vec3 vInfo;
+${NOISE_GLSL}
+vec3 matCol(float m, vec2 uv, vec3 wood, vec3 stucco, vec3 stone) {
+  if (m < 0.5) return vec3(-1.0);
+  if (m < 1.5 || (m > 1.5 && m < 2.5)) return stone;
+  if (m < 3.5) return vec3(0.66, 0.64, 0.6) * (0.88 + 0.12 * noise(uv * 1.5));   // béton
+  if (m < 4.5) return vec3(0.62, 0.36, 0.26);                                     // brique
+  if (m < 5.5) return stucco;                                                     // enduit
+  if (m < 6.5) return wood;
+  return stucco;
+}
+float gSun; float gRough; float gMetal;
+void main() {`)
+        .replace('#include <map_fragment>', `
+          gSun = texture(uLightT, (vWP.xz + uHalf) / (2.0 * uHalf)).r;
+          gRough = 0.85; gMetal = 0.0;
+          vec3 col;
+          float st = floor(vStyle + 0.5);
+          if (st > 8.0) {
+            // toit enneigé, rive sombre
+            float n = noise(vWP.xz * 0.7);
+            col = vec3(0.93, 0.95, 0.98) * (0.95 + 0.05 * n);
+            if (vN.y < 0.2) col = vec3(0.28, 0.2, 0.15);
+            gRough = 0.7;
+          } else {
+            float u = vWall.x, v = vWall.y;
+            float fh = max(2.4, vInfo.z);
+            float fl = floor(v / fh), fv = fract(v / fh), fu = fract(u / 3.1);
+            vec3 wood = vec3(0.36, 0.22, 0.13) * (0.85 + 0.25 * noise(vec2(u * 6.0, v * 0.4)));
+            wood *= 0.92 + 0.08 * step(0.5, fract(u * 5.0));
+            vec3 stucco = vec3(0.74, 0.68, 0.57) * (0.92 + 0.08 * noise(vec2(u, v) * 2.0));
+            vec3 stone = vec3(0.55, 0.52, 0.48) * (0.75 + 0.35 * noise(vec2(u * 2.5, v * 3.5)));
+            if (st < 0.5) col = fl < 1.0 ? stone : wood;
+            else if (st < 1.5) col = mod(fl, 2.0) < 1.0 && fl > 0.0 ? mix(stucco, wood, 0.0) : stucco;
+            else if (st < 2.5) col = fl < 1.0 ? stone : wood;
+            else if (st < 3.5) col = wood * 0.85;
+            else if (st < 4.5) {
+              // garde-corps et séparations bois des balcons, lames verticales
+              col = vec3(0.3, 0.19, 0.11) * (0.75 + 0.3 * step(0.3, fract(u * 7.0 + vWP.x * 0.0)));
+              if (vN.y > 0.7) col = vec3(0.92, 0.94, 0.97);
+            } else if (st < 5.5) {
+              col = vec3(0.8, 0.8, 0.78);
+              if (vN.y > 0.7) col = vec3(0.93, 0.95, 0.98);
+            }
+            // matériaux réels quand la BD TOPO les donne
+            if (st < 2.5) {
+              float m0 = floor(vInfo.x / 10.0), m1 = mod(vInfo.x, 10.0);
+              vec3 c0 = matCol(m0, vec2(u, v), wood, stucco, stone);
+              vec3 c1 = matCol(m1 > 0.5 ? m1 : m0, vec2(u, v), wood, stucco, stone);
+              if (c0.x >= 0.0) col = fl < 1.0 ? c0 : c1;
+            }
+            // fenêtres
+            float win = step(0.3, fu) * step(fu, 0.72) * step(0.28, fv) * step(fv, 0.85) * step(0.0, v);
+            // résidences : portes-fenêtres sur les balcons ; commerces : vitrines au rez-de-chaussée
+            if (st > 0.5 && st < 1.5 && fl > 0.0) win = step(0.26, fu) * step(fu, 0.74) * step(0.06, fv) * step(fv, 0.84);
+            if (vInfo.y > 0.5 && fl < 1.0) win = step(0.06, fu) * step(fu, 0.94) * step(0.08, fv) * step(fv, 0.82);
+            if (st > 2.5) win = 0.0;
+            if (win > 0.5) {
+              col = vec3(0.07, 0.09, 0.12) + 0.16 * vec3(0.55, 0.65, 0.75) * smoothstep(0.4, 0.95, fv);
+              gRough = 0.15; gMetal = 0.2;
+            }
+            // encadrement
+            float fr = (step(0.27, fu) * step(fu, 0.75) * step(0.25, fv) * step(fv, 0.88)) - win;
+            if (fr > 0.5) col = st < 0.5 || st > 1.5 ? vec3(0.9, 0.88, 0.84) : vec3(0.25, 0.17, 0.11);
+            if (win > 0.5 && vInfo.y > 0.5 && fl < 1.0) col = vec3(0.55, 0.45, 0.3) * (0.6 + 0.4 * fv);   // vitrine éclairée
+            // neige au pied des murs
+            col = mix(vec3(0.92, 0.94, 0.97), col, smoothstep(-0.2, 0.5, v));
+          }
+          diffuseColor.rgb = col;`)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gMetal;')
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= gSun; reflectedLight.directSpecular *= gSun;');
+    };
+    this.mesh = new THREE.Mesh(g, mat);
+    this.mesh.castShadow = true; this.mesh.receiveShadow = true;
+  }
+
+  /** Repousse un point hors des bâtiments. Renvoie la normale de sortie si collision. */
+  collide(p: THREE.Vector3, r: number): THREE.Vector3 | null {
+    const k = ((Math.floor(p.x / 25) + 1000) << 16) | (Math.floor(p.z / 25) + 1000);
+    const ids = this.grid.get(k); if (!ids) return null;
+    for (const id of ids) {
+      const b = this.polys[id];
+      if (p.x < b.minx - r || p.x > b.maxx + r || p.z < b.minz - r || p.z > b.maxz + r || p.y > b.top) continue;
+      // point dans le polygone ?
+      let inside = false; const pts = b.pts;
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        if ((pts[i][1] > p.z) !== (pts[j][1] > p.z) && p.x < (pts[j][0] - pts[i][0]) * (p.z - pts[i][1]) / (pts[j][1] - pts[i][1]) + pts[i][0]) inside = !inside;
+      }
+      // arête la plus proche
+      let best = Infinity, nx = 0, nz = 0, cx = 0, cz = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length];
+        const dx = x1 - x0, dz = z1 - z0, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((p.x - x0) * dx + (p.z - z0) * dz) / l2));
+        const qx = x0 + dx * t, qz = z0 + dz * t, d = Math.hypot(p.x - qx, p.z - qz);
+        if (d < best) { best = d; cx = qx; cz = qz; }
+      }
+      if (!inside && best > r) continue;
+      nx = p.x - cx; nz = p.z - cz; const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
+      if (inside) { nx = -nx; nz = -nz; }
+      p.x = cx + nx * r; p.z = cz + nz * r;
+      return new THREE.Vector3(nx, 0, nz);
+    }
+    return null;
+  }
+}

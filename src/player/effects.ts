@@ -1,0 +1,171 @@
+import * as THREE from 'three';
+import type { HeightField } from '../world/data';
+import type { Skier } from './skier';
+
+const N = 900;
+const TRACK = 700;
+const AIR = 700, AIR_BOX = 36;
+
+function sprite() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,0.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
+/** Gerbes de neige sous les skis et traces laissées dans la neige. */
+export class Effects {
+  private pos = new Float32Array(N * 3);
+  private vel = new Float32Array(N * 3);
+  private life = new Float32Array(N);
+  private geo = new THREE.BufferGeometry();
+  private next = 0;
+  private trackGeo = new THREE.BufferGeometry();
+  private samples: { l: THREE.Vector3; r: THREE.Vector3; side: THREE.Vector3; a: number }[] = [];
+  private lastSample = new THREE.Vector3(1e9, 0, 0);
+  private tmp = new THREE.Vector3(); private side = new THREE.Vector3();
+  // cristaux de neige en suspension autour de la caméra, étirés par la vitesse
+  private airP = new Float32Array(AIR * 3);
+  private airGeo = new THREE.BufferGeometry();
+  private airMat: THREE.LineBasicMaterial;
+
+  constructor(scene: THREE.Scene, private hf: HeightField) {
+    this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute('alpha', new THREE.BufferAttribute(this.life, 1).setUsage(THREE.DynamicDrawUsage));
+    const mat = new THREE.PointsMaterial({ size: 0.3, map: sprite(), transparent: true, depthWrite: false, sizeAttenuation: true });
+    mat.color.setScalar(1.9); // matériau non éclairé : compenser l'exposition
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute float alpha; varying float vA;\nvoid main() { vA = alpha;')
+        .replace('gl_PointSize = size;', 'gl_PointSize = size * (0.6 + (1.0 - vA) * 1.6);');
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vA;\nvoid main() {')
+        .replace('#include <premultiplied_alpha_fragment>', 'gl_FragColor.a *= clamp(vA * 1.6, 0.0, 1.0);\n#include <premultiplied_alpha_fragment>');
+    };
+    const pts = new THREE.Points(this.geo, mat); pts.frustumCulled = false;
+    scene.add(pts);
+
+    const tp = new Float32Array(TRACK * 2 * 2 * 3), ta = new Float32Array(TRACK * 2 * 2);
+    this.trackGeo.setAttribute('position', new THREE.BufferAttribute(tp, 3).setUsage(THREE.DynamicDrawUsage));
+    this.trackGeo.setAttribute('alpha', new THREE.BufferAttribute(ta, 1).setUsage(THREE.DynamicDrawUsage));
+    const idx: number[] = [];
+    for (let s = 0; s < 2; s++) for (let i = 0; i < TRACK - 1; i++) {
+      const a = (s * TRACK + i) * 2, b = a + 1, c = a + 2, d = a + 3;
+      idx.push(a, c, b, b, c, d);
+    }
+    this.trackGeo.setIndex(idx);
+    this.trackGeo.setDrawRange(0, 0);
+    const tm = new THREE.MeshBasicMaterial({ color: 0x8fa6c4, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    tm.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute float alpha; varying float vA;\nvoid main() { vA = alpha;');
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vA;\nvoid main() {')
+        .replace('#include <opaque_fragment>', 'diffuseColor.a = vA * 0.2;\n#include <opaque_fragment>');
+    };
+    const tr = new THREE.Mesh(this.trackGeo, tm); tr.frustumCulled = false; tr.renderOrder = 1;
+    scene.add(tr);
+
+    for (let i = 0; i < AIR * 3; i++) this.airP[i] = (Math.random() - 0.5) * AIR_BOX;
+    this.airGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(AIR * 6), 3).setUsage(THREE.DynamicDrawUsage));
+    this.airMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+    this.airMat.color.setScalar(2.2);
+    const air = new THREE.LineSegments(this.airGeo, this.airMat); air.frustumCulled = false; air.renderOrder = 2;
+    scene.add(air);
+  }
+
+  private emit(p: THREE.Vector3, v: THREE.Vector3) {
+    const i = this.next; this.next = (this.next + 1) % N;
+    this.pos[i * 3] = p.x; this.pos[i * 3 + 1] = p.y; this.pos[i * 3 + 2] = p.z;
+    this.vel[i * 3] = v.x; this.vel[i * 3 + 1] = v.y; this.vel[i * 3 + 2] = v.z;
+    this.life[i] = 0.6 + Math.random() * 0.6;
+  }
+
+  update(dt: number, sk: Skier, active: boolean) {
+    // gerbes
+    if (active && !sk.airborne && sk.fallen <= 0 && sk.speed > 3) {
+      const f = sk.forward(this.tmp);
+      const side = this.side.set(f.z, 0, -f.x);   // droite
+      const rate = (sk.skid * 220 + sk.carveLoad * 70 + sk.powder * sk.speed * 9) * dt;
+      for (let k = 0; k < rate; k++) {
+        const outward = sk.edge > 0 ? -1 : 1;
+        const base = new THREE.Vector3().copy(sk.pos).addScaledVector(f, -0.5 + Math.random() * 0.6).addScaledVector(side, (Math.random() - 0.5) * 0.4);
+        base.y += 0.05;
+        const v = new THREE.Vector3().copy(sk.vel).multiplyScalar(0.35 + Math.random() * 0.3)
+          .addScaledVector(side, outward * (1 + sk.skid * 4) * Math.random())
+          .add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.8 + Math.random() * (1.5 + sk.powder * 2.5), (Math.random() - 0.5) * 1.2));
+        this.emit(base, v);
+      }
+    }
+    for (let i = 0; i < N; i++) {
+      if (this.life[i] <= 0) continue;
+      this.life[i] -= dt;
+      this.vel[i * 3 + 1] -= 6 * dt;
+      const drag = 1 - 2.2 * dt;
+      this.vel[i * 3] *= drag; this.vel[i * 3 + 1] *= drag; this.vel[i * 3 + 2] *= drag;
+      this.pos[i * 3] += this.vel[i * 3] * dt; this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt; this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
+      if (this.life[i] <= 0) this.pos[i * 3 + 1] = -1e4;
+    }
+    this.geo.attributes.position.needsUpdate = true;
+    (this.geo.attributes.alpha as THREE.BufferAttribute).needsUpdate = true;
+
+    // traces
+    if (active && !sk.airborne && sk.fallen <= 0 && sk.pos.distanceTo(this.lastSample) > 0.45) {
+      this.lastSample.copy(sk.pos);
+      const f = sk.forward(this.tmp).clone();
+      const side = new THREE.Vector3(f.z, 0, -f.x);
+      const l = sk.pos.clone().addScaledVector(side, -0.12), r = sk.pos.clone().addScaledVector(side, 0.12);
+      l.y = this.hf.height(l.x, l.z) + 0.02; r.y = this.hf.height(r.x, r.z) + 0.02;
+      this.samples.push({ l, r, side, a: 0.35 + sk.powder * 0.65 + sk.carveLoad * 0.3 });
+      if (this.samples.length > TRACK) this.samples.shift();
+      this.rebuildTracks();
+    } else if (active && (sk.airborne || sk.fallen > 0)) {
+      // coupure de la trace
+      if (this.samples.length && this.samples[this.samples.length - 1].a > 0) {
+        const last = this.samples[this.samples.length - 1];
+        this.samples.push({ l: last.l, r: last.r, side: last.side, a: 0 });
+      }
+      this.lastSample.set(1e9, 0, 0);
+    }
+  }
+
+  /** Cristaux en l'air : fixes dans le monde, ils défilent et s'étirent avec la vitesse. */
+  updateAir(dt: number, cam: THREE.Vector3, vel: THREE.Vector3, intensity: number) {
+    const speed = vel.length();
+    const show = THREE.MathUtils.smoothstep(speed, 6, 22) * intensity;
+    this.airMat.opacity = 0.5 * show;
+    if (show <= 0.001) return;
+    const out = this.airGeo.attributes.position.array as Float32Array;
+    const h = AIR_BOX / 2, stretch = 0.045 * Math.min(1.5, intensity);
+    for (let i = 0; i < AIR; i++) {
+      const k = i * 3;
+      // légère chute et dérive du vent
+      this.airP[k] += 0.4 * dt; this.airP[k + 1] -= 0.25 * dt;
+      for (let a = 0; a < 3; a++) {
+        const c = a === 0 ? cam.x : a === 1 ? cam.y : cam.z;
+        let x = this.airP[k + a] - c;
+        x = ((x + h) % AIR_BOX + AIR_BOX) % AIR_BOX - h;
+        this.airP[k + a] = c + x;
+      }
+      out[k * 2] = this.airP[k]; out[k * 2 + 1] = this.airP[k + 1]; out[k * 2 + 2] = this.airP[k + 2];
+      out[k * 2 + 3] = this.airP[k] - vel.x * stretch; out[k * 2 + 4] = this.airP[k + 1] - vel.y * stretch; out[k * 2 + 5] = this.airP[k + 2] - vel.z * stretch;
+    }
+    this.airGeo.attributes.position.needsUpdate = true;
+  }
+
+  private rebuildTracks() {
+    const p = this.trackGeo.attributes.position.array as Float32Array;
+    const a = this.trackGeo.attributes.alpha.array as Float32Array;
+    const n = this.samples.length;
+    for (let s = 0; s < 2; s++) for (let i = 0; i < n; i++) {
+      const sm = this.samples[i], c = s ? sm.r : sm.l, w = 0.04;
+      const k = (s * TRACK + i) * 2;
+      p[k * 3] = c.x - sm.side.x * w; p[k * 3 + 1] = c.y; p[k * 3 + 2] = c.z - sm.side.z * w;
+      p[k * 3 + 3] = c.x + sm.side.x * w; p[k * 3 + 4] = c.y; p[k * 3 + 5] = c.z + sm.side.z * w;
+      const fade = Math.min(1, i / 60) * sm.a;
+      a[k] = fade; a[k + 1] = fade;
+    }
+    // le second ruban commence à TRACK : on dessine tout, les sommets non remplis restent à alpha 0
+    this.trackGeo.setDrawRange(0, (TRACK * 2 - 2) * 6);
+    this.trackGeo.attributes.position.needsUpdate = true;
+    this.trackGeo.attributes.alpha.needsUpdate = true;
+  }
+}

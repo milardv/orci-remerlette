@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Orcières Merlette 1850 — Ski</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><path d='M4 54 26 14l12 20 8-10 14 30Z' fill='%23fff' stroke='%23163a63' stroke-width='4'/></svg>" />
+</head>
+<body>
+  <canvas id="gl"></canvas>
+
+  <div id="loading" class="screen">
+    <div class="brand">
+      <div class="kicker">Hautes-Alpes · Champsaur</div>
+      <h1>Orcières<span>Merlette 1850</span></h1>
+    </div>
+    <div class="load-bar"><i id="load-fill"></i></div>
+    <div id="load-label" class="load-label">Chargement du relief…</div>
+  </div>
+
+  <div id="menu" class="screen hidden">
+    <div class="menu-col">
+      <div class="brand small">
+        <div class="kicker">Hautes-Alpes · Février</div>
+        <h1>Orcières<span>Merlette 1850</span></h1>
+      </div>
+      <nav class="menu-nav">
+        <button data-action="play" class="primary">Skier</button>
+        <button data-action="options">Options</button>
+        <button data-action="credits">Sources</button>
+      </nav>
+      <div class="menu-foot">Domaine 1 850 – 2 650 m · <span id="stat-pistes"></span> pistes · <span id="stat-lifts"></span> remontées</div>
+    </div>
+    <div class="menu-panel hidden" id="panel-play">
+      <h2>Point de départ</h2>
+      <div id="starts" class="starts"></div>
+    </div>
+    <div class="menu-panel hidden" id="panel-credits">
+      <h2>Sources</h2>
+      <p id="sources"></p>
+      <p class="hint">Reconstitution non officielle à usage personnel. Façades, sièges et skieur sont modélisés, pas relevés.</p>
+    </div>
+  </div>
+
+  <div id="hud" class="hidden">
+    <div id="speedfx" class="speedfx"></div>
+    <div id="piste" class="piste"><i></i><div><b>—</b><small></small></div></div>
+    <div class="mini"><canvas id="minimap" width="230" height="230"></canvas></div>
+    <div class="speedo">
+      <div class="spd"><b id="spd">0</b><small>km/h</small></div>
+      <div id="energy" class="energy"><span id="energy-label">Énergie</span><i><b id="energy-fill"></b></i></div>
+      <div class="meta"><span id="alt">0 m</span><span id="vmax">max 0 km/h</span><span id="dist">0,0 km</span></div>
+    </div>
+    <div id="prompt" class="prompt hidden"></div>
+    <div id="ride" class="ride hidden">
+      <div class="ride-top"><b id="ride-name"></b><span id="ride-eta"></span></div>
+      <div class="ride-bar"><i id="ride-fill"></i></div>
+      <div class="ride-hint" id="ride-hint"></div>
+    </div>
+    <div id="toast" class="toast"></div>
+    <div id="banner" class="banner"><i></i><div><b></b><small></small></div></div>
+    <div id="cam-label" class="cam-label"></div>
+  </div>
+
+  <div id="pause" class="screen dim hidden">
+    <div class="pause-box">
+      <h2>Pause</h2>
+      <button data-action="resume" class="primary">Reprendre</button>
+      <button data-action="options">Options</button>
+      <button data-action="map">Plan des pistes</button>
+      <button data-action="respawn">Revenir au départ</button>
+      <button data-action="quit">Menu principal</button>
+    </div>
+  </div>
+
+  <div id="options" class="screen dim hidden">
+    <div class="opt-box">
+      <div class="opt-head">
+        <h2>Options</h2>
+        <nav class="opt-tabs">
+          <button data-tab="gfx" class="on">Graphismes</button>
+          <button data-tab="cam">Caméra</button>
+          <button data-tab="keys">Commandes</button>
+          <button data-tab="snd">Sons</button>
+        </nav>
+      </div>
+      <div id="opt-body" class="opt-body"></div>
+      <div class="opt-foot"><button id="opt-back">Retour</button><span>Échap pour revenir</span></div>
+    </div>
+  </div>
+
+  <div id="bigmap" class="screen dim hidden">
+    <div class="map-wrap">
+      <div class="map-head"><h2>Plan des pistes</h2><span>Cliquez une remontée pour vous y rendre · <kbd>M</kbd> fermer</span></div>
+      <div class="map-view"><canvas id="mapcanvas"></canvas></div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

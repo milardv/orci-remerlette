@@ -1,0 +1,77 @@
+/** Réglages persistants (graphismes, caméra, commandes, sons). */
+export type Action = 'left' | 'right' | 'forward' | 'brake' | 'tuck' | 'jump' | 'lift' | 'fast' | 'skip' | 'camera' | 'camReset' | 'map' | 'respawn';
+
+export const ACTIONS: { id: Action; label: string }[] = [
+  { id: 'left', label: 'Virer à gauche' },
+  { id: 'right', label: 'Virer à droite' },
+  { id: 'tuck', label: 'Schuss (position œuf)' },
+  { id: 'forward', label: 'Avancer (bâtons)' },
+  { id: 'brake', label: 'Freiner' },
+  { id: 'jump', label: 'Sauter' },
+  { id: 'lift', label: 'Prendre la remontée' },
+  { id: 'fast', label: 'Accélérer la remontée' },
+  { id: 'skip', label: 'Arriver en haut' },
+  { id: 'camera', label: 'Changer de caméra' },
+  { id: 'camReset', label: 'Recentrer la caméra' },
+  { id: 'map', label: 'Plan des pistes' },
+  { id: 'respawn', label: 'Revenir au départ' },
+];
+
+export const DEFAULT_BINDINGS: Record<Action, string[]> = {
+  left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'],
+  tuck: ['ShiftLeft', 'ShiftRight'], forward: ['ArrowUp', 'KeyW'], brake: ['ArrowDown', 'KeyS'],
+  jump: ['Space', ''], lift: ['KeyE', 'Enter'], fast: ['KeyF', ''], skip: ['Tab', ''],
+  camera: ['KeyC', ''], camReset: ['KeyV', ''], map: ['KeyM', ''], respawn: ['KeyR', ''],
+};
+
+export interface Settings {
+  quality: number;        // 0 légère, 1 équilibrée, 2 élevée
+  renderScale: number;    // part de la résolution maximale
+  adaptive: boolean;      // baisse la résolution si les images/s chutent
+  shadows: boolean;
+  pisteHelpers: boolean;  // bordures de piste lumineuses autour du joueur
+  fov: number;
+  camDistance: number;    // multiplicateur
+  camAutoCenter: boolean;
+  mouseSens: number;
+  invertY: boolean;
+  steerSens: number;      // vitesse de montée de la commande clavier
+  speedFx: number;        // intensité des effets de vitesse
+  master: number; sfx: number; ambience: number; music: number;
+  bindings: Record<Action, string[]>;
+}
+
+const DEFAULTS: Settings = {
+  quality: 1, renderScale: 1, adaptive: true, shadows: true, pisteHelpers: true, fov: 62, camDistance: 1, camAutoCenter: true, mouseSens: 1, invertY: false, steerSens: 1, speedFx: 1,
+  master: 0.8, sfx: 1, ambience: 0.7, music: 0.5,
+  bindings: DEFAULT_BINDINGS,
+};
+
+function load(): Settings {
+  try {
+    const s = JSON.parse(localStorage.getItem('om.settings') ?? '{}');
+    if (s.quality === undefined && localStorage.getItem('om.quality')) s.quality = Number(localStorage.getItem('om.quality'));
+    return { ...DEFAULTS, ...s, bindings: { ...DEFAULT_BINDINGS, ...(s.bindings ?? {}) } };
+  } catch { return structuredClone(DEFAULTS); }
+}
+
+export const settings: Settings = load();
+const listeners: (() => void)[] = [];
+export function saveSettings() { localStorage.setItem('om.settings', JSON.stringify(settings)); listeners.forEach(f => f()); }
+export function onSettings(f: () => void) { listeners.push(f); }
+export function resetBindings() { settings.bindings = structuredClone(DEFAULT_BINDINGS); saveSettings(); }
+
+/** Libellé d'une touche selon la disposition du clavier (AZERTY affiche Q pour KeyA). */
+let layout: Map<string, string> | null = null;
+(navigator as unknown as { keyboard?: { getLayoutMap(): Promise<Map<string, string>> } }).keyboard?.getLayoutMap().then(m => { layout = m; }).catch(() => { });
+const NAMES: Record<string, string> = {
+  ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Space: 'Espace', ShiftLeft: 'Maj', ShiftRight: 'Maj dr.',
+  ControlLeft: 'Ctrl', ControlRight: 'Ctrl dr.', AltLeft: 'Alt', Tab: 'Tab', Enter: 'Entrée', Escape: 'Échap', Backspace: 'Retour',
+};
+export function keyLabel(code: string): string {
+  if (!code) return '—';
+  if (NAMES[code]) return NAMES[code];
+  const l = layout?.get(code);
+  if (l) return l.toUpperCase();
+  return code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Pavé ');
+}

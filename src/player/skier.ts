@@ -1,0 +1,240 @@
+import * as THREE from 'three';
+import type { HeightField } from '../world/data';
+
+export interface SkiInput { steer: number; tuck: boolean; brake: boolean; jumpHeld: boolean; push: boolean; }
+
+export interface SkiEnv {
+  hf: HeightField;
+  groomed(x: number, z: number): number;           // 0 hors piste (poudreuse) .. 1 damé
+  obstacle(p: THREE.Vector3, r: number): THREE.Vector3 | null; // normale de sortie si collision
+}
+
+const G = 9.81, MASS = 82, RHO = 0.98;
+const R_SIDECUT = 15;          // rayon de taille des skis (m)
+const EDGE_MAX = 1.08;         // ~62°
+
+/** Physique du skieur : masse ponctuelle sur le relief, skis orientés, carving / dérapage, traînée de l'air. */
+export class Skier {
+  pos = new THREE.Vector3();
+  vel = new THREE.Vector3();
+  heading = 0;                 // direction des skis : (sin h, 0, cos h)
+  edge = 0;                    // angle de prise de carre, > 0 = virage à droite
+  crouch = 0.3;
+  airborne = false;
+  airTime = 0;
+  fallen = 0;                  // temps restant au sol après une chute
+  normal = new THREE.Vector3(0, 1, 0);
+  // télémétrie pour le son et l'animation
+  carveLoad = 0; skid = 0; speed = 0; powder = 0; landed = 0; crashed = 0; brakeSide = 1; poling = 0;
+  tuckAmt = 0;                 // 0 debout .. 1 position œuf
+  polePhase = -1;              // cycle de poussée sur les bâtons (0..1), -1 au repos
+  slope = 0;                   // inclinaison de la pente (rad)
+  jumpCharge = 0;              // 0..1 tant qu'Espace est maintenu
+  stamina = 1;                 // énergie pour pousser sur les bâtons
+  impact = 0;                  // force de la dernière réception (0..1)
+  popped = 0;                  // impulsion de saut récente (animation)
+  maxSpeed = 0; distance = 0; drop = 0;
+
+  private s = new THREE.Vector3(); private l = new THREE.Vector3(); private gt = new THREE.Vector3();
+  private a = new THREE.Vector3(); private tmp = new THREE.Vector3();
+
+  constructor(private env: SkiEnv) {}
+
+  place(x: number, z: number, heading: number) {
+    this.pos.set(x, this.env.hf.height(x, z), z);
+    this.vel.set(0, 0, 0); this.heading = heading; this.edge = 0; this.airborne = false; this.fallen = 0;
+  }
+
+  forward(out = new THREE.Vector3()) { return out.set(Math.sin(this.heading), 0, Math.cos(this.heading)); }
+
+  update(dt: number, inp: SkiInput) {
+    const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
+    const h = dt / steps;
+    this.landed = Math.max(0, this.landed - dt);
+    this.popped = Math.max(0, this.popped - dt);
+    if (this.polePhase < 0) this.stamina = Math.min(1, this.stamina + dt * (this.speed < 1 ? 0.16 : 0.1));
+    this.crashed = Math.max(0, this.crashed - dt);
+    for (let i = 0; i < steps; i++) this.step(h, inp);
+    this.speed = this.vel.length();
+    this.maxSpeed = Math.max(this.maxSpeed, this.speed);
+  }
+
+  private step(dt: number, inp: SkiInput) {
+    const hf = this.env.hf, p = this.pos, v = this.vel;
+    if (this.fallen > 0) {
+      // glissade sur le dos jusqu'à l'arrêt
+      this.fallen -= dt;
+      const n = hf.normal(p.x, p.z, this.normal);
+      this.gt.set(0, -G, 0).addScaledVector(n, G * n.y);
+      v.addScaledVector(this.gt, dt * 0.6).multiplyScalar(Math.max(0, 1 - 2.2 * dt));
+      p.addScaledVector(v, dt);
+      p.y = hf.height(p.x, p.z);
+      if (this.fallen <= 0) { v.set(0, 0, 0); this.edge = 0; }
+      return;
+    }
+
+    const ground = hf.height(p.x, p.z);
+    if (this.airborne) {
+      this.airTime += dt;
+      v.y -= G * dt;
+      const sp = v.length();
+      this.tuckAmt += ((inp.tuck ? 1 : 0) - this.tuckAmt) * Math.min(1, 5 * dt);
+      v.addScaledVector(v, -0.5 * RHO * THREE.MathUtils.lerp(0.55, 0.26, this.tuckAmt) / MASS * sp * dt);
+      // en l'air : rotation volontaire, sinon les skis se réalignent doucement sur la trajectoire
+      if (Math.abs(inp.steer) > 0.1) this.heading -= inp.steer * 2.2 * dt;
+      else if (Math.hypot(v.x, v.z) > 2) {
+        let d = Math.atan2(v.x, v.z) - this.heading; d = Math.atan2(Math.sin(d), Math.cos(d));
+        this.heading += THREE.MathUtils.clamp(d, -1.2 * dt, 1.2 * dt);
+      }
+      // on se regroupe en l'air, on tend les jambes avant de toucher
+      this.crouch += ((this.airTime < 0.15 ? 0.15 : 0.55) - this.crouch) * Math.min(1, 6 * dt);
+      p.addScaledVector(v, dt);
+      const g2 = hf.height(p.x, p.z);
+      if (p.y <= g2) {
+        p.y = g2;
+        const n = hf.normal(p.x, p.z, this.normal);
+        const vn = v.dot(n);
+        const impact = -vn;
+        v.addScaledVector(n, -vn);
+        this.airborne = false;
+        // réception : skis dans l'axe de la vitesse ?
+        const f = this.forward(this.tmp); const vh = Math.hypot(v.x, v.z) || 1;
+        const align = Math.abs((f.x * v.x + f.z * v.z) / vh);
+        // la poudreuse amortit ; un saut qui retombe dans la pente est doux, sur le plat il est dur
+        const tol = 1 + 0.4 * (1 - this.env.groomed(p.x, p.z));
+        this.impact = Math.min(1, impact / (9 * tol));
+        if (this.airTime > 0.15) this.landed = 0.25 + this.impact * 0.3;
+        if (impact > 12.5 * tol || (vh > 7 && align < 0.55 && this.airTime > 0.3)) this.crash();
+        else v.multiplyScalar(1 - Math.min(0.3, impact * 0.018 / tol));
+        this.airTime = 0;
+      }
+      this.drop = Math.max(this.drop, p.y - g2);
+      return;
+    }
+
+    // ----- au sol
+    const n = hf.normal(p.x, p.z, this.normal);
+    // vitesse dans le plan tangent
+    v.addScaledVector(n, -v.dot(n));
+    const f = this.forward(this.tmp);
+    const s = this.s.copy(f).addScaledVector(n, -f.dot(n)).normalize();
+    const l = this.l.crossVectors(n, s).normalize();        // vers la gauche des skis
+    const N = G * n.y;                                       // réaction normale par kg
+    const speed = v.length();
+    this.slope = Math.acos(Math.min(1, n.y));
+    const groomed = this.env.groomed(p.x, p.z);
+    this.powder = 1 - groomed;
+
+    // prise de carre : suit la commande, limitée à basse vitesse
+    const edgeMax = Math.min(EDGE_MAX, 0.25 + speed / 10);
+    const target = inp.steer * edgeMax;
+    this.edge += THREE.MathUtils.clamp(target - this.edge, -4.5 * dt, 4.5 * dt);
+    const vs = v.dot(s), vl = v.dot(l);
+
+    // rotation des skis
+    let omega = 0;
+    const ae = Math.abs(this.edge);
+    if (ae > 0.02 && Math.abs(vs) > 0.5) {
+      const rGeo = R_SIDECUT * Math.cos(ae) / Math.max(0.12, Math.sin(ae) * 1.6);
+      const rBal = (vs * vs) / (G * Math.tan(ae));
+      const R = Math.max(rGeo, rBal, 4);
+      omega = vs / R * Math.sign(this.edge);
+      this.carveLoad = Math.min(1, (vs * vs / R) / (G * 1.2));
+    } else this.carveLoad *= 0.9;
+    // pivot (virages dérapés, basse vitesse)
+    const pivot = (1 - THREE.MathUtils.smoothstep(speed, 2, 8)) * 1.7 + 0.12;
+    omega += inp.steer * pivot * (inp.brake ? 1.6 : 0.6);
+
+    // dérapage freiné : skis en travers de la vitesse
+    let skidding = false;
+    if (inp.brake && speed > 2.5) {
+      skidding = true;
+      if (Math.abs(inp.steer) > 0.2) this.brakeSide = Math.sign(inp.steer);
+      const velYaw = Math.atan2(v.x, v.z);
+      const want = velYaw - this.brakeSide * 1.35;
+      let d = want - this.heading; d = Math.atan2(Math.sin(d), Math.cos(d));
+      omega = -d * 6;
+    }
+    this.heading -= omega * dt;
+
+    // forces
+    const a = this.a.set(0, -G, 0).addScaledVector(n, G * n.y);   // gravité tangente
+    const tuck = inp.tuck && !inp.brake && this.polePhase < 0;
+    this.tuckAmt += ((tuck ? 1 : 0) - this.tuckAmt) * Math.min(1, 5 * dt);
+    // saut : on se tasse tant qu'Espace est maintenu, détente au relâchement
+    let pop = 0;
+    if (inp.jumpHeld) this.jumpCharge = Math.min(1, this.jumpCharge + dt / 0.75);
+    else if (this.jumpCharge > 0) { pop = 2.3 + 3.4 * this.jumpCharge; this.jumpCharge = 0; }
+    // debout par défaut ; on fléchit en virage (charge), en dérapage, à la réception et pour sauter
+    const flex = 0.08 + ae * 0.22 + this.carveLoad * 0.3 + (skidding ? 0.25 : 0) + this.landed * (1 + this.impact * 2) + this.jumpCharge * 0.6;
+    this.crouch += (Math.min(1, flex) - this.crouch) * Math.min(1, 7 * dt);
+    // traînée : debout ~0,62 m², fléchi ~0,5, œuf ~0,26 (air à 2 000 m)
+    const cda = THREE.MathUtils.lerp(0.62 - this.crouch * 0.12, 0.26, this.tuckAmt);
+    a.addScaledVector(v, -0.5 * RHO * cda / MASS * speed);
+    // frottement de glisse : neige damée ~0,04, croît un peu avec la vitesse ; carres et dérapage freinent
+    let mu = 0.038 + 0.0006 * speed + (skidding ? 0.25 : 0) + ae * 0.012;
+    // poudreuse : on s'enfonce à basse vitesse, on flotte en prenant de la vitesse
+    mu += this.powder * (0.03 + 0.09 * Math.max(0, 1 - speed / 15));
+    if (Math.abs(vs) > 0.05) a.addScaledVector(s, -Math.sign(vs) * mu * N);
+    else if (a.dot(s) * a.dot(s) < (0.06 * N) ** 2) a.addScaledVector(s, -a.dot(s));   // adhérence statique
+    // chasse-neige à basse vitesse
+    if (inp.brake && speed <= 2.5) a.addScaledVector(v, -2.2 / Math.max(speed, 0.4));
+    // poussée simultanée sur les bâtons : chaque poussée coûte de l'énergie ; fatigué, on pousse moins fort et moins vite
+    const canPole = inp.push && !inp.brake && vs < 9 && this.stamina > 0.04;
+    if (this.polePhase >= 0 || canPole) {
+      if (this.polePhase < 0) { this.polePhase = 0.12; this.stamina = Math.max(0, this.stamina - 0.07); }
+      this.polePhase += dt / (0.85 + (1 - this.stamina) * 0.45);
+      const ph = this.polePhase;
+      if (ph > 0.3 && ph < 0.8) a.addScaledVector(s, 7.5 * (0.3 + 0.7 * this.stamina) * Math.sin(Math.PI * (ph - 0.3) / 0.5) * Math.max(0, 1 - Math.max(0, vs) / 10));
+      if (ph >= 1) {
+        if (canPole) { this.polePhase = ph - 1; this.stamina = Math.max(0, this.stamina - 0.07); }
+        else this.polePhase = -1;
+      }
+    }
+    this.poling = this.polePhase >= 0 ? 1 : 0;
+
+    // adhérence latérale
+    const grip = (skidding ? 0.55 : 0.35 + 1.25 * Math.sin(Math.min(ae + 0.25, 1.2))) * N * (0.8 + 0.3 * this.powder);
+    const need = -vl / dt;
+    const lat = THREE.MathUtils.clamp(need, -grip, grip);
+    a.addScaledVector(l, lat);
+    this.skid = THREE.MathUtils.lerp(this.skid, Math.min(1, Math.abs(vl) / 6 + (skidding ? speed / 15 : 0)), 0.2);
+    if (skidding) a.addScaledVector(v, -0.9 * G * Math.min(1, speed / 3) * 0.5 / Math.max(speed, 0.5));
+
+    v.addScaledVector(a, dt);
+    if (pop > 0) {
+      v.addScaledVector(n, pop * 0.8).y += pop * 0.2;
+      this.airborne = true; this.airTime = 0; this.drop = 0; this.popped = 0.3; this.polePhase = -1;
+    }
+    p.addScaledVector(v, dt);
+    this.distance += v.length() * dt;
+
+    // suivi du sol ou décollage sur une rupture de pente
+    const g2 = hf.height(p.x, p.z);
+    if (!this.airborne) {
+      if (p.y - g2 > 0.22 + speed * 0.008) { this.airborne = true; this.airTime = 0; this.drop = 0; }
+      else p.y = g2;
+    }
+
+    // obstacles
+    const hit = this.env.obstacle(p, 0.45);
+    if (hit) {
+      const vn = v.dot(hit);
+      if (vn < 0) {
+        if (-vn > 6) this.crash();
+        v.addScaledVector(hit, -vn * 1.3);
+      }
+    }
+    // limites de la carte
+    const lim = hf.half - 60;
+    if (Math.abs(p.x) > lim || Math.abs(p.z) > lim) {
+      p.x = THREE.MathUtils.clamp(p.x, -lim, lim); p.z = THREE.MathUtils.clamp(p.z, -lim, lim); v.multiplyScalar(0.5);
+    }
+  }
+
+  crash() {
+    if (this.fallen > 0) return;
+    this.fallen = 2.6; this.crashed = 1.5; this.airborne = false; this.airTime = 0;
+    this.vel.multiplyScalar(0.55);
+  }
+}
