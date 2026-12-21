@@ -64,6 +64,7 @@ export async function loadWorld(onProgress: (f: number, label: string) => void):
   const loader = new THREE.TextureLoader();
   const tex = (f: string, color = false) => new Promise<THREE.Texture>((res, rej) => loader.load(base + f, t => {
     t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.flipY = false;
     t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 4; t.generateMipmaps = true;
     t.minFilter = THREE.LinearMipmapLinearFilter; res(t); step(f);
   }, undefined, rej));

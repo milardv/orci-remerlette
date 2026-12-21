@@ -23,7 +23,9 @@ export class Effects {
   private geo = new THREE.BufferGeometry();
   private next = 0;
   private trackGeo = new THREE.BufferGeometry();
-  private samples: { l: THREE.Vector3; r: THREE.Vector3; side: THREE.Vector3; a: number }[] = [];
+  private samples: { l: THREE.Vector3; r: THREE.Vector3; side: THREE.Vector3; a: number; width: number; start: boolean }[] = [];
+  private spray = 0;
+  private landing = false;
   private lastSample = new THREE.Vector3(1e9, 0, 0);
   private tmp = new THREE.Vector3(); private side = new THREE.Vector3();
   // cristaux de neige en suspension autour de la caméra, étirés par la vitesse
@@ -48,18 +50,17 @@ export class Effects {
     const tp = new Float32Array(TRACK * 2 * 2 * 3), ta = new Float32Array(TRACK * 2 * 2);
     this.trackGeo.setAttribute('position', new THREE.BufferAttribute(tp, 3).setUsage(THREE.DynamicDrawUsage));
     this.trackGeo.setAttribute('alpha', new THREE.BufferAttribute(ta, 1).setUsage(THREE.DynamicDrawUsage));
-    const idx: number[] = [];
-    for (let s = 0; s < 2; s++) for (let i = 0; i < TRACK - 1; i++) {
-      const a = (s * TRACK + i) * 2, b = a + 1, c = a + 2, d = a + 3;
-      idx.push(a, c, b, b, c, d);
-    }
-    this.trackGeo.setIndex(idx);
+    this.trackGeo.setIndex(new THREE.BufferAttribute(new Uint16Array((TRACK - 1) * 12), 1).setUsage(THREE.DynamicDrawUsage));
     this.trackGeo.setDrawRange(0, 0);
-    const tm = new THREE.MeshBasicMaterial({ color: 0x8fa6c4, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const tm = new THREE.MeshBasicMaterial({ color: 0x7796bc, side: THREE.DoubleSide, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     tm.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute float alpha; varying float vA;\nvoid main() { vA = alpha;');
-      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vA;\nvoid main() {')
-        .replace('#include <opaque_fragment>', 'diffuseColor.a = vA * 0.2;\n#include <opaque_fragment>');
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute float alpha; varying float vA, vEdge;\nvoid main() { vA = alpha; vEdge = float(gl_VertexID % 2);');
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vA, vEdge;\nvoid main() {')
+        .replace('#include <opaque_fragment>', `
+          float rim = abs(vEdge * 2.0 - 1.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(2.2), smoothstep(0.48, 0.8, rim));
+          diffuseColor.a = vA * 0.48 * (1.0 - smoothstep(0.8, 1.0, rim));
+          #include <opaque_fragment>`);
     };
     const tr = new THREE.Mesh(this.trackGeo, tm); tr.frustumCulled = false; tr.renderOrder = 1;
     scene.add(tr);
@@ -81,17 +82,23 @@ export class Effects {
 
   update(dt: number, sk: Skier, active: boolean) {
     // gerbes
-    if (active && !sk.airborne && sk.fallen <= 0 && sk.speed > 3) {
+    const burst = active && sk.landed > 0 && !this.landing;
+    this.landing = sk.landed > 0;
+    if (burst || (active && !sk.airborne && sk.fallen <= 0 && sk.speed > 3)) {
       const f = sk.forward(this.tmp);
       const side = this.side.set(f.z, 0, -f.x);   // droite
-      const rate = (sk.skid * 220 + sk.carveLoad * 70 + sk.powder * sk.speed * 9) * dt;
-      for (let k = 0; k < rate; k++) {
-        const outward = sk.edge > 0 ? -1 : 1;
-        const base = new THREE.Vector3().copy(sk.pos).addScaledVector(f, -0.5 + Math.random() * 0.6).addScaledVector(side, (Math.random() - 0.5) * 0.4);
-        base.y += 0.05;
+      this.spray += (sk.speed * (2.5 + sk.powder * 12) + sk.skid * 280 + sk.carveLoad * 130) * dt;
+      const rate = Math.floor(this.spray);
+      this.spray -= rate;
+      const count = rate + (burst ? Math.round(45 + 110 * sk.impact) : 0);
+      for (let k = 0; k < count; k++) {
+        const outward = Math.random() < 0.5 - sk.edge * 0.42 ? 1 : -1;
+        const base = new THREE.Vector3().copy(sk.pos).addScaledVector(f, burst ? Math.random() * 1.6 - 0.8 : -0.7 + Math.random() * 0.4).addScaledVector(side, outward * 0.12);
+        base.y = this.hf.height(base.x, base.z) + 0.06;
         const v = new THREE.Vector3().copy(sk.vel).multiplyScalar(0.35 + Math.random() * 0.3)
-          .addScaledVector(side, outward * (1 + sk.skid * 4) * Math.random())
+          .addScaledVector(side, outward * (1 + sk.skid * 4 + sk.powder * 2 + (burst ? 5 : 0)) * Math.random())
           .add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.8 + Math.random() * (1.5 + sk.powder * 2.5), (Math.random() - 0.5) * 1.2));
+        if (burst) v.y += sk.impact * 3;
         this.emit(base, v);
       }
     }
@@ -108,21 +115,17 @@ export class Effects {
     (this.geo.attributes.alpha as THREE.BufferAttribute).needsUpdate = true;
 
     // traces
-    if (active && !sk.airborne && sk.fallen <= 0 && sk.pos.distanceTo(this.lastSample) > 0.45) {
+    const separation = sk.pos.distanceTo(this.lastSample);
+    if (active && !sk.airborne && sk.fallen <= 0 && separation > 0.3) {
       this.lastSample.copy(sk.pos);
       const f = sk.forward(this.tmp).clone();
       const side = new THREE.Vector3(f.z, 0, -f.x);
       const l = sk.pos.clone().addScaledVector(side, -0.12), r = sk.pos.clone().addScaledVector(side, 0.12);
       l.y = this.hf.height(l.x, l.z) + 0.02; r.y = this.hf.height(r.x, r.z) + 0.02;
-      this.samples.push({ l, r, side, a: 0.35 + sk.powder * 0.65 + sk.carveLoad * 0.3 });
+      this.samples.push({ l, r, side, a: 0.57 + sk.powder * 0.35 + sk.carveLoad * 0.22, width: 0.07 + sk.powder * 0.045 + sk.skid * 0.1, start: separation > 3 });
       if (this.samples.length > TRACK) this.samples.shift();
       this.rebuildTracks();
-    } else if (active && (sk.airborne || sk.fallen > 0)) {
-      // coupure de la trace
-      if (this.samples.length && this.samples[this.samples.length - 1].a > 0) {
-        const last = this.samples[this.samples.length - 1];
-        this.samples.push({ l: last.l, r: last.r, side: last.side, a: 0 });
-      }
+    } else if (!active || sk.airborne || sk.fallen > 0) {
       this.lastSample.set(1e9, 0, 0);
     }
   }
@@ -155,16 +158,26 @@ export class Effects {
     const p = this.trackGeo.attributes.position.array as Float32Array;
     const a = this.trackGeo.attributes.alpha.array as Float32Array;
     const n = this.samples.length;
+    const indices = this.trackGeo.index!;
+    let count = 0;
     for (let s = 0; s < 2; s++) for (let i = 0; i < n; i++) {
-      const sm = this.samples[i], c = s ? sm.r : sm.l, w = 0.04;
+      const sm = this.samples[i], c = s ? sm.r : sm.l, w = sm.width;
       const k = (s * TRACK + i) * 2;
       p[k * 3] = c.x - sm.side.x * w; p[k * 3 + 1] = c.y; p[k * 3 + 2] = c.z - sm.side.z * w;
       p[k * 3 + 3] = c.x + sm.side.x * w; p[k * 3 + 4] = c.y; p[k * 3 + 5] = c.z + sm.side.z * w;
-      const fade = Math.min(1, i / 60) * sm.a;
+      if (i > 0 && !sm.start) {
+        indices.array[count++] = k - 2;
+        indices.array[count++] = k;
+        indices.array[count++] = k - 1;
+        indices.array[count++] = k - 1;
+        indices.array[count++] = k;
+        indices.array[count++] = k + 1;
+      }
+      const fade = Math.min(1, (TRACK - n + i) / 60) * sm.a;
       a[k] = fade; a[k + 1] = fade;
     }
-    // le second ruban commence à TRACK : on dessine tout, les sommets non remplis restent à alpha 0
-    this.trackGeo.setDrawRange(0, (TRACK * 2 - 2) * 6);
+    indices.needsUpdate = true;
+    this.trackGeo.setDrawRange(0, count);
     this.trackGeo.attributes.position.needsUpdate = true;
     this.trackGeo.attributes.alpha.needsUpdate = true;
   }

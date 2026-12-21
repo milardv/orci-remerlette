@@ -42,12 +42,19 @@ export class Buildings {
 
   constructor(L: Loaded) {
     const parts: THREE.BufferGeometry[] = [];
+    const terminals = L.world.lifts.filter(l => l.occupancy > 1).flatMap(l => {
+      const a = l.pts[0], b = l.pts[l.pts.length - 1];
+      const dir = new THREE.Vector2(b[0] - a[0], b[2] - a[2]).normalize();
+      return [a, b].flatMap(([x, , z]) => [-3, 0, 3].map(offset =>
+        new THREE.Vector2(x - offset * dir.y, z + offset * dir.x)));
+    });
     for (const b of L.world.buildings) {
       let pts = b.pts.slice();
       // sens anti-horaire vu du dessus (x est, z sud)
       let s = 0; for (let i = 0; i < pts.length; i++) { const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length]; s += x0 * z1 - x1 * z0; }
       if (s > 0) pts = pts.reverse();
       const area = Math.abs(s) / 2;
+      if (!b.floors && area < 500 && terminals.some(p => inPoly(pts, p.x, p.y))) continue;
       const st = style(b, area);
       const top = b.ground + b.wall;
       // étages réels (BD TOPO) pour caler fenêtres et balcons
@@ -192,12 +199,12 @@ void main() {`)
             float u = vWall.x, v = vWall.y;
             float fh = max(2.4, vInfo.z);
             float fl = floor(v / fh), fv = fract(v / fh), fu = fract(u / 3.1);
-            vec3 wood = vec3(0.36, 0.22, 0.13) * (0.85 + 0.25 * noise(vec2(u * 6.0, v * 0.4)));
+            vec3 wood = vec3(0.48, 0.245, 0.095) * (0.8 + 0.32 * noise(vec2(u * 6.0, v * 0.4)));
             wood *= 0.92 + 0.08 * step(0.5, fract(u * 5.0));
             vec3 stucco = vec3(0.74, 0.68, 0.57) * (0.92 + 0.08 * noise(vec2(u, v) * 2.0));
             vec3 stone = vec3(0.55, 0.52, 0.48) * (0.75 + 0.35 * noise(vec2(u * 2.5, v * 3.5)));
             if (st < 0.5) col = fl < 1.0 ? stone : wood;
-            else if (st < 1.5) col = mod(fl, 2.0) < 1.0 && fl > 0.0 ? mix(stucco, wood, 0.0) : stucco;
+            else if (st < 1.5) col = fl > 0.0 && fv > 0.86 ? wood : stucco;
             else if (st < 2.5) col = fl < 1.0 ? stone : wood;
             else if (st < 3.5) col = wood * 0.85;
             else if (st < 4.5) {
@@ -221,8 +228,16 @@ void main() {`)
             if (st > 0.5 && st < 1.5 && fl > 0.0) win = step(0.26, fu) * step(fu, 0.74) * step(0.06, fv) * step(fv, 0.84);
             if (vInfo.y > 0.5 && fl < 1.0) win = step(0.06, fu) * step(fu, 0.94) * step(0.08, fv) * step(fv, 0.82);
             if (st > 2.5) win = 0.0;
+            float paneWidth = fwidth(u) / 3.1;
             if (win > 0.5) {
-              col = vec3(0.07, 0.09, 0.12) + 0.16 * vec3(0.55, 0.65, 0.75) * smoothstep(0.4, 0.95, fv);
+              vec3 sight = normalize(cameraPosition - vWP);
+              float sky = smoothstep(-0.15, 0.22, reflect(-sight, normalize(vN)).y);
+              float room = noise(vec2(floor(u / 3.1), fl) + floor(vWP.xz * 0.02));
+              col = mix(vec3(0.055, 0.075, 0.105), vec3(0.23, 0.39, 0.55), sky);
+              col = mix(col, vec3(0.66, 0.39, 0.17), smoothstep(0.73, 0.91, room) * (1.0 - sky * 0.65));
+              col *= 0.66 + 0.34 * smoothstep(0.0, 0.09, 0.85 - fv);
+              float mullion = 1.0 - smoothstep(0.007, 0.014 + paneWidth, abs(fu - 0.5));
+              col = mix(col, wood * 0.45, mullion * (1.0 - smoothstep(30.0, 90.0, distance(cameraPosition, vWP))));
               gRough = 0.15; gMetal = 0.2;
             }
             // encadrement

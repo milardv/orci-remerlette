@@ -31,14 +31,17 @@ function pineGeometry(): THREE.BufferGeometry {
     const r = 2.9 * (1 - f) + 0.45;
     const y = 2.2 + f * 9.2;
     const h = 2.6 - f * 0.9;
-    const cone = new THREE.ConeGeometry(r, h, 8, 1, true);
+    const cone = new THREE.ConeGeometry(r, h, 16, 1, true);
     const p = cone.attributes.position;
     for (let i = 0; i < p.count; i++) {
       if (p.getY(i) < 0) { // bord de l'étage : dentelé et tombant
-        const k = 0.75 + rand(i * 7 + t) * 0.45;
-        p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); p.setY(i, p.getY(i) - rand(i + t * 13) * 0.35);
+        const branch = i % 17 % 16;
+        const tip = branch % 2;
+        const k = 0.72 + tip * 0.33 + rand(branch * 7 + t) * 0.22;
+        p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); p.setY(i, p.getY(i) - tip * (0.24 + rand(branch + t * 13) * 0.5));
       }
     }
+    cone.computeVertexNormals();
     cone.rotateY(t * 0.7).translate(0, y + h / 2, 0);
     parts.push(colorize(cone, new THREE.Color(0.075, 0.13, 0.085), new THREE.Color(0.93, 0.95, 0.98), 0.05, t * 31));
     // dessous de l'étage, sombre

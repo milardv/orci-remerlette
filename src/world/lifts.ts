@@ -1,8 +1,10 @@
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { HeightField, Lift, Loaded } from './data';
 
 export type LiftKind = 'chair' | 'gondola' | 'drag' | 'carpet';
+const DOWN = new THREE.Vector3(0, -1, 0);
 
 export function liftKind(t: string): LiftKind {
   if (t === 'chair_lift') return 'chair';
@@ -26,11 +28,12 @@ export class Path {
     for (let i = 1; i < pts.length; i++) this.cum.push(this.cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
     this.length = this.cum[this.cum.length - 1];
   }
-  at(s: number, out = new THREE.Vector3(), dir?: THREE.Vector3) {
+  at(s: number, out = new THREE.Vector3(), dir?: THREE.Vector3, cable?: number[]) {
     s = Math.max(0, Math.min(this.length, s));
     let i = 1; while (i < this.cum.length - 1 && this.cum[i] < s) i++;
     const a = this.pts[i - 1], b = this.pts[i], t = (s - this.cum[i - 1]) / Math.max(1e-6, this.cum[i] - this.cum[i - 1]);
     out.lerpVectors(a, b, t);
+    if (cable) out.y = THREE.MathUtils.lerp(cable[i - 1], cable[i], t);
     if (dir) dir.subVectors(b, a).normalize();
     return out;
   }
@@ -42,6 +45,7 @@ export interface LiftRuntime {
   label: string;
   /** ligne montante (câble ou trace au sol) */
   up: Path;
+  cable?: number[];
   down: Path;
   /** points d'embarquement et de débarquement au sol */
   board: THREE.Vector3;
@@ -61,49 +65,24 @@ export interface LiftRuntime {
   right: THREE.Vector3;
 }
 
-function chairGeometry(seats: number): THREE.BufferGeometry {
-  const w = seats * 0.55;
-  const parts = [
-    new THREE.CylinderGeometry(0.04, 0.04, 2.3, 5).translate(0, -1.15, 0),            // suspente
-    new THREE.BoxGeometry(0.08, 0.08, 0.6).translate(0, -2.3, -0.25),
-    new THREE.BoxGeometry(w, 0.08, 0.55).translate(0, -2.35, 0.05),                    // assise
-    new THREE.BoxGeometry(w, 0.6, 0.06).translate(0, -2.0, -0.24).rotateX(-0.1),       // dossier
-    new THREE.BoxGeometry(0.2, 0.25, 0.4).translate(0, 0, 0),                          // pince
-  ].map(g => g.toNonIndexed());
-  return mergeGeometries(parts)!;
-}
-
-/** Garde-corps + repose-pieds, autour du pivot situé au-dessus du dossier. */
 const BAR_PIVOT = new THREE.Vector3(0, -1.55, -0.2);
-function barGeometry(seats: number): THREE.BufferGeometry {
-  const w = seats * 0.55;
-  const parts = [
-    new THREE.BoxGeometry(w, 0.045, 0.045).translate(0, -0.2, 0.65),
-    new THREE.BoxGeometry(0.04, 0.04, 0.72).rotateX(0.3).translate(-w / 2, -0.1, 0.32),
-    new THREE.BoxGeometry(0.04, 0.04, 0.72).rotateX(0.3).translate(w / 2, -0.1, 0.32),
-    new THREE.BoxGeometry(0.04, 1.1, 0.04).translate(-w * 0.2, -0.75, 0.65),
-    new THREE.BoxGeometry(0.04, 1.1, 0.04).translate(w * 0.2, -0.75, 0.65),
-    new THREE.BoxGeometry(w * 0.8, 0.04, 0.28).translate(0, -1.3, 0.65),
-  ].map(g => g.toNonIndexed());
-  return mergeGeometries(parts)!;
-}
 
-function cabinGeometry(): THREE.BufferGeometry {
-  const parts = [
-    new THREE.CylinderGeometry(0.04, 0.04, 1.6, 5).translate(0, -0.8, 0),
-    new THREE.BoxGeometry(1.7, 2.1, 1.9).translate(0, -2.7, 0),
-    new THREE.BoxGeometry(0.2, 0.25, 0.4),
-  ].map(g => g.toNonIndexed());
-  return mergeGeometries(parts)!;
-}
-
-function dragGeometry(): THREE.BufferGeometry {
-  const parts = [
-    new THREE.CylinderGeometry(0.06, 0.06, 0.5, 6).translate(0, -0.25, 0),   // enrouleur
-    new THREE.CylinderGeometry(0.015, 0.015, 3.4, 4).translate(0, -2.2, 0),  // perche
-    new THREE.CylinderGeometry(0.09, 0.09, 0.05, 10).rotateX(Math.PI / 2).translate(0, -3.95, 0), // assiette
-  ].map(g => g.toNonIndexed());
-  return mergeGeometries(parts)!;
+function stationSign(name: string) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 768;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#12263c';
+  ctx.fillRect(0, 0, 768, 96);
+  ctx.fillStyle = '#ef432f';
+  ctx.fillRect(0, 0, 12, 96);
+  ctx.fillStyle = 'white';
+  ctx.font = 'bold 62px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(name.toUpperCase(), 384, 71, 715);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshBasicMaterial({ map });
 }
 
 export class LiftSystem {
@@ -114,13 +93,40 @@ export class LiftSystem {
   private mb = new THREE.Matrix4(); private mr = new THREE.Matrix4();
   time = 0;
 
-  constructor(L: Loaded) {
+  private wheels: { mesh: THREE.Mesh; lift: LiftRuntime; radius: number }[] = [];
+
+  static async load(L: Loaded) {
+    const models = await new GLTFLoader().loadAsync('data/lifts.glb');
+    return new LiftSystem(L, models.scene);
+  }
+
+  private constructor(L: Loaded, models: THREE.Group) {
     const hf = L.near;
-    const steel = new THREE.MeshStandardMaterial({ color: 0x8a9096, roughness: 0.45, metalness: 0.7 });
-    const yellow = new THREE.MeshStandardMaterial({ color: 0x2c3b52, roughness: 0.5, metalness: 0.3 });
-    const cabinMat = new THREE.MeshStandardMaterial({ color: 0xd9dde3, roughness: 0.3, metalness: 0.4 });
+    const geometry = (name: string) => {
+      const part = models.getObjectByName(name);
+      if (!(part instanceof THREE.Mesh)) throw new Error('Remontée manquante ' + name);
+      return part.geometry as THREE.BufferGeometry;
+    };
+    const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.43, metalness: 0.22 });
+    paint.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `
+        #include <normal_fragment_maps>
+        if (distance(vColor.rgb, vec3(.0152, .0545, .117)) < .006) {
+          vec3 ray = inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix);
+          float ridge = .115 + .043*sin(17.*ray.x) + .022*sin(41.*ray.z);
+          vec3 tint = mix(vec3(.045,.085,.14), vec3(.28,.42,.56), smoothstep(-.4,.02,ray.y));
+          tint = mix(tint, vec3(.04,.16,.34), smoothstep(ridge-.012,ridge+.012,ray.y));
+          diffuseColor.rgb = tint * .42;
+          totalEmissiveRadiance += tint * .43;
+        }
+      `);
+    };
     const stationMat = new THREE.MeshStandardMaterial({ color: 0x5b6672, roughness: 0.7 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0xeef2f7, roughness: 0.7 });
+    const placements = new Map<string, THREE.Matrix4[]>();
+    const place = (name: string, p: THREE.Vector3, angle: number, x = 1, y = 1) => {
+      if (!placements.has(name)) placements.set(name, []);
+      placements.get(name)!.push(new THREE.Matrix4().makeRotationY(angle).scale(new THREE.Vector3(x, y, 1)).setPosition(p));
+    };
     const cableMat = new THREE.LineBasicMaterial({ color: 0x1b1d20, transparent: true });
     // les câbles s'effacent avec la distance (une ligne fait toujours 1 pixel)
     cableMat.onBeforeCompile = (sh) => {
@@ -128,8 +134,8 @@ export class LiftSystem {
       sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vViewPosition;\nvoid main() {').replace('#include <project_vertex>', '#include <project_vertex>\nvViewPosition = -mvPosition.xyz;');
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec3 vViewPosition;\nvoid main() {');
     };
-    const pylonParts: THREE.BufferGeometry[] = [];
-    const stationParts: THREE.BufferGeometry[] = [], roofParts: THREE.BufferGeometry[] = [];
+    const pads: THREE.BufferGeometry[] = [];
+    const stationParts: THREE.BufferGeometry[] = [];
     const cablePts: number[] = [];
 
     for (const d of L.world.lifts) {
@@ -150,8 +156,17 @@ export class LiftSystem {
       const hCable = kind === 'chair' ? 8.5 : kind === 'gondola' ? 11 : kind === 'drag' ? 4.7 : 0.35;
       // en gare, le siège passe à hauteur d'assise (câble ~2,9 m au-dessus de la neige)
       const hStation = kind === 'chair' || kind === 'gondola' ? 2.9 : kind === 'drag' ? 4.6 : 0.35;
+      if (kind !== 'carpet') {
+        const radius = kind === 'drag' ? 0.38 : 0.57;
+        for (const node of nodes.slice(1, -1)) {
+          const support = kind === 'drag' ? node.clone().addScaledVector(right, -0.8) : node;
+          pads.push(new THREE.CylinderGeometry(radius, radius, 2.05, 10)
+            .translate(support.x, hf.height(support.x, support.z) + 0.78, support.z));
+        }
+      }
 
       let up: Path, down: Path, board: THREE.Vector3, exit: THREE.Vector3;
+      let cable: number[] | undefined;
       const exitDir = fwd.clone();
       if (kind === 'chair' || kind === 'gondola') {
         // le câble passe sur les pylônes, plus bas aux gares
@@ -161,20 +176,23 @@ export class LiftSystem {
           const out: THREE.Vector3[] = [];
           for (let i = 0; i < top.length - 1; i++) {
             const a = top[i], b = top[i + 1];
-            for (let k = 0; k < 8; k++) {
-              const t = k / 8; const p = new THREE.Vector3().lerpVectors(a, b, t);
+            const samples = i === 0 || i === top.length - 2 ? Math.max(8, Math.ceil(a.distanceTo(b) / 2)) : 8;
+            for (let k = 0; k < samples; k++) {
+              const t = k / samples; const p = new THREE.Vector3().lerpVectors(a, b, t);
               p.y -= Math.sin(t * Math.PI) * a.distanceTo(b) * 0.012;
               out.push(p.addScaledVector(right, side));
             }
           }
           out.push(top[top.length - 1].clone().addScaledVector(right, side));
           // garde au sol : faible en gare, 5,8 m en ligne
-          let acc = 0; const tot = out.reduce((a, p, i) => i ? a + p.distanceTo(out[i - 1]) : 0, 0);
+          const distances = new Path(out).cum;
+          const tot = distances[distances.length - 1];
           out.forEach((p, i) => {
-            if (i) acc += p.distanceTo(out[i - 1]);
+            const acc = distances[i];
             const dEnd = Math.min(acc, tot - acc);
             const clr = 2.9 + 2.9 * THREE.MathUtils.smoothstep(dEnd, 8, 40);
-            p.y = Math.max(p.y, hf.smooth(p.x, p.z) + clr);
+            const floor = hf.height(p.x, p.z);
+            p.y = THREE.MathUtils.lerp(floor + 2.9, Math.max(p.y, floor + clr), THREE.MathUtils.smoothstep(dEnd, 10, 26));
           });
           return out;
         };
@@ -182,61 +200,83 @@ export class LiftSystem {
         down = new Path(dense(-half).reverse());
         board = up.at(6);
         exit = up.at(up.length - 7).addScaledVector(fwd, 4).addScaledVector(right, 4);
-        for (const p of nodes.slice(1, -1)) {
-          // pylône tubulaire + palonnier
-          const h = hCable + 0.6;
-          const t = new THREE.CylinderGeometry(0.28, 0.42, h, 8).translate(p.x, p.y + h / 2, p.z);
-          const bar = new THREE.BoxGeometry(half * 2 + 1.2, 0.35, 0.5);
-          bar.rotateY(Math.atan2(-right.z, right.x)).translate(p.x, p.y + h, p.z);
-          pylonParts.push(t.toNonIndexed(), bar.toNonIndexed());
-        }
       } else {
         // téléski / tapis : on suit le sol
         const track: THREE.Vector3[] = [];
         const total = nodes.reduce((acc, p, i) => i ? acc + p.distanceTo(nodes[i - 1]) : 0, 0);
         const n = Math.max(2, Math.ceil(total / 4));
         const pth = new Path(nodes);
-        for (let i = 0; i <= n; i++) { const p = pth.at(pth.length * i / n); p.y = hf.height(p.x, p.z); track.push(p); }
+        cable = [];
+        for (let i = 0; i <= n; i++) {
+          const point = pth.at(pth.length * i / n);
+          const ground = hf.height(point.x, point.z);
+          cable.push(THREE.MathUtils.clamp(point.y + hCable, ground + 4.25, ground + 5.45));
+          point.y = ground;
+          track.push(point);
+        }
         up = new Path(track);
         const cab = nodes.map((p, i) => p.clone().setY(p.y + (i === 0 || i === nodes.length - 1 ? hStation : hCable)));
         down = new Path(cab.slice().reverse().map(p => p.clone().addScaledVector(right, -1.6)));
         board = up.at(2.5);
         exit = nodes[nodes.length - 1].clone().addScaledVector(fwd, 4).addScaledVector(right, 4);
         if (kind === 'drag') {
-          for (const p of nodes.slice(1, -1)) {
-            const h = hCable + 0.4;
-            pylonParts.push(new THREE.CylinderGeometry(0.16, 0.26, h, 6).translate(p.x, p.y + h / 2, p.z).toNonIndexed());
-            const arm = new THREE.BoxGeometry(2.4, 0.2, 0.25); arm.rotateY(Math.atan2(-right.z, right.x)).translate(p.x + right.x * 0.6, p.y + h, p.z + right.z * 0.6);
-            pylonParts.push(arm.toNonIndexed());
-          }
           // câble montant (au-dessus de la trace) et descendant
-          const upC = cab.map(p => p.clone());
-          for (let i = 0; i < upC.length - 1; i++) cablePts.push(upC[i].x, upC[i].y, upC[i].z, upC[i + 1].x, upC[i + 1].y, upC[i + 1].z);
+          for (let i = 0; i < track.length - 1; i++) {
+            cablePts.push(track[i].x, cable[i], track[i].z, track[i + 1].x, cable[i + 1], track[i + 1].z);
+          }
         }
       }
       exit.y = hf.height(exit.x, exit.z);
       board.y = hf.height(board.x, board.z);
 
+      const wheels: THREE.Mesh[] = [];
+      const drag = kind === 'drag';
+      const radius = drag ? 0.8 : half;
       if (kind !== 'carpet') {
+        const tag = drag ? 'Tow' : 'Lift';
+        const yaw = Math.atan2(fwd.x, fwd.z);
+        for (const node of nodes.slice(1, -1)) {
+          const center = node.clone().addScaledVector(right, drag ? -radius : 0);
+          center.y += hCable;
+          const ground = hf.height(center.x, center.z);
+          place(tag + 'Mast', center, yaw, 1, (center.y - ground) / (drag ? 4.7 : 8.5));
+          place(tag + 'Beam', center, yaw, radius / (drag ? 0.8 : 3));
+          for (const side of [-1, 1]) place(tag + 'Rollers', center.clone().addScaledVector(right, side * radius), yaw);
+        }
+        const returns = down.pts.slice();
+        const sign = drag ? null : stationSign(d.name);
+        for (const top of [true, false]) {
+          const index = top ? up.pts.length - 1 : 0;
+          const start = up.pts[index].clone();
+          if (cable) start.y = cable[index];
+          const center = start.clone().addScaledVector(right, -radius);
+          const arc = Array.from({ length: 25 }, (_, i) => {
+            const a = (top ? 0 : Math.PI) + Math.PI * i / 24;
+            return center.clone().addScaledVector(right, radius * Math.cos(a)).addScaledVector(fwd, radius * Math.sin(a));
+          });
+          if (top) returns.splice(0, 1, ...arc);
+          else returns.splice(-1, 1, ...arc);
+          place(tag + 'Station', center, yaw);
+          if (sign) {
+            const panel = new THREE.Mesh(new THREE.PlaneGeometry(5.76, 0.72), sign);
+            panel.position.copy(center).addScaledVector(fwd, top ? -5.79 : 5.79);
+            panel.position.y += 1.34;
+            panel.rotation.y = yaw + (top ? Math.PI : 0);
+            this.group.add(panel);
+          }
+          const office = center.clone().addScaledVector(right, drag ? 4.4 : 7.6);
+          office.y = hf.height(office.x, office.z) - 0.25;
+          place('Office', office, yaw + Math.PI / 2);
+          const wheel = new THREE.Mesh(geometry(tag + 'Wheel'), paint);
+          wheel.position.copy(center);
+          wheel.scale.set(radius, 1, radius);
+          wheels.push(wheel);
+          this.group.add(wheel);
+        }
+        down = new Path(returns);
         for (const pth of [up, down]) {
           if (kind === 'drag' && pth === up) continue;
           for (let i = 0; i < pth.pts.length - 1; i++) { const a = pth.pts[i], b = pth.pts[i + 1]; cablePts.push(a.x, a.y, a.z, b.x, b.y, b.z); }
-        }
-        // gares
-        for (const [p, isTop] of [[nodes[0], false], [nodes[nodes.length - 1], true]] as const) {
-          const w = half * 2 + 4, l = kind === 'drag' ? 3 : 9, h = kind === 'drag' ? 3 : 4.2;
-          const box = new THREE.BoxGeometry(w, h, l);
-          const ang = Math.atan2(fwd.x, fwd.z);
-          const off = kind === 'drag' ? 0.3 : 0.62;
-          const sx = p.x - fwd.x * (isTop ? -l * off : l * off), sz = p.z - fwd.z * (isTop ? -l * off : l * off);
-          box.rotateY(ang).translate(sx, p.y + h / 2 - 0.5, sz);
-          stationParts.push(box.toNonIndexed());
-          const roof = new THREE.BoxGeometry(w + 1, 0.5, l + 1.4); roof.rotateY(ang).translate(sx, p.y + h - 0.2, sz);
-          roofParts.push(roof.toNonIndexed());
-          if (kind !== 'drag') {
-            const wheel = new THREE.CylinderGeometry(half + 0.3, half + 0.3, 0.4, 24).translate(p.x, p.y + hStation + 0.3, p.z);
-            pylonParts.push(wheel.toNonIndexed());
-          }
         }
       } else {
         // tapis : bande sombre au sol
@@ -252,61 +292,86 @@ export class LiftSystem {
       const loop = up.length + down.length;
       const carriers = kind === 'carpet' ? 0 : Math.floor(loop / spacing);
       const rt: LiftRuntime = { data: d, kind, label, up, down, board, exit, exitDir, spacing: loop / Math.max(1, carriers), carriers, phase: Math.random() * 100, clock: 0, mult: 1, sBoard: kind === 'drag' ? 2.5 : 6, right };
+      for (const mesh of wheels) this.wheels.push({ mesh, lift: rt, radius });
       if (carriers > 0) {
-        if (kind === 'chair') rt.mesh = new THREE.InstancedMesh(chairGeometry(d.occupancy), yellow, carriers);
+        if (kind === 'chair') rt.mesh = new THREE.InstancedMesh(geometry('Chair' + d.occupancy), paint, carriers);
         else if (kind === 'gondola') {
           // Télémix : alternance cabines / sièges
           const nc = Math.ceil(carriers / 3);
-          rt.mesh2 = new THREE.InstancedMesh(cabinGeometry(), cabinMat, nc);
-          rt.mesh = new THREE.InstancedMesh(chairGeometry(6), yellow, carriers - nc);
-          rt.bars = new THREE.InstancedMesh(barGeometry(6), steel, carriers - nc);
-        } else rt.mesh = new THREE.InstancedMesh(dragGeometry(), steel, carriers);
-        if (kind === 'chair') rt.bars = new THREE.InstancedMesh(barGeometry(d.occupancy), steel, carriers);
+          rt.mesh2 = new THREE.InstancedMesh(geometry('Cabin'), paint, nc);
+          rt.mesh = new THREE.InstancedMesh(geometry('Chair' + 6), paint, carriers - nc);
+          rt.bars = new THREE.InstancedMesh(geometry('Bar' + 6), paint, carriers - nc);
+        } else rt.mesh = new THREE.InstancedMesh(geometry('Platter'), paint, carriers);
+        if (kind === 'chair') rt.bars = new THREE.InstancedMesh(geometry('Bar' + d.occupancy), paint, carriers);
         for (const m of [rt.mesh, rt.mesh2, rt.bars]) if (m) { m.castShadow = false; m.frustumCulled = false; this.group.add(m); }
       }
+      if (kind === 'drag') rt.cable = cable;
       this.lifts.push(rt);
     }
-    const pyl = new THREE.Mesh(mergeGeometries(pylonParts)!, steel); pyl.castShadow = true; pyl.receiveShadow = true;
-    const st = new THREE.Mesh(mergeGeometries(stationParts)!, stationMat); st.castShadow = true; st.receiveShadow = true;
-    const rf = new THREE.Mesh(mergeGeometries(roofParts)!, roofMat); rf.castShadow = true;
+    if (pads.length) {
+      const padding = new THREE.Mesh(mergeGeometries(pads)!, new THREE.MeshStandardMaterial({ color: 0xff5418, roughness: 0.84 }));
+      padding.receiveShadow = true;
+      this.group.add(padding);
+    }
+    for (const [name, transforms] of placements) {
+      const mesh = new THREE.InstancedMesh(geometry(name), paint, transforms.length);
+      transforms.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
+      mesh.name = name;
+      mesh.castShadow = mesh.receiveShadow = true;
+      this.group.add(mesh);
+    }
+    const st = new THREE.Mesh(mergeGeometries(stationParts)!, stationMat);
+    st.castShadow = st.receiveShadow = true;
     const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cablePts, 3));
-    this.group.add(pyl, st, rf, new THREE.LineSegments(cg, cableMat));
+    this.group.add(st, new THREE.LineSegments(cg, cableMat));
   }
 
   /** Position d'un véhicule sur la boucle (montée puis descente). */
   carrierAt(l: LiftRuntime, s: number, out: THREE.Vector3, dir: THREE.Vector3) {
     const loop = l.up.length + l.down.length;
     s = ((s % loop) + loop) % loop;
-    if (s < l.up.length) return l.up.at(s, out, dir);
+    if (s < l.up.length) return l.up.at(s, out, dir, l.cable);
     return l.down.at(s - l.up.length, out, dir);
   }
 
-  update(dt: number, focus: THREE.Vector3) {
+  advance(dt: number) {
     this.time += dt;
+    for (const lift of this.lifts) lift.clock += dt * lift.mult;
+  }
+
+  update(focus: THREE.Vector3, rider: { lift: LiftRuntime; idx: number; pos: THREE.Vector3 } | null) {
+    for (const { mesh, lift, radius } of this.wheels) {
+      mesh.rotation.y = (lift.phase + lift.clock * lift.data.speed) / radius;
+    }
     for (const l of this.lifts) {
-      l.clock += dt * l.mult;
       if (!l.mesh) continue;
       const near = l.board.distanceTo(focus) < 3500 || l.exit.distanceTo(focus) < 3500;
-      if (!near && this.time > 0.5) continue;
+      l.mesh.visible = near;
+      if (l.mesh2) l.mesh2.visible = near;
+      if (l.bars) l.bars.visible = near;
+      if (!near) continue;
       const loop = l.up.length + l.down.length;
       let i1 = 0, i2 = 0;
       for (let i = 0; i < l.carriers; i++) {
         const s = this.carrierS(l, i);
         this.carrierAt(l, s, this.tmp, this.dir);
-        if (l.kind === 'drag') {
-          // perches : en haut sur le câble retour, sur la montée elles sont tirées au-dessus de la trace
-          const sm = ((s % loop) + loop) % loop;
-          if (sm < l.up.length) this.tmp.y += 4.3;
-        }
+        if (this.tmp.distanceToSquared(focus) > 1050 ** 2) continue;
         const yaw = Math.atan2(this.dir.x, this.dir.z);
         this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
+        if (l.kind === 'drag' && rider?.lift === l && rider.idx === i) {
+          this.dir.copy(rider.pos).sub(this.tmp);
+          this.dir.y += 0.81;
+          this.s.y = this.dir.length() / 3.92;
+          this.q.setFromUnitVectors(DOWN, this.dir.normalize());
+        }
         this.m.compose(this.tmp, this.q, this.s);
-        if (l.mesh2 && i % 3 === 0 && i1 < l.mesh2.count) l.mesh2.setMatrixAt(i1++, this.m);
-        else if (i2 < l.mesh.count) {
+        this.s.y = 1;
+        if (l.mesh2 && i % 3 === 0) l.mesh2.setMatrixAt(i1++, this.m);
+        else {
           if (l.bars) {
             // garde-corps levé en gare, baissé en ligne
             const sm = ((s % loop) + loop) % loop;
-            const dSt = sm < l.up.length ? Math.min(sm, l.up.length - sm) : Math.min(sm - l.up.length, loop - sm);
+            const dSt = sm < l.up.length ? Math.min(sm, l.up.length - sm) : Math.min(sm - l.up.length, loop - sm) - Math.PI * (l.mesh2 ? 3 : l.data.occupancy >= 6 ? 3.2 : 2.6);
             const ang = -1.75 * (1 - THREE.MathUtils.smoothstep(dSt, 10, 22));
             this.mb.copy(this.m).multiply(this.mr.makeTranslation(BAR_PIVOT.x, BAR_PIVOT.y, BAR_PIVOT.z)).multiply(this.mr.makeRotationX(ang));
             l.bars.setMatrixAt(i2, this.mb);
@@ -314,6 +379,9 @@ export class LiftSystem {
           l.mesh.setMatrixAt(i2++, this.m);
         }
       }
+      l.mesh.count = i2;
+      if (l.bars) l.bars.count = i2;
+      if (l.mesh2) l.mesh2.count = i1;
       l.mesh.instanceMatrix.needsUpdate = true;
       if (l.mesh2) l.mesh2.instanceMatrix.needsUpdate = true;
       if (l.bars) l.bars.instanceMatrix.needsUpdate = true;

@@ -66,6 +66,15 @@ kbd { font-family: var(--display); font-weight: 700; font-size: 13px; letter-spa
 
 /* ---------- HUD */
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; font-variant-numeric: tabular-nums; }
+#freestyle { position: absolute; bottom: var(--s5); right: var(--s5); padding: 10px 16px; background: var(--ink-80); border-bottom: 3px solid #35caff; border-radius: var(--r); font: 600 20px var(--display); }
+#slalom:not(.hidden) + #freestyle { bottom: 86px; }
+#slalom { position: absolute; bottom: var(--s5); right: var(--s5); padding: 10px 16px; background: var(--ink-80); border-bottom: 3px solid var(--accent); border-radius: var(--r); font: 600 21px var(--display); }
+@media (max-width: 640px) { #slalom { bottom: 165px; font-size: 16px; } }
+#hud:not(.flying) #flight, #hud.flying > :not(#flight, .mini) { display: none; }
+#flight { position: absolute; bottom: var(--s5); left: var(--s5); max-width: calc(100vw - 2 * var(--s5)); padding: 14px 18px; border-left: 4px solid var(--accent); background: var(--ink-80); border-radius: var(--r); }
+#flight-mode { font: 700 22px var(--display); letter-spacing: .04em; }
+#flight-data { margin: 6px 0 10px; }
+#flight-keys { color: var(--text-2); font-size: 12px; line-height: 2; }
 /* voile sombre dans les coins porteurs d'information : lisible sur la neige */
 
 .piste { position: absolute; top: var(--s5); left: var(--s5); display: flex; align-items: stretch; background: var(--ink-80); box-shadow: var(--shadow); border-radius: var(--r); overflow: hidden; transition: opacity 250ms ease-out; }
@@ -77,6 +86,7 @@ kbd { font-family: var(--display); font-weight: 700; font-size: 13px; letter-spa
 .mini canvas { display: block; border-radius: 50%; }
 
 .speedo { position: absolute; left: var(--s5); bottom: var(--s5); background: var(--ink-80); border-radius: var(--r); padding: var(--s4) var(--s5) var(--s3); box-shadow: var(--shadow); }
+#jump-height { color: #a7eaff; font: 600 21px var(--display); padding-bottom: 6px; }
 .spd { display: flex; align-items: baseline; gap: var(--s2); }
 .spd b { font-family: var(--display); font-weight: 800; font-size: 104px; line-height: 0.8; letter-spacing: -0.02em; min-width: 2ch; text-align: right; }
 .spd small { font-family: var(--display); font-weight: 700; font-size: 22px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-2); }
@@ -93,8 +103,13 @@ kbd { font-family: var(--display); font-weight: 700; font-size: 13px; letter-spa
 .prompt b { font-family: var(--display); font-size: 20px; font-weight: 700; letter-spacing: 0.01em; }
 .prompt small { color: var(--text-2); }
 
-.ride { position: absolute; left: 50%; top: var(--s5); transform: translateX(-50%); width: min(460px, 60vw); background: var(--ink-80); border-radius: var(--r); padding: var(--s3) var(--s4); box-shadow: var(--shadow); }
-.ride-top { display: flex; justify-content: space-between; align-items: baseline; }
+.ride { position: absolute; left: var(--s5); top: var(--s5); width: min(460px, calc(100vw - 270px)); background: var(--ink-80); border-radius: var(--r); padding: var(--s3) var(--s4); box-shadow: var(--shadow); }
+.ride-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.ride-top span { white-space: nowrap; }
+@media (max-width: 560px) {
+  .ride { width: calc(100vw - 2 * var(--s5)); }
+  .mini:has(~ .ride:not(.hidden)) { display: none; }
+}
 .ride-top b { font-family: var(--display); font-weight: 700; font-size: 22px; }
 .ride-top span { font-family: var(--display); font-weight: 600; font-size: 18px; color: var(--text-2); }
 .ride-bar { height: 3px; background: var(--line); margin: var(--s2) 0; }

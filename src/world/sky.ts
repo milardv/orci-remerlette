@@ -8,36 +8,22 @@ export class Atmosphere {
   readonly sunDir: THREE.Vector3;
   private target = new THREE.Object3D();
 
-  constructor(private scene: THREE.Scene, renderer: THREE.WebGLRenderer, sunDir: [number, number, number], shadowSize: number) {
+  constructor(scene: THREE.Scene, sunDir: [number, number, number], shadowSize: number) {
     this.sunDir = new THREE.Vector3(...sunDir).normalize();
     this.sky = new Sky();
     this.sky.scale.setScalar(200000);
     const u = this.sky.material.uniforms;
-        u.rayleigh.value = 1.5;
-    u.mieCoefficient.value = 0.0025;
+    u.rayleigh.value = 1.15;
+    u.mieCoefficient.value = 0.0016;
     u.mieDirectionalG.value = 0.86;
     u.sunPosition.value.copy(this.sunDir);
     // grand beau : quelques nuages d'altitude seulement
     if (u.cloudCoverage) { u.cloudCoverage.value = 0.16; u.cloudDensity.value = 0.25; u.cloudScale.value = 0.00025; }
     scene.add(this.sky);
 
-    // éclairage d'ambiance depuis le ciel réel
-    const pm = new THREE.PMREMGenerator(renderer);
-    const envScene = new THREE.Scene();
-    const s2 = new Sky(); s2.scale.setScalar(1000);
-        s2.material.uniforms.rayleigh.value = 1.5;
-    s2.material.uniforms.mieCoefficient.value = 0.0025;
-    s2.material.uniforms.mieDirectionalG.value = 0.86;
-    s2.material.uniforms.sunPosition.value.copy(this.sunDir);
-    if (s2.material.uniforms.cloudCoverage) s2.material.uniforms.cloudCoverage.value = 0.16;
-    envScene.add(s2);
-    // sol de neige pour le rebond de lumière
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(900, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x9aa6b4 }));
-    ground.position.y = -10; envScene.add(ground);
-    scene.environment = pm.fromScene(envScene, 0.04).texture;
-    scene.environmentIntensity = 0.4;
+    scene.add(new THREE.HemisphereLight(0xc0d9ff, 0xe2e6ef, 2.15));
 
-    this.sun = new THREE.DirectionalLight(0xfff1df, 2.5);
+    this.sun = new THREE.DirectionalLight(0xfff5e8, 4.8);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(shadowSize, shadowSize);
     const c = this.sun.shadow.camera;

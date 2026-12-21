@@ -1,23 +1,28 @@
 /** Réglages persistants (graphismes, caméra, commandes, sons). */
-export type Action = 'left' | 'right' | 'forward' | 'brake' | 'tuck' | 'jump' | 'lift' | 'fast' | 'skip' | 'camera' | 'camReset' | 'map' | 'respawn';
+export type Action = 'left' | 'right' | 'forward' | 'brake' | 'tuck' | 'jump' | 'lift' | 'fast' | 'skip' | 'camera' | 'camReset' | 'map' | 'respawn' | 'drone' | 'spin' | 'flip';
 
 export const ACTIONS: { id: Action; label: string }[] = [
   { id: 'left', label: 'Virer à gauche' },
   { id: 'right', label: 'Virer à droite' },
   { id: 'tuck', label: 'Schuss (position œuf)' },
-  { id: 'forward', label: 'Avancer (bâtons)' },
+  { id: 'forward', label: 'Pas alternatif / bâtons' },
   { id: 'brake', label: 'Freiner' },
   { id: 'jump', label: 'Sauter' },
+  { id: 'spin', label: '360° en vol' },
+  { id: 'flip', label: 'Salto arrière en vol' },
   { id: 'lift', label: 'Prendre la remontée' },
   { id: 'fast', label: 'Accélérer la remontée' },
   { id: 'skip', label: 'Arriver en haut' },
   { id: 'camera', label: 'Changer de caméra' },
+  { id: 'drone', label: 'Sortir / ranger le drone' },
   { id: 'camReset', label: 'Recentrer la caméra' },
   { id: 'map', label: 'Plan des pistes' },
   { id: 'respawn', label: 'Revenir au départ' },
 ];
 
 export const DEFAULT_BINDINGS: Record<Action, string[]> = {
+  drone: ['KeyG', ''],
+  spin: ['KeyX', ''], flip: ['KeyB', ''],
   left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'],
   tuck: ['ShiftLeft', 'ShiftRight'], forward: ['ArrowUp', 'KeyW'], brake: ['ArrowDown', 'KeyS'],
   jump: ['Space', ''], lift: ['KeyE', 'Enter'], fast: ['KeyF', ''], skip: ['Tab', ''],

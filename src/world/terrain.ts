@@ -71,7 +71,7 @@ export class Terrain {
   private m = new THREE.Matrix4();
   uniforms: Record<string, THREE.IUniform>;
 
-  constructor(private L: Loaded) {
+  constructor(private L: Loaded, markers: THREE.Vector4) {
     const hf = L.near;
     this.nChunks = (hf.n - 1) / CH;
     const heightTex = new THREE.DataTexture(hf.data, hf.n, hf.n, THREE.RedFormat, THREE.FloatType);
@@ -87,7 +87,12 @@ export class Terrain {
       const k = (cz * this.nChunks + cx) * 2; this.minMax[k] = lo - 30; this.minMax[k + 1] = hi + 5;
     }
 
+    const snowNormal = new THREE.TextureLoader().load('data/snow_04_nor_gl_1k.jpg');
+    snowNormal.wrapS = snowNormal.wrapT = THREE.RepeatWrapping;
+    snowNormal.anisotropy = 4;
     this.uniforms = {
+      uSnowNormal: { value: snowNormal },
+      uMarkers: { value: markers },
       uHeight: { value: heightTex }, uN: { value: hf.n }, uCell: { value: hf.cell }, uHalf: { value: hf.half },
       uSplat: { value: L.tex.splat }, uLight: { value: L.tex.light }, uNormalT: { value: L.tex.normal }, uOrtho: { value: L.tex.ortho },
       uSkirt: { value: 40 }, uSunVis: { value: 1 }, uTime: { value: 0 }, uSunDir: { value: new THREE.Vector3(...L.world.sun) },
@@ -108,6 +113,8 @@ void main() {`)
         .replace('void main() {', `uniform sampler2D uSplat, uLight, uNormalT, uOrtho; uniform float uHalf, uSunVis, uTime; uniform vec3 uSunDir; varying vec3 vWP; varying float vSkirt;
 ${NOISE_GLSL}
 ${SNOW_GLSL}
+uniform sampler2D uSnowNormal;
+uniform vec4 uMarkers;
 vec3 gWN; float gSunVis; float gAO; vec4 gSp;
 void main() {`)
         .replace('#include <map_fragment>', `
@@ -118,12 +125,23 @@ void main() {`)
           vec3 wn = vec3(nt.x * 2.0 - 1.0, 0.0, nt.y * 2.0 - 1.0);
           wn.y = sqrt(max(0.0, 1.0 - dot(wn.xz, wn.xz)));
           float dist = length(vViewPosition);
+          vec3 faceNormal = normalize(cross(dFdx(vWP), dFdy(vWP)));
+          float lateral = abs(vWP.z - uMarkers.w);
+          float park = smoothstep(uMarkers.z - 55.0, uMarkers.z - 50.0, vWP.x)
+            * (1.0 - smoothstep(uMarkers.x + 54.0, uMarkers.x + 60.0, vWP.x))
+            * (1.0 - smoothstep(11.0, 15.0, lateral));
+          wn = normalize(mix(wn, faceNormal, park));
+          gSp.r = max(gSp.r, park);
           // micro-relief de la neige, s'estompe au loin
           float fade = 1.0 - smoothstep(30.0, 400.0, dist);
           vec2 e = vec2(0.35, 0.0);
           float a0 = 0.0, ax = 0.0, az = 0.0;
           if (fade > 0.0) { a0 = fbm(vWP.xz * 0.35); ax = fbm((vWP.xz + e.xy) * 0.35); az = fbm((vWP.xz + e.yx) * 0.35); }
-          float corduroy = sin(dot(vWP.xz, normalize(vec2(-wn.z, wn.x) + 1e-4)) * 26.0) * gSp.r * (1.0 - smoothstep(6.0, 70.0, dist));
+          vec2 uvSnow = vWP.xz * vec2(0.25, -0.25);
+          mat2 rotation = mat2(0.8, 0.6, -0.6, 0.8);
+          vec2 grain = texture(uSnowNormal, uvSnow).rg * 2.0 - 1.0;
+          vec2 drifts = (texture(uSnowNormal, rotation * uvSnow * 0.31).rg * 2.0 - 1.0) * rotation;
+          vec2 detail = mix(grain, drifts, 0.25 + 0.45 * a0) * (1.0 - smoothstep(12.0, 85.0, dist));
           // ondulations de neige soufflée, visibles de loin
           vec2 e2 = vec2(3.0, 0.0);
           float far = 1.0 - smoothstep(600.0, 3000.0, dist);
@@ -131,13 +149,20 @@ void main() {`)
           if (far > 0.0) { b0 = noise(vWP.xz * 0.03); bx = noise((vWP.xz + e2.xy) * 0.03); bz = noise((vWP.xz + e2.yx) * 0.03); }
           wn = normalize(wn + vec3(a0 - ax, 0.0, a0 - az) * 1.8 * fade * (1.0 - gSp.r * 0.6)
                             + vec3(b0 - bx, 0.0, b0 - bz) * 2.2 * far * (1.0 - gSp.r * 0.7)
-                            + vec3(wn.z, 0.0, -wn.x) * corduroy * 0.14);
+                            + vec3(detail.x, 0.0, -detail.y) * mix(0.48, 0.28, gSp.r));
           gWN = wn;
           gSunVis = mix(li.r, 1.0, 0.0) * uSunVis;
           gAO = mix(0.55, 1.0, li.g);
           float rough;
           vec3 alb = snowAlbedo(vWP, gSp, texture(uOrtho, tuv).rgb, nt.z * 1.8, dist, rough);
-          diffuseColor.rgb = alb * (1.0 - corduroy * 0.035);
+          if (park > 0.0 && lateral < 5.0) {
+            vec3 along = vWP.x - uMarkers.xyz - lateral * 0.58;
+            vec3 chevrons = min(abs(along - 2.5), abs(along - 5.0));
+            float paint = 1.0 - smoothstep(0.23, 0.39, min(min(chevrons.x, chevrons.y), chevrons.z));
+            alb = mix(alb, vec3(0.04, 0.32, 0.69), paint * (1.0 - smoothstep(4.5, 5.0, lateral)) * 0.88);
+          }
+          float relief = (a0 - ax + a0 - az) * (1.0 - smoothstep(5.0, 40.0, dist));
+          diffuseColor.rgb = alb * (1.0 + relief * (0.38 - 0.24 * gSp.r));
           float gRough = rough;`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
         .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
@@ -146,7 +171,7 @@ void main() {`)
           reflectedLight.directDiffuse *= gSunVis;
           reflectedLight.directSpecular *= gSunVis;
           // neige à l'ombre : forte lumière du ciel en altitude, teinte bleutée
-          reflectedLight.indirectDiffuse *= gAO * 2.3;
+          reflectedLight.indirectDiffuse *= gAO;
           reflectedLight.indirectSpecular *= gAO;
           // éclats de cristaux de neige au soleil
           vec3 V = normalize(cameraPosition - vWP);
@@ -187,7 +212,7 @@ void main() {`)
       this.box.min.set(x0, this.minMax[k], z0); this.box.max.set(x0 + cs, this.minMax[k + 1], z0 + cs);
       if (!this.frustum.intersectsBox(this.box)) continue;
       const d = this.box.distanceToPoint(cp);
-      const lod = d < 260 ? 0 : d < 750 ? 1 : d < 1700 ? 2 : d < 3600 ? 3 : 4;
+      const lod = d < 140 ? 0 : d < 400 ? 1 : d < 900 ? 2 : d < 1850 ? 3 : 4;
       const a = this.chunkAttr[lod].array as Float32Array;
       a[counts[lod] * 2] = cx * CH; a[counts[lod] * 2 + 1] = cz * CH;
       counts[lod]++;

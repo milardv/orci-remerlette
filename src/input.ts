@@ -20,7 +20,7 @@ export class Input {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
-    addEventListener('blur', () => this.keys.clear());
+    addEventListener('blur', () => { this.keys.clear(); this.pressed.clear(); });
     // orbite : glisser avec le bouton gauche ou droit, molette pour la distance
     let drag = false;
     canvas.addEventListener('pointerdown', e => { drag = true; this.orbiting = true; canvas.setPointerCapture(e.pointerId); });
@@ -61,7 +61,9 @@ export class Input {
       const rx = dz(pad.axes[2] ?? 0), ry = dz(pad.axes[3] ?? 0);
       if (rx || ry) { this.orbitX -= rx * 2.4 * dt; this.orbitY += ry * 1.6 * dt * (settings.invertY ? -1 : 1); }
       const map: [number, string][] = [[1, settings.bindings.lift[0]], [9, 'Escape'], [4, settings.bindings.camera[0]], [8, settings.bindings.map[0]], [10, settings.bindings.camReset[0]], [12, settings.bindings.respawn[0]]];
-      for (const [i, code] of map) { if (b(i) && !this.padPrev[i] && code) this.pressed.add(code); this.padPrev[i] = b(i); }
+      map.push([2, settings.bindings.spin[0]], [1, settings.bindings.flip[0]]);
+      for (const [i, code] of map) { if (b(i) && !this.padPrev[i] && code) this.pressed.add(code); }
+      for (const [index] of map) this.padPrev[index] = b(index);
       this.jumpHeld ||= b(0);
     }
     // la commande clavier monte progressivement : virages dosables

@@ -16,6 +16,7 @@ export class PisteNetwork {
   readonly group = new THREE.Group();
   private segs: Seg[] = [];
   private grid = new Map<number, number[]>();
+  private areas: { piste: Piste; minX: number; maxX: number; minZ: number; maxZ: number }[] = [];
   readonly pistes: Piste[];
   readonly borders: THREE.Mesh;
   private borderMat: THREE.ShaderMaterial;
@@ -28,6 +29,11 @@ export class PisteNetwork {
     const signs: { name: string; d: number; x: number; y: number; z: number; yaw: number }[] = [];
     const seenSign = new Set<string>();
     this.pistes.forEach((p, pi) => {
+      if (p.area) {
+        const xs = p.pts.map(point => point[0]), zs = p.pts.map(point => point[1]);
+        this.areas.push({ piste: p, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) });
+        return;
+      }
       for (let i = 0; i < p.pts.length - 1; i++) {
         const [ax, az] = p.pts[i], [bx, bz] = p.pts[i + 1];
         const id = this.segs.length;
@@ -37,7 +43,7 @@ export class PisteNetwork {
           const k = ((gx + 500) << 16) | (gz + 500); let a = this.grid.get(k); if (!a) this.grid.set(k, a = []); a.push(id);
         }
       }
-      if (p.kind !== 'downhill' || p.area) return;
+      if (p.kind !== 'downhill') return;
       // sens de descente : du point haut vers le point bas
       let pts = p.pts;
       if (hf.smooth(pts[0][0], pts[0][1]) < hf.smooth(pts[pts.length - 1][0], pts[pts.length - 1][1])) pts = pts.slice().reverse();
@@ -126,12 +132,15 @@ export class PisteNetwork {
     for (const s of signs) {
       const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128;
       const g = cv.getContext('2d')!;
-      g.fillStyle = DIFF_COLOR[s.d]; g.fillRect(0, 0, 512, 128);
-      g.fillStyle = s.d === 4 ? '#fff' : '#fff'; g.font = '700 58px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(s.name.toUpperCase(), 256, 68, 480);
-      g.strokeStyle = '#fff'; g.lineWidth = 8; g.strokeRect(8, 8, 496, 112);
+      g.beginPath(); g.moveTo(4, 64); g.lineTo(66, 4); g.lineTo(508, 4); g.lineTo(508, 124); g.lineTo(66, 124); g.closePath();
+      g.fillStyle = DIFF_COLOR[s.d]; g.fill();
+      g.strokeStyle = '#fff'; g.lineWidth = 4; g.stroke();
+      g.fillStyle = '#fff'; g.font = '700 52px "Barlow Condensed", sans-serif'; g.textBaseline = 'middle';
+      g.fillText(s.name, 78, 66, 328);
+      g.beginPath(); g.arc(457, 64, 34, 0, Math.PI * 2); g.fill();
+      g.fillStyle = DIFF_COLOR[s.d]; g.font = 'bold 48px sans-serif'; g.fillText('↖', 436, 65);
       const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.48), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, side: THREE.DoubleSide }));
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, roughness: 0.5, side: THREE.DoubleSide }));
       panel.position.set(0, 2.35, 0.06);
       const post = new THREE.Mesh(postGeo, postMat);
       const grp = new THREE.Group(); grp.add(post, panel); grp.position.set(s.x, s.y - 0.2, s.z); grp.rotation.y = s.yaw;
@@ -212,8 +221,23 @@ export class PisteNetwork {
     return g;
   }
 
+  private areaAt(x: number, z: number) {
+    for (const area of this.areas) {
+      if (x < area.minX || x > area.maxX || z < area.minZ || z > area.maxZ) continue;
+      const points = area.piste.pts;
+      let inside = false;
+      for (let index = 0, prev = points.length - 1; index < points.length; prev = index++) {
+        const [ax, az] = points[prev], [bx, bz] = points[index];
+        if ((az > z) !== (bz > z) && x < ax + (bx - ax) * (z - az) / (bz - az)) inside = !inside;
+      }
+      if (inside) return area.piste;
+    }
+    return null;
+  }
+
   /** Le point est-il à l'intérieur d'une autre piste ? */
   private insideOther(x: number, z: number, self: number) {
+    if (this.areaAt(x, z)) return true;
     const k = ((Math.floor(x / 50) + 500) << 16) | (Math.floor(z / 50) + 500);
     for (const id of this.grid.get(k) ?? []) {
       const s = this.segs[id]; if (s.p === self) continue;
@@ -226,6 +250,23 @@ export class PisteNetwork {
     return false;
   }
 
+  grooming(x: number, z: number) {
+    if (this.areaAt(x, z)) return 1;
+    const ids = this.grid.get(((Math.floor(x / 50) + 500) << 16) | (Math.floor(z / 50) + 500));
+    if (!ids) return 0;
+    let coverage = 0;
+    for (const id of ids) {
+      const segment = this.segs[id], piste = this.pistes[segment.p];
+      const dx = segment.bx - segment.ax, dz = segment.bz - segment.az;
+      const rx = x - segment.ax, rz = z - segment.az;
+      const along = THREE.MathUtils.clamp((rx * dx + rz * dz) / (dx * dx + dz * dz || 1), 0, 1);
+      const edge = Math.hypot(rx - along * dx, rz - along * dz) - halfW(piste);
+      coverage = Math.max(coverage, 1 - THREE.MathUtils.smoothstep(edge, -1, 2));
+      if (coverage === 1) break;
+    }
+    return coverage;
+  }
+
   update(player: THREE.Vector3, visible: boolean) {
     this.borders.visible = visible;
     this.borderMat.uniforms.uPlayer.value.copy(player);
@@ -234,7 +275,7 @@ export class PisteNetwork {
   /** Piste la plus proche (distance à l'axe) ; null si hors piste. */
   nearest(x: number, z: number): { piste: Piste; d: number } | null {
     const k = ((Math.floor(x / 50) + 500) << 16) | (Math.floor(z / 50) + 500);
-    const ids = this.grid.get(k); if (!ids) return null;
+    const ids = this.grid.get(k) ?? [];
     let best: Piste | null = null, bd = Infinity;
     for (const id of ids) {
       const s = this.segs[id];
@@ -242,11 +283,13 @@ export class PisteNetwork {
       const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / l2));
       const d = Math.hypot(x - s.ax - dx * t, z - s.az - dz * t);
       const p = this.pistes[s.p];
-      const lim = p.area ? 30 : WIDTH[p.difficulty] / 2 + 6;
+      const lim = halfW(p);
       // privilégier les pistes nommées à distance égale
       const score = d - (p.name ? 3 : 0);
       if (d < lim && score < bd) { bd = score; best = p; }
     }
-    return best ? { piste: best, d: bd } : null;
+    if (best) return { piste: best, d: bd + (best.name ? 3 : 0) };
+    const area = this.areaAt(x, z);
+    return area ? { piste: area, d: 0 } : null;
   }
 }

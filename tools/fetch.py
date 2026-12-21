@@ -11,7 +11,8 @@ os.makedirs(RAW, exist_ok=True)
 LAT0, LON0 = 44.701, 6.314
 M_LAT = 110574.0
 M_LON = 111320.0 * math.cos(math.radians(LAT0))
-NEAR_SIZE, NEAR_N = 10000.0, 2049       # ~4,9 m
+NEAR_SIZE, NEAR_N = 10000.0, 4097
+LIDAR = "IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93"
 FAR_SIZE, FAR_N = 64000.0, 513          # ~125 m
 ORTHO_N = 4096
 UA = {"User-Agent": "orcieres-ski-research/1.0"}
@@ -42,7 +43,7 @@ def wms(layer, fmt, lat0, lon0, lat1, lon1, w, h):
     return get(WMS + "?" + urllib.parse.urlencode(q))
 
 
-def elevation(size, n, tile, name):
+def elevation(size, n, tile, name, layer="ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES"):
     out = os.path.join(RAW, name)
     if os.path.exists(out):
         return
@@ -54,8 +55,10 @@ def elevation(size, n, tile, name):
             rows = min(tile + 1, n - r0); cols = min(tile + 1, n - c0)
             top = la1 - r0 * dla
             b = (top - (rows - 1) * dla - dla / 2, lo0 + c0 * dlo - dlo / 2, top + dla / 2, lo0 + (c0 + cols - 1) * dlo + dlo / 2)
-            raw = wms("ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES", "image/x-bil;bits=32", *b, cols, rows)
+            raw = wms(layer, "image/x-bil;bits=32", *b, cols, rows)
             a = np.frombuffer(raw, "<f4").reshape(rows, cols)
+            if layer == LIDAR and not np.all((a > 600) & (a < 4000)):
+                raise ValueError(f"Altitude LiDAR invalide : {r0},{c0}")
             grid[r0:r0 + rows, c0:c0 + cols] = a
             print(f"  {name} {r0},{c0} {a.min():.0f}-{a.max():.0f}")
     grid.tofile(out)
@@ -116,7 +119,7 @@ def bdtopo_buildings():
 
 
 if __name__ == "__main__":
-    print("relief proche"); elevation(NEAR_SIZE, NEAR_N, 512, "near.f32")
+    print("relief proche"); elevation(NEAR_SIZE, NEAR_N, 1024, "lidar-4097.f32", LIDAR)
     print("relief lointain"); elevation(FAR_SIZE, FAR_N, 512, "far.f32")
     print("ortho proche"); ortho(NEAR_SIZE, ORTHO_N, 1024, "ortho-near.jpg")
     print("ortho lointain"); ortho(FAR_SIZE, 2048, 1024, "ortho-far.jpg")

@@ -67,8 +67,7 @@ def rel_outer_rings(r):
 
 
 # ---------------------------------------------------------------- relief
-from destripe import destripe
-h_raw = destripe(np.fromfile(os.path.join(RAW, "near.f32"), "<f4").reshape(N, N))[0]
+h_raw = np.fromfile(os.path.join(RAW, "lidar-4097.f32"), "<f4").reshape(N, N)
 far_raw = np.fromfile(os.path.join(RAW, "far.f32"), "<f4").reshape(FAR_N, FAR_N).astype(np.float64)
 
 # ---------------------------------------------------------------- pistes
@@ -119,9 +118,10 @@ def resize(a, n):
     return np.asarray(Image.fromarray(a.astype(np.float32)).resize((n, n), Image.BILINEAR), np.float64)
 
 groom_n = np.clip(resize(groom, N), 0, 1)
-h1 = ndimage.gaussian_filter(h_raw, 1.0)
-h3 = ndimage.gaussian_filter(h_raw, 3.2)
-h = h1 * (1 - groom_n) + h3 * groom_n
+natural = ndimage.gaussian_filter(h_raw, 2.2 / CELL)
+packed = ndimage.gaussian_filter(h_raw, 5.5 / CELL)
+h = (natural + (packed - natural) * groom_n).astype(np.float32)
+del natural, packed, h_raw, groom_n
 
 # ---------------------------------------------------------------- bâtiments (IGN BD TOPO)
 def sample_h(x, z):
@@ -163,7 +163,6 @@ print("bâtiments", len(buildings))
 foot = np.asarray(foot_img, np.float64) / 255.0
 # aplanir doucement le sol sous les bâtiments pour éviter les façades flottantes
 foot_d = ndimage.binary_dilation(foot > 0.5, iterations=2)
-h_flat = ndimage.grey_closing(ndimage.minimum_filter(h, 3), 5)
 h = np.where(foot_d, h * 0.4 + ndimage.gaussian_filter(h, 2) * 0.6, h)
 
 # ---------------------------------------------------------------- normales
@@ -378,7 +377,7 @@ world = {
     "far": {"size": FAR_SIZE, "n": FAR_N, "file": "far.f32"},
     "sun": [round(float(v), 4) for v in SUN],
     "pistes": pistes, "lifts": lifts, "buildings": buildings, "peaks": peaks, "places": places, "pois": pois,
-    "sources": "Relief et orthophotos IGN Géoplateforme (Licence Ouverte 2.0), bâtiments IGN BD TOPO, pistes et remontées © contributeurs OpenStreetMap (ODbL)",
+    "sources": "IGN Géoplateforme : MNT LiDAR HD proche, RGE ALTI lointain, orthophotos et BD TOPO (Licence Ouverte 2.0), pistes et remontées © contributeurs OpenStreetMap (ODbL)",
 }
 from names import fix_world
 fix_world(world)
