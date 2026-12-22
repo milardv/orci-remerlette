@@ -118,6 +118,12 @@ kbd { font-family: var(--display); font-weight: 700; font-size: 13px; letter-spa
 .prompt b { font-family: var(--display); font-size: 20px; font-weight: 700; letter-spacing: 0.01em; }
 .prompt small { color: var(--text-2); }
 
+/* se lever du télésiège : le repère doit être dans la zone claire */
+.stand { position: absolute; left: 50%; bottom: 158px; width: 260px; height: 12px; margin-left: -130px; border-radius: 6px; box-shadow: var(--shadow);
+  background: linear-gradient(90deg, var(--ink-80) 62.8%, #ffc93c 0 70.5%, #5fd68a 0 83.3%, #ffc93c 0 91%, var(--accent) 0); }
+.stand i { position: absolute; top: -7px; width: 6px; height: 26px; margin-left: -3px; border-radius: 3px; background: #fff; box-shadow: 0 0 0 2px var(--ink-80); }
+.touch .stand { bottom: calc(var(--b) + 142px); }
+
 .ride { position: absolute; left: var(--s5); top: var(--s5); width: min(460px, calc(100vw - 270px)); background: var(--ink-80); border-radius: var(--r); padding: var(--s3) var(--s4); box-shadow: var(--shadow); }
 .ride-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .ride-top span { white-space: nowrap; }
@@ -412,6 +418,7 @@ body:not(.touch) .by-touch, .touch .by-mouse { display: none; }
   .touch .tools { top: calc(var(--t) + 112px); right: calc(var(--rr) + 60px); flex-direction: column; right: var(--rr); }
   .touch .crew { top: calc(var(--t) + 52px); right: auto; left: var(--l); }
   .touch .prompt { bottom: calc(var(--b) + 262px); }
+  .touch .stand { bottom: calc(var(--b) + 330px); }
   .touch .speedo { bottom: calc(var(--b) + 190px); left: var(--l); transform: none; }
   .touch #freestyle, .touch #slalom { top: calc(var(--t) + 112px); }
   .touch .chat-log { top: 38%; width: 60vw; }

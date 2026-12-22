@@ -7,7 +7,7 @@ import './style.css';
 import './patch';
 import * as THREE from 'three';
 import { Kickers } from './world/kickers';
-import { loadWorld, type Loaded } from './world/data';
+import { loadWorld, type Loaded, type Piste } from './world/data';
 import { Terrain, FarTerrain } from './world/terrain';
 import { Atmosphere } from './world/sky';
 import { Forest } from './world/trees';
@@ -32,7 +32,9 @@ import { SnowCover } from './world/snow';
 import { SnowTracks } from './player/tracks';
 import type { Rest } from './player/gear';
 import { Visit, type Prompt } from './player/visit';
-import { Tandem } from './player/tandem';
+import { DOCK, DOCK_SPEED, STAND, Tandem } from './player/tandem';
+import { Attendant } from './world/attendant';
+import { Queues } from './world/queue';
 import { Tow } from './player/tow';
 import { Gesture } from './player/gesture';
 import { Tricks } from './player/tricks';
@@ -60,6 +62,8 @@ const UP = THREE.Object3D.DEFAULT_UP;
 const kbd = (a: Action) => `<kbd>${keyLabel(settings.bindings[a][0])}</kbd>`;
 // petit écran très dense : on peut viser plus fin qu'un moniteur
 const SHARP = TOUCH ? [1.25, 1.6, 2] : [0.75, 1, 1.5];
+// se lever du siège : écart au bon moment et durée du geste (s)
+const PERFECT = 0.25, GOOD = 0.55, SAFE = 0.9, AHEAD = 3, RISE = 0.38;
 const SLOW = 1.9;         // durée du ralenti d'une chute (s)
 const maxScale = () => Math.min(devicePixelRatio, SHARP[Q]) * settings.renderScale;
 
@@ -94,7 +98,11 @@ class Game {
   private still = 0;              // temps passé à l'arrêt, skis aux pieds
   private jumpReadout = 0;
   private passCooldown = 0;
-  ride: { lift: LiftRuntime; phase: 'approach' | 'ride'; idx: number; t: number; from: THREE.Vector3; spot: THREE.Vector3; sR: number; vR: number; off: number; sit: number; slot: number; fromH: number; tow: Tow | null; bar: number; barMove: number; barT: number; fast: boolean } | null = null;
+  private queues!: Queues; private attendant!: Attendant;
+  private helped: LiftRuntime | null = null; private helpFor = 0; private trouble = 0;   // perchman : remontée où passer devant, durées (s)
+  private bench = -1; private apart = 0;       // voisins de siège, le temps de s'écarter au débarquement (s)
+  private bumped = 0; private steady = 0;     // délai entre deux chocs, équilibre d'un bon départ (s)
+  ride: { lift: LiftRuntime; phase: 'approach' | 'ride'; idx: number; t: number; from: THREE.Vector3; spot: THREE.Vector3; sR: number; vR: number; off: number; sit: number; slot: number; fromH: number; tow: Tow | null; bar: number; barMove: number; barT: number; fast: boolean; up: number; stand: number; exit: number; sq: number; passed: boolean } | null = null;
   private loosePole: Tow | null = null;   // perche lâchée qui finit de se balancer
   private gathered = 0;                   // bâtons réunis dans la main gauche, 0..1
   private polesAt = new THREE.Vector3(0.33, 1.0, 0.16); private polesTilt = 0.72;
@@ -102,6 +110,7 @@ class Game {
   snowPhase = 0;
   camPos = new THREE.Vector3(); camLook = new THREE.Vector3();
   camYaw = 0; camPitch = 0; orbitIdle = 9; camRoll = 0; camOff = new THREE.Vector3(0, 2, -5);
+  private incline = 0;                    // pente devant et derrière le skieur, > 0 en descente
   optionsFrom: State = 'menu';
   respawn = { x: 0, z: 0, h: 0, foot: false };
   lastPiste = ''; pisteCand = ''; pisteCandT = 0; bannerT = 0; curPiste: import('./world/data').Piste | null = null;
@@ -182,8 +191,10 @@ class Game {
         return 1 - (1 - Math.max(this.pistes.grooming(x, z), this.kickers.smoothed(x, z))) * (0.55 + 0.45 * this.snow.depth(x, z));
       },
       takeoff: (from, position, velocity) => this.park.takeoff(from, position, velocity) || this.kickers.takeoff(from, position, velocity),
+      snow: (x, z) => this.snow.surface(x, z, 0.95),
+      lip: (position, velocity) => this.park.lip(position, velocity) || this.kickers.lip(position, velocity),
       obstacle: (p, r) => {
-        const t = this.forest.hit(p.x, p.z, r) ?? this.rocks.hit(p.x, p.z, r) ?? this.details.hit(p.x, p.z, r);
+        const t = this.forest.hit(p.x, p.z, r) ?? this.rocks.hit(p.x, p.z, r) ?? this.details.hit(p.x, p.z, r) ?? this.queues?.hit(p.x, p.z, r);
         if (t) {
           const nx = p.x - t.x, nz = p.z - t.z, d = Math.hypot(nx, nz) || 1;
           p.x = t.x + nx / d * (r + t.trunk); p.z = t.z + nz / d * (r + t.trunk);
@@ -217,7 +228,10 @@ class Game {
         p.x = t.x + n.x * (r + t.trunk); p.z = t.z + n.z * (r + t.trunk); return n;
       },
     }, this.avatar, this.visit.gear.pieces, this.visit.gear.group);
-    this.crowd = new Crowd(L, this.lifts, this.forest, this.buildings);
+    this.queues = new Queues(L.near, this.lifts, (x, z) => { const q = this.v1.set(x, L.near.height(x, z), z); return this.lifts.sheds.some(s => Math.hypot(s.x - x, s.z - z) < s.r + 0.4) || !!this.skier.env.obstacle(q, 0.5); });
+    this.crowd = new Crowd(L, this.lifts, this.forest, this.buildings, this.queues);
+    this.attendant = new Attendant(this.scene, L.near, this.lifts, this.queues, (x, z) => this.snow.surface(x, z, 0.85));
+    this.scene.add(this.queues.group);
     this.slalom = new Slalom(L, $('slalom'));
     this.scene.add(this.crowd.group, this.slalom.group);
     this.scene.add(this.avatar.root, this.visit.gear.group);
@@ -525,9 +539,9 @@ class Game {
       else if (a === 'respawn') { this.begin(this.respawn.x, this.respawn.z, this.respawn.h, this.slalom.active, false, this.respawn.foot); }
       if (a === 'quit') this.setState('menu');
     });
-    document.querySelectorAll<HTMLButtonElement>('.opt-tabs button').forEach(b => b.onclick = () => {
+    document.querySelectorAll<HTMLButtonElement>('#opt-tabs button').forEach(b => b.onclick = () => {
       this.audio.play('click', 0.4);
-      document.querySelectorAll('.opt-tabs button').forEach(x => x.classList.toggle('on', x === b));
+      document.querySelectorAll('#opt-tabs button').forEach(x => x.classList.toggle('on', x === b));
       this.buildOptions(b.dataset.tab!);
     });
     $('opt-back').onclick = () => { this.audio.play('click', 0.5); this.closeOptions(); };
@@ -552,7 +566,7 @@ class Game {
   openOptions() {
     if (this.state !== 'options') this.optionsFrom = this.state;
     this.setState('options');
-    const on = document.querySelector<HTMLButtonElement>('.opt-tabs button.on')!;
+    const on = document.querySelector<HTMLButtonElement>('#opt-tabs button.on')!;
     this.buildOptions(on.dataset.tab!);
   }
   closeOptions() { this.input.capture = null; this.setState(this.optionsFrom); }
@@ -698,6 +712,7 @@ class Game {
         this.audio.play('click', 0.6);
         if ('restaurant' in d) { this.goToChalet(); return; }
         if ('friend' in d) { this.join(d.friend); return; }
+        if ('run' in d) { this.atTop(d.run); return; }
         const l = d.lift, h = Math.atan2(l.exitDir.x, l.exitDir.z);
         this.begin(l.board.x - l.exitDir.x * 10, l.board.z - l.exitDir.z * 10, h);
         this.skier.heading = h;
@@ -706,6 +721,24 @@ class Game {
     }
     const p = this.mode === 'walk' ? this.visit.pos : this.skier.pos;
     this.relief.open(p, this.mode === 'walk' ? this.visit.heading : this.skier.heading, this.mode === 'drone' ? this.drone.pos : null);
+  }
+
+  /** Départ en haut d'une piste, d'après le plus élevé de ses tronçons. */
+  private atTop(picked: Piste) {
+    const hf = this.L.near, parts = picked.name ? this.L.world.pistes.filter(p => p.name === picked.name) : [picked];
+    let top = -Infinity, line = picked.pts;
+    for (const { pts, area } of parts) for (let i = 0; i < pts.length; i += area ? 1 : Math.max(1, pts.length - 1)) {
+      const y = hf.smooth(pts[i][0], pts[i][1]); if (y <= top) continue;
+      // un secteur est un contour : on part du bord vers son centre
+      top = y; line = area ? [pts[i], [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length]] : i ? pts.slice().reverse() : pts;
+    }
+    let left = 6, x = line[0][0], z = line[0][1], h = 0;
+    for (let i = 1; i < line.length && left > 0; i++) {
+      const dx = line[i][0] - x, dz = line[i][1] - z, l = Math.hypot(dx, dz); if (l < 0.1) continue;
+      const k = Math.min(1, left / l); x += dx * k; z += dz * k; h = Math.atan2(dx, dz); left -= l;
+    }
+    this.begin(x, z, h, false, true);
+    this.toast(picked.kind === 'connection' && !picked.name ? 'Liaison' : picked.name ?? 'Piste sans nom', `Piste ${DIFF_NAME[picked.difficulty].toLowerCase()} · départ à ${fmt(Math.round(top))} m`);
   }
 
   // ------------------------------------------------------------ boucle
@@ -768,7 +801,11 @@ class Game {
     const focus = this.state === 'menu' ? this.camLook : this.here;
     if (this.state !== 'menu') this.tracks.update(focus);
     this.terrain.update(this.camera, focus, Q > 0 && this.state !== 'menu');
-    this.crowd.update(this.state === 'play' || this.state === 'menu' ? dt : 0, focus);
+    const live = this.state === 'play' || this.state === 'menu' ? dt : 0;
+    this.queues.mine = this.ride?.phase === 'approach' ? this.ride : null; this.crowd.own = this.ride;
+    this.queues.update(live, focus);
+    this.crowd.update(live, focus);
+    this.watch(live, focus);
     if (this.state === 'play') {
       this.passCooldown -= dt;
       if (this.mode === 'ski' && this.crowd.nearest < 4 && this.passCooldown <= 0) {
@@ -844,8 +881,9 @@ class Game {
     if (tr.started) this.audio.play(tr.started === 'grab' ? 'ski-grab' : 'swing', tr.started === 'grab' ? 0.8 : 0.5, 0.95 + Math.random() * 0.2);
     if (wasFlying && !sk.airborne) this.jumpReadout = 3;
     if (landing) {
-      const counted = !landing.ok || this.race.trick(landing.score);
-      this.toast(landing.title, !counted ? 'Ne compte pas : avance d\'abord sur la piste' : landing.ok && this.race.racing && this.race.mode === 'tricks' ? `+${fmt(landing.score)} pts · Total ${fmt(this.race.me!.points)} pts` : landing.sub);
+      const counted = !landing.ok || !landing.score || this.race.trick(landing.score);
+      this.toast(landing.title, !counted ? 'Ne compte pas : avance d\'abord sur la piste' : landing.score && this.race.racing && this.race.mode === 'tricks' ? `+${fmt(landing.score)} pts · Total ${fmt(this.race.me!.points)} pts` : landing.sub);
+      if (landing.shaky) { this.shock = Math.max(this.shock, 0.5); this.audio.play('swing', 0.45, 0.8); this.fx.puff(sk.pos, 14); }
       if (landing.score >= 800 && (inPark || this.crowd.nearest < 40)) this.audio.play('cheer', 0.55);
     }
     const hud = $('freestyle');
@@ -894,6 +932,7 @@ class Game {
       const result = this.slalom.update(dt, sk.pos);
       if (result) this.audio.play(result === 'miss' ? 'click' : 'gate', 0.55);
       if (result === 'finish') this.buildStarts();
+      if (!this.race.held) this.contacts(dt);
       this.tumble(dt);
       // remontée à proximité ?
       const lift = !racing && sk.speed < 7 && sk.fallen <= 0 ? this.lifts.nearestBoarding(sk.pos) : null;
@@ -916,6 +955,7 @@ class Game {
       const rising = this.fall.up;
       this.avatar.root.position.copy(sk.pos);
       const lift = sk.airborne ? 0 : this.snow.surface(sk.pos.x, sk.pos.z, sk.press);
+      this.lift += sk.shift; sk.shift = 0;
       this.lift += (lift - this.lift) * (1 - Math.exp(-dt * 16));
       this.avatar.root.position.y += this.lift;
       // en vol, les skis se calent progressivement sur la pente de réception
@@ -949,15 +989,41 @@ class Game {
       else if (this.gathered <= 0) for (const i of [0, 1]) this.avatar.plant(i, form.tipOf(i, this.avatar.root, this.v1), form.sticks[i].weight);
       this.polesAt.set(0.35, 0.98, 0.12); this.polesTilt = 0.74;
       if (this.gathered > 0) this.gatherPoles(dt, false);
+      if (this.loosePole && this.loosePole.free >= 0 && !this.fall.active) this.loosePole.follow(this.avatar);
     }
     this.avatar.root.visible = this.camMode !== 1 || this.mode === 'ski';
     this.avatar.body.visible = this.camMode !== 1 || this.fall.active;
+    this.fx.layer = Math.max(0, this.lift);
     this.fx.update(dt, sk, this.mode === 'ski' || this.towed);
     this.updateCamera(this.slowed > 0 ? this.real : dt);
     this.fx.updateAir(dt, this.camera.position, this.mode === 'ski' ? sk.vel : this.v1.set(0, 0, 0), settings.speedFx);
     const sv = this.mode === 'ski' ? THREE.MathUtils.smoothstep(sk.speed * 3.6, 35, 95) * settings.speedFx : 0;
     $('speedfx').style.opacity = sv.toFixed(3);
     this.updateHUD(dt);
+  }
+
+  /** Contact avec un autre skieur : on se repousse, et plus on arrive vite plus on risque de tomber. */
+  private contacts(dt: number) {
+    const sk = this.skier, REACH = 0.58;
+    this.bumped -= dt; this.steady -= dt; this.apart -= dt;
+    if (sk.fallen > 0) return;
+    const touch = (x: number, y: number, z: number, vx: number, vz: number) => {
+      const dx = x - sk.pos.x, dz = z - sk.pos.z, d = Math.hypot(dx, dz);
+      if (d > REACH || d < 0.01 || Math.abs(y - sk.pos.y) > 1.3 || sk.fallen > 0) return;
+      const nx = dx / d, nz = dz / d, own = sk.vel.x * nx + sk.vel.z * nz, closing = own - vx * nx - vz * nz;
+      sk.pos.x -= nx * (REACH - d); sk.pos.z -= nz * (REACH - d);
+      if (own > 0) { sk.vel.x -= nx * own * 0.8; sk.vel.z -= nz * own * 0.8; }
+      // bousculé à l'arrêt, on reste debout
+      if (this.bumped > 0 || own < 0.6 || closing < 0.8) return;
+      this.bumped = 1.2;
+      const risk = THREE.MathUtils.smoothstep(Math.max(own, closing * 0.6), 0.5, 5.5) * (this.steady > 0 ? 0.6 : 1);
+      this.shock = Math.max(this.shock, 0.5); this.fx.puff(sk.pos, 12);
+      if (Math.random() < risk) { sk.crash(); this.toast('Collision', 'Garde tes distances'); }
+      else { sk.landed = 0.5; sk.impact = 0.6; this.audio.play('fall-hit-3', 0.4, 1.1); this.toast('Accrochage', 'Rattrapé de justesse'); }
+    };
+    for (const o of this.crowd.around) if (this.apart <= 0 || o.id >> 3 !== this.bench) touch(o.x, o.y, o.z, o.vx, o.vz);
+    // en course, les positions reçues ont trop de retard pour faire tomber quelqu'un
+    if (!this.race.racing) for (const f of this.crew.friends.values()) if (f.present && !f.lift) touch(f.pos.x, f.pos.y, f.pos.z, Math.sin(f.heading) * f.speed / 3.6, Math.cos(f.heading) * f.speed / 3.6);
   }
 
   /** Chute en cours : corps, bruits et neige aux instants des chocs. */
@@ -1113,8 +1179,10 @@ class Game {
     if (tow) spot.addScaledVector(lift.right, Tow.STAND);
     this.loosePole = null;
     this.tandem.reset();
-    this.ride = { lift, fast: false, phase: carpet ? 'ride' : 'approach', idx: next.idx, t: 0, from: sk.pos.clone(), spot, sR: lift.sBoard, vR: 0, off: 0, sit: 0, slot: Math.floor((lift.data.occupancy - 1) / 2), fromH: sk.heading, tow, bar: 0, barMove: 0, barT: 0 };
-    $('ride-hint').innerHTML = `${tow ? `${kbd('left')}${kbd('right')} se déplacer · ${kbd('jump')} sauter · ${kbd('lift')} lâcher · ` : ''}${kbd('fast')} accélérer · ${kbd('skip')} arriver en haut`;
+    this.ride = { lift, fast: false, phase: carpet ? 'ride' : 'approach', idx: next.idx, t: 0, from: sk.pos.clone(), spot, sR: lift.sBoard, vR: 0, off: 0, sit: 0, slot: Math.floor((lift.data.occupancy - 1) / 2), fromH: sk.heading, tow, bar: 0, barMove: 0, barT: 0, up: -1, stand: 0, exit: 0, sq: 0, passed: false };
+    const ways = `${tow ? `${kbd('left')}${kbd('right')} se déplacer · ${kbd('jump')} sauter · ${kbd('lift')} lâcher · ` : carpet ? '' : `${kbd('jump')} se lever en haut · `}${kbd('fast')} accélérer · ${kbd('skip')} arriver en haut`;
+    $('ride-hint').innerHTML = carpet ? ways : `${kbd('lift')} quitter la file · ${kbd('fast')} presser · ${kbd('skip')} passer devant`;
+    this.ways = ways;
     sk.vel.set(0, 0, 0);
     $('prompt').classList.add('hidden');
     $('ride').classList.remove('hidden');
@@ -1122,14 +1190,31 @@ class Game {
     if (carpet) this.toast(lift.data.name, `${lift.label} · ${fmt(lift.data.length)} m`);
   }
 
+  /** Le perchman surveille l'embarquement : il vient aider après une chute ou une perche perdue, puis fait passer devant. */
+  private watch(dt: number, focus: THREE.Vector3) {
+    const sk = this.skier, down = this.mode === 'ski' && sk.fallen > 0;
+    this.helpFor -= dt; this.trouble -= dt;
+    if (this.helpFor <= 0) this.helped = null;
+    const l = this.attendant.lift, near = !!l && this.state === 'play' && this.mode === 'ski' && l.board.distanceTo(sk.pos) < 17;
+    if (near && down && this.trouble <= 0) this.toast('Le perchman arrive', 'Il ralentit la remontée et vient t\'aider');
+    if (near && down) this.trouble = 7;
+    const called = near && this.trouble > 0 && this.helped !== l;
+    if (l && !this.ride) l.mult = called ? 0.3 : 1;
+    this.attendant.update(dt, focus, called ? sk.pos : null);
+    if (called && this.attendant.arrived && !down) {
+      this.helped = l; this.helpFor = 40; this.trouble = 0; l!.mult = 1;
+      this.toast('Perchman', 'Rien de cassé ? Passe devant, la prochaine est pour toi');
+    }
+  }
+
   /** Prochain véhicule : le siège d'un ami qui attend s'il reste de la place, jamais sa perche. */
   private pickCarrier(l: LiftRuntime) {
-    const drag = l.kind === 'drag', count = (i: number) => this.crew.aboard(l, this.lifts.carrierS(l, i)).length;
+    const drag = l.kind === 'drag', wait = this.queues.delay(l, this.helped === l), go = this.queues.goTime(l), count = (i: number) => this.crew.aboard(l, this.lifts.carrierS(l, i)).length;
     if (!drag) {
-      const shared = this.lifts.nextCarrier(l, 1.8, i => { const n = count(i); return n === 0 || n >= l.data.occupancy; });
-      if (shared.t < 14) return shared;
+      const shared = this.lifts.nextCarrier(l, go, i => { const n = count(i); return n === 0 || n >= l.data.occupancy; });
+      if (shared.t < 18) return shared;
     }
-    return this.lifts.nextCarrier(l, drag ? 3 : 3.2, i => count(i) >= (drag ? 1 : l.data.occupancy));
+    return this.lifts.nextCarrier(l, wait, i => count(i) >= (drag ? 1 : l.data.occupancy));
   }
 
   /** Décalage de la place occupée sur le siège, vers la gauche (m). */
@@ -1148,20 +1233,21 @@ class Game {
     this.mateBar = bar;
     if (pull) { r.barMove = pull; r.barT = 0; }
   }
-  private mateBar = 0;
+  private mateBar = 0; private ways = '';
 
   /** Fin de trajet ou chute : on repart à ski. */
-  leaveLift(pos: THREE.Vector3, dir: THREE.Vector3, speed: number, summit: boolean) {
+  leaveLift(pos: THREE.Vector3, dir: THREE.Vector3, speed: number, summit: boolean, note = '') {
     const l = this.ride!.lift;
     this.mode = 'ski'; this.ride = null; l.mult = 1;
     this.tandem.reset();
-    $('ride').classList.add('hidden'); $('prompt').classList.add('hidden');
+    $('ride').classList.add('hidden'); $('prompt').classList.add('hidden'); $('stand').classList.add('hidden');
     const sk = this.skier;
     sk.place(pos.x, pos.z, Math.atan2(dir.x, dir.z));
     sk.vel.copy(dir).setY(0).normalize().multiplyScalar(speed);
     if (summit) {
       this.respawn = { x: pos.x, z: pos.z, h: this.downhillHeading(pos.x, pos.z, sk.heading), foot: false };
-      this.toast(`${fmt(Math.round(pos.y))} m`, `Sommet ${l.data.name}`);
+      const place = `Sommet ${l.data.name} · ${fmt(Math.round(pos.y))} m`;
+      if (note) this.toast(note, place); else this.toast(`${fmt(Math.round(pos.y))} m`, `Sommet ${l.data.name}`);
     }
   }
 
@@ -1170,36 +1256,42 @@ class Game {
     const chair = l.kind === 'chair' || l.kind === 'gondola';
     const yawUp = (d: THREE.Vector3) => Math.atan2(d.x, d.z);
     // en haut, on ne file pas avec la barre baissée
-    const free = r.phase === 'ride' && !(chair && r.bar > 0 && r.sR > l.up.length - 60) && !r.barMove;
+    const free = r.phase === 'ride' && !(chair && r.sR > l.up.length - (r.bar > 0 ? 60 : 40)) && !r.barMove;
     r.fast = free && inp.fast;
-    l.mult = r.fast ? 8 : 1;
+    // dans la file aussi, on peut presser le mouvement
+    l.mult = r.fast ? 8 : r.phase === 'approach' && inp.fast ? 3 : 1;
     r.t += dt;
     const loop = this.lifts.loopLen(l);
-    if (chair) { this.shareSeat(); l.mult = this.tandem.pace(r, l.mult, free); }
+    if (chair) { this.shareSeat(); l.mult = this.tandem.pace(r, l.mult, free) * (r.phase === 'ride' ? this.docking(l, l.up.length - r.sR) : 1); }
 
     if (r.phase === 'approach') {
       // annuler
-      if (inp.hit('lift') || inp.brake) { this.mode = 'ski'; this.ride = null; this.tandem.reset(); $('ride').classList.add('hidden'); return; }
+      if (inp.hit('lift') || inp.brake) { this.mode = 'ski'; this.ride = null; this.tandem.reset(); l.mult = 1; $('ride').classList.add('hidden'); return; }
+      const go = this.queues.goTime(l);
       const sC = this.lifts.carrierS(l, r.idx);
       const sm = ((sC % loop) + loop) % loop;
       const tArr = (((l.sBoard - sm) % loop) + loop) % loop / (l.data.speed * l.mult);
-      // on glisse jusqu'à la ligne d'embarquement, skis dans l'axe
-      const k = THREE.MathUtils.smoothstep(r.t, 0, 1.6);
-      const p = this.v1.lerpVectors(r.from, this.v2.copy(r.spot).addScaledVector(l.right, chair ? -this.seatShift(r) : 0), k); p.y = hf.height(p.x, p.z);
-      l.up.at(l.sBoard, this.v2, this.dir);
-      let dh = yawUp(this.dir) - r.fromH; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      if (inp.hit('skip') && tArr > go + 0.5) { this.lifts.setCarrier(l, r.idx, l.sBoard - go * l.data.speed); this.queues.hurry(l, r.idx); }
+      // on prend sa place dans la file, on avance à son tour, on passe la borne puis on se présente
+      const k = THREE.MathUtils.smoothstep(r.t, 0, 1.8), sq = this.queues.progress(l, r.idx), moving = r.sq - sq > 0.35 * dt;
+      const heading = this.queues.place(l, sq, chair ? this.seatShift(r) : 0, this.v2), rank = this.queues.ahead(l, r.idx);
+      r.sq = sq;
+      if (!r.passed && r.t > 1 && sq < this.queues.gateAt(l) + 0.3) { r.passed = true; this.audio.play('gate', 0.7); this.toast('Forfait validé', 'Avance jusqu\'à la ligne'); navigator.vibrate?.(20); }
+      const p = new THREE.Vector3().lerpVectors(r.from, this.v2, k); p.y = hf.height(p.x, p.z);
+      let dh = heading - r.fromH; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
       sk.pos.copy(p); sk.heading = r.fromH + dh * k;
-      this.poseOnGround(p, sk.heading, { crouch: 0.1 + (tArr < 1 && chair ? 0.25 : 0), polePhase: k < 1 ? (r.t * 1.2) % 1 : -1, look: k < 1 ? 0 : THREE.MathUtils.smoothstep(2.4 - tArr, 0, 0.8) });
+      this.poseOnGround(p, sk.heading, { crouch: 0.1 + (tArr < 1 && chair ? 0.25 : 0), polePhase: k < 1 || (moving && sq > 1) ? (r.t * 1.2) % 1 : -1, look: k < 1 || sq > 0.5 ? 0 : THREE.MathUtils.smoothstep(2.4 - tArr, 0, 0.8) });
       this.lift = this.snow.surface(p.x, p.z, 0.95); this.avatar.root.position.y += this.lift;
       this.polesAt.set(0.33, 1.0, 0.16); this.polesTilt = 0.72;
-      this.gatherPoles(dt, r.t > 1.7);
+      this.gatherPoles(dt, r.t > 1.9 && sq < 1);
       r.tow?.wait(this.avatar, tArr);
-      $('ride-eta').textContent = `${chair ? 'Siège' : 'Perche'} dans ${Math.max(1, Math.ceil(tArr))} s`;
+      $('ride-eta').textContent = `${tArr > go && rank > 0 ? `${rank} devant toi · ` : ''}${chair ? 'Siège' : 'Perche'} dans ${Math.max(1, Math.ceil(tArr))} s`;
       $('ride-fill').style.width = '0%';
       // le siège arrive : on s'assoit / on attrape la perche
       if (tArr > loop / l.data.speed - 0.6 || tArr < 0.03) {
+        $('ride-hint').innerHTML = this.ways;
         r.phase = 'ride'; r.t = 0; r.sR = l.sBoard; r.vR = 0;
-        this.audio.play(r.tow ? 'tow-grab' : 'gate', r.tow ? 0.9 : 0.7);
+        this.audio.play(r.tow ? 'tow-grab' : 'ski-grab', r.tow ? 0.9 : 0.6); this.helped = null;
         this.toast(l.data.name, `${l.label} · ${fmt(l.data.length)} m · +${fmt(l.data.rise)} m`);
       }
       return;
@@ -1209,7 +1301,12 @@ class Game {
       if (l.kind === 'carpet') r.sR = l.up.length - 3;
       // barre baissée : on s'arrête un peu avant, le temps de la relever
       else if (chair && r.bar > 0) this.lifts.setCarrier(l, r.idx, Math.max(((this.lifts.carrierS(l, r.idx) % loop) + loop) % loop, l.up.length - 8 * l.data.speed - 14));
-      else { this.lifts.setCarrier(l, r.idx, l.up.length - (chair ? 9 : 4)); r.sR = l.up.length - 4.4; }
+      else if (chair) this.lifts.setCarrier(l, r.idx, Math.max(((this.lifts.carrierS(l, r.idx) % loop) + loop) % loop, l.up.length - DOCK));
+      else if (r.tow) {
+        // assez loin du bout pour avoir le temps de lâcher
+        const at = Math.max(((this.lifts.carrierS(l, r.idx) % loop) + loop) % loop, l.up.length - 16);
+        this.lifts.setCarrier(l, r.idx, at); r.tow.s = at - Tow.LAG; r.tow.v = l.data.speed;
+      }
     }
 
     if (chair) {
@@ -1218,8 +1315,10 @@ class Game {
       const p = l.up.at(sm, this.v1, this.dir);
       const remaining = l.up.length - sm;
       r.sR = sm;
-      r.sit = THREE.MathUtils.smoothstep(r.t, 0, 0.55) * THREE.MathUtils.smoothstep(remaining, 7, 11);
-      const yaw = yawUp(this.dir);
+      if (r.up < 0) this.standUp(remaining); else r.up += dt;
+      const risen = r.up < 0 ? 0 : THREE.MathUtils.smoothstep(r.up, 0, RISE);
+      r.sit = THREE.MathUtils.smoothstep(r.t, 0, 0.55) * (1 - risen);
+      const yaw = yawUp(this.dir) - r.exit * risen;
       this.avatar.root.position.copy(p);
       this.avatar.root.position.addScaledVector(l.right, -this.seatShift(r));
       this.avatar.root.position.y = THREE.MathUtils.lerp(hf.height(p.x, p.z), p.y - 2.81, r.sit);
@@ -1235,12 +1334,18 @@ class Game {
       }
       sk.pos.copy(this.avatar.root.position); sk.heading = yaw;
       this.rideHUD(sm, l);
-      // débarquement : on se lève avant la poulie et on s'écarte de la ligne
-      if (sm >= l.up.length - 7) {
+      // debout : on s'écarte de la ligne, avec l'élan qu'on s'est donné
+      if (r.up >= RISE) {
         const g = this.v2.copy(p).addScaledVector(l.right, -this.seatShift(r)); g.y = hf.height(g.x, g.z);
-        const out = this.dir.clone().setY(0).normalize().multiplyScalar(0.55).addScaledVector(l.right, 0.85).normalize();
+        const out = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), { stand } = r, off = Math.abs(stand), pace = Math.min(l.data.speed, DOCK_SPEED);
+        const fell = off > SAFE || (off > GOOD && Math.random() < 0.45), side = stand > 0 ? 'Levé trop tôt' : r.stand < -SAFE ? 'Resté assis trop longtemps' : 'Levé trop tard';
         this.audio.play('gate', 0.5);
-        this.leaveLift(g, out, 3.2, true);
+        this.leaveLift(g, out, pace + (off <= PERFECT ? 3.4 : off <= GOOD ? 1.8 : 0), true, off <= PERFECT ? 'Départ parfait' : off <= GOOD ? 'Bon départ' : side);
+        this.bench = this.lifts.lifts.indexOf(l) * 512 + r.idx; this.apart = 1.5;
+        this.gesture.swallow(); this.bumped = 0.3; this.steady = off <= PERFECT ? 4 : 0;
+        if (off <= GOOD) { sk.popped = 0.3; this.audio.play('swing', 0.5); }
+        else if (fell) sk.crash();
+        else { sk.landed = 0.55; sk.impact = 0.6; this.shock = Math.max(this.shock, 0.4); }
       }
       return;
     }
@@ -1267,7 +1372,7 @@ class Game {
   private updateTow(dt: number, tow: Tow, at: number) {
     const r = this.ride!, l = r.lift, sk = this.skier, hf = this.L.near, inp = this.input;
     const kept = tow.update(dt, inp, at, l.mult);
-    const p = this.v1, dir = this.dir, heading = tow.place(p, dir);
+    const p = new THREE.Vector3(), dir = this.dir, heading = tow.place(p, dir);
     p.y = hf.height(p.x, p.z);
     r.sR = tow.s;
     // le skieur physique suit : mêmes traces, mêmes gerbes, mêmes bruits de glisse
@@ -1290,20 +1395,63 @@ class Game {
     if (tow.landed) { this.audio.play('land-soft', 0.5); this.fx.puff(p, 22); }
     this.rideHUD(tow.s, l);
 
-    const top = tow.s >= l.up.length - 4, drop = r.t > 0.9 && inp.hit('lift');
-    if (!top && !drop && kept) return;
-    this.audio.play('tow-release', 0.9);
+    const near = tow.s > l.up.length - 26, top = near || tow.letting >= 0 && tow.s > l.up.length - 30, end = tow.s >= l.up.length - 3;
+    if (tow.letting < 0 && r.t > 0.9 && tow.hop <= 0 && inp.hit('lift')) { tow.letting = 0; this.audio.play('ski-grab', 0.5, 1.1); }
+    this.showPrompt(near && tow.letting < 0 ? { title: 'Lâcher la perche', sub: 'Arrivée' } : null);
+    if (tow.letting < Tow.LET && !end && kept) return;
+    // lâchée à temps, on file sur son élan ; sinon elle s'arrache et déséquilibre
+    const torn = tow.letting < 0.3;
+    if (!kept && tow.s < 16) this.trouble = 9;
+    this.audio.play('tow-release', 0.9, torn ? 1.12 : 1);
     tow.release(); this.loosePole = tow;
-    const out = dir.clone().setY(0).normalize().applyAxisAngle(UP, top ? -0.45 : -tow.turn - 0.35);
-    this.leaveLift(p.clone(), out, Math.max(top ? 2.5 : 1.2, Math.min(tow.v, l.data.speed)), top);
+    const flex = tow.crouch;
+    this.leaveLift(p, new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading)), Math.max(1.2, Math.min(tow.v, l.data.speed * 1.2)), top, torn && top ? 'Perche arrachée' : '');
+    sk.crouch = flex;
+    if (torn) { sk.vel.multiplyScalar(0.6); sk.landed = 0.55; sk.impact = 0.6; this.shock = Math.max(this.shock, 0.45); }
     if (!top) this.toast(kept ? 'Perche lâchée' : 'La perche t\'a échappé', TOUCH ? 'Retourne en bas pour la reprendre' : `${keyLabel(settings.bindings.lift[0])} en bas pour la reprendre`);
+  }
+
+  /** Le siège ralentit en gare haute. */
+  private docking(l: LiftRuntime, remaining: number) {
+    return THREE.MathUtils.lerp(Math.min(1, DOCK_SPEED / l.data.speed), 1, THREE.MathUtils.smoothstep(remaining, DOCK + 3, 40));
+  }
+
+  /** Angle vers la droite pour quitter le quai par le côté qui descend. */
+  private wayOut(l: LiftRuntime, at: number) {
+    const hf = this.L.near, p = l.up.at(at, new THREE.Vector3()).addScaledVector(l.right, -this.seatShift(this.ride!)), y = hf.smooth(p.x, p.z), ahead = Math.atan2(l.exitDir.x, l.exitDir.z);
+    const blocked = (h: number) => {
+      for (let d = 0.5; d < 15; d += 0.5) {
+        const q = this.v2.set(p.x + Math.sin(h) * d, 0, p.z + Math.cos(h) * d); q.y = hf.height(q.x, q.z);
+        if (this.skier.env.obstacle(q, 0.7)) return 16 - d;
+      }
+      return 0;
+    };
+    let best = 0.7, least = Infinity;
+    for (let a = 0; a <= 1.4; a += 0.1) {
+      const rise = (d: number) => hf.smooth(p.x + Math.sin(ahead - a) * d, p.z + Math.cos(ahead - a) * d) - y;
+      const cost = Math.max(0, rise(4), rise(7), rise(14)) * 2 + rise(14) * 0.4 + Math.abs(a - 0.5) * 0.5 + blocked(ahead - a);
+      if (cost < least) { least = cost; best = a; }
+    }
+    return best;
+  }
+
+  /** Arrivée : au joueur de se lever quand ses skis touchent la neige. */
+  private standUp(remaining: number) {
+    const r = this.ride!, gauge = $('stand'), pace = Math.min(r.lift.data.speed, DOCK_SPEED), early = (remaining - STAND) / pace;
+    const ready = remaining < DOCK && r.bar === 0 && !r.barMove && r.t > 0.9;
+    gauge.classList.toggle('hidden', !ready);
+    if (!ready) return;
+    (gauge.firstElementChild as HTMLElement).style.left = `${(THREE.MathUtils.clamp((AHEAD - early) / (AHEAD + SAFE), 0, 1) * 100).toFixed(1)}%`;
+    if (!this.input.hit('jump') && early > -SAFE) return;
+    r.up = 0; r.stand = early > -SAFE ? early : -9; r.exit = this.wayOut(r.lift, r.lift.up.length - remaining + pace * RISE);
+    gauge.classList.add('hidden');
   }
 
   /** Garde-corps du siège : c'est au joueur de le baisser, puis de le relever avant l'arrivée. */
   private handleBar(dt: number, remaining: number, yaw: number) {
     const r = this.ride!, l = r.lift, { smoothstep: ss, lerp } = THREE.MathUtils, LENGTH = 2;
     const seated = r.sit > 0.98 && r.t > 0.9, arriving = remaining < Math.max(60, 14 * l.data.speed);
-    if (seated && !r.barMove && this.input.hit('lift')) { r.barMove = r.bar > 0 ? -1 : 1; r.barT = 0; }
+    if (seated && !r.barMove && (r.bar > 0 || !arriving) && this.input.hit('lift')) { r.barMove = r.bar > 0 ? -1 : 1; r.barT = 0; }
     let reach = 0, rise = 0, dodge = 0;
     if (r.barMove) {
       const before = r.barT, down = r.barMove > 0; r.barT += dt;
@@ -1322,6 +1470,7 @@ class Game {
     if (!seated || r.barMove) this.showPrompt(null);
     else if (r.bar === 0 && !arriving) this.showPrompt({ title: 'Baisser la barre', sub: '' });
     else if (r.bar > 0 && arriving) this.showPrompt({ title: 'Relever la barre', sub: 'Arrivée' });
+    else if (r.bar === 0 && remaining < DOCK && r.up < 0) this.showPrompt({ title: 'Se lever', sub: '', key: 'jump' });
     else this.showPrompt(null);
 
     this.avatar.pose({ crouch: 0, lean: 0, tuck: 0, pole: 0, sit: r.sit, mode: 'chair', t: this.t, rise, dodge, rest: ss(r.bar, 0.85, 1) * (1 - dodge) });
@@ -1356,12 +1505,30 @@ class Game {
     this.avatar.pose({ cross: this.cross, along: this.along, crouch: o.crouch, lean: 0, tuck: 0, pole: 0, polePhase: o.polePhase, look: o.look, mode: 'ski', t: this.t });
   }
 
-  snapCamera() {
-    const sk = this.skier, f = sk.forward(this.v1);
-    this.camPos.set(sk.pos.x - f.x * 5, sk.pos.y + 2.2, sk.pos.z - f.z * 5);
-    this.camOff.set(-f.x * 5, 2.2, -f.z * 5);
-    this.camLook.copy(sk.pos);
+  /** Pente dans la direction regardée, du recul de la caméra jusqu'à la portion de piste qui arrive. */
+  private grade(p: THREE.Vector3, dir: THREE.Vector3, speed: number) {
+    const hf = this.L.near, y = hf.smooth(p.x, p.z), at = (d: number) => (y - hf.smooth(p.x + dir.x * d, p.z + dir.z * d)) / d, far = 7 + speed * 0.7;
+    return THREE.MathUtils.clamp(at(far) * 0.4 + at(far * 0.5) * 0.25 + at(-5) * 0.35, -0.35, 0.85);
   }
+
+  snapCamera() {
+    const sk = this.skier, f = sk.forward(this.v1), up = 3.4 + 5 * Math.max(0, this.incline = this.grade(sk.pos, f, 0));
+    this.camPos.set(sk.pos.x - f.x * 5, sk.pos.y + up, sk.pos.z - f.z * 5);
+    this.camOff.set(-f.x * 5, up, -f.z * 5);
+    this.camLook.copy(sk.pos).addScaledVector(f, 4);
+  }
+
+  /** Angle de vue dégagé pendant l'attente : de trois quarts, sans cabane ni pylône devant. */
+  private clearView(p: THREE.Vector3, dir: THREE.Vector3) {
+    const start = this.ride!.lift.up.pts[0], from = Math.atan2(dir.x, dir.z), probe = new THREE.Vector3();
+    const open = (a: number) => [1.5, 3, 4.5, 6, 7.2].every(d => {
+      probe.set(p.x - Math.sin(from + a) * d, p.y + 1.5, p.z - Math.cos(from + a) * d);
+      return !this.lifts.sheds.some(s => Math.hypot(s.x - probe.x, s.z - probe.z) < s.r + 0.3) && Math.hypot(start.x - probe.x, start.z - probe.z) > 1.7 && !this.buildings.collide(probe, 0.5);
+    });
+    if (!open(this.view)) this.view = [2.3, -2.3, 1.6, -1.6, 2.9, 0.8, -0.8].find(open) ?? 2.3;
+    return this.view;
+  }
+  private view = 2.3;
 
   updateCamera(dt: number) {
     const sk = this.skier, cam = this.camera, hf = this.L.near, inp = this.input;
@@ -1397,13 +1564,17 @@ class Game {
       back = drag ? 4.6 : 5; up = drag ? 1.8 : 2.4; look = 1.1;
       if (this.camMode !== 1 && this.ride?.phase === 'ride') dir.applyAxisAngle(UP, drag ? 0.32 : this.ride.barMove ? 1.5 : 0.72);
       // en attente au portillon : vue de trois quarts arrière pour voir arriver le siège
-      if (this.ride?.phase === 'approach') { dir.applyAxisAngle(UP, 2.3); back = 6; up = 2.0; look = 1.0; }
+      if (this.ride?.phase === 'approach') { dir.applyAxisAngle(UP, this.clearView(p, dir)); back = 6; up = 2.0; look = 1.0; }
     }
-    if (this.camMode === 0 && this.mode === 'ski') up += 1.05;
+    // la caméra suit la pente : plus elle descend, plus on se place haut et plus on vise loin en contrebas
+    const follows = this.mode === 'ski' ? 1 - this.orbit : 0;
+    this.incline += ((follows ? this.grade(p, dir, speed) : 0) - this.incline) * (1 - Math.exp(-dt * 2.6));
+    const tilt = Math.atan(this.incline) * follows, reach = this.mode === 'lift' ? 2 : 6 + Math.min(6, speed * 0.25);
+    if (this.camMode === 0 && this.mode === 'ski') { up += 1.7; look += 0.1; }
     back = THREE.MathUtils.lerp(back, 4.7, this.orbit); up = THREE.MathUtils.lerp(up, 1.2, this.orbit); look = THREE.MathUtils.lerp(look, 0.75, this.orbit);
     if (this.camMode === 2) { back *= 2.4; up *= 2.6; }
     const dist = Math.hypot(back, up) * settings.camDistance;
-    const pitch = THREE.MathUtils.clamp(Math.atan2(up, back) + this.camPitch, -0.2, 1.4);
+    const pitch = THREE.MathUtils.clamp(Math.atan2(up, back) + this.camPitch + tilt * (tilt > 0 ? 0.85 : 0.4), -0.2, 1.4);
     const want = this.v1.copy(p).addScaledVector(dir, -dist * Math.cos(pitch)).addScaledVector(UP, dist * Math.sin(pitch));
     if (helmetOn) {
       this.avatar.eyePose(this.camPos, cam.quaternion);
@@ -1426,7 +1597,7 @@ class Game {
       this.camPos.copy(p).add(this.camOff);
       const g = hf.height(this.camPos.x, this.camPos.z) + this.snow.surface(this.camPos.x, this.camPos.z, 0) + 0.6;
       if (this.camPos.y < g) this.camPos.y = g;
-      this.camLook.lerp(this.v2.copy(p).addScaledVector(UP, look).addScaledVector(dir, this.mode === 'lift' ? 2 : 3), 1 - Math.exp(-dt * 10));
+      this.camLook.lerp(this.v2.copy(p).addScaledVector(UP, look - this.incline * follows * reach * 0.75).addScaledVector(dir, reach), 1 - Math.exp(-dt * 10));
     }
     cam.position.copy(this.camPos);
     // vibrations : vitesse, dérapage, réception
@@ -1453,10 +1624,10 @@ class Game {
     const jump = $('jump-height');
     jump.classList.toggle('hidden', this.mode !== 'ski' || (!sk.airborne && !this.jumpReadout));
     if (sk.airborne) {
-      const clearance = Math.max(0, sk.pos.y - this.L.near.height(sk.pos.x, sk.pos.z));
+      const clearance = Math.max(0, sk.clearance);
       jump.textContent = `Saut ${fmt(clearance, 2)} m · Max ${fmt(Math.max(sk.drop, clearance), 2)} m`;
     } else if (this.jumpReadout) jump.textContent = `Hauteur du saut : ${fmt(sk.drop, 2)} m`;
-    const hudSpeed = this.ride ? (this.ride.phase === 'approach' ? 0 : this.ride.lift.data.speed) : sk.speed;
+    const hudSpeed = this.ride ? (this.ride.phase === 'approach' ? 0 : this.ride.lift.data.speed * Math.min(1, this.ride.lift.mult)) : sk.speed;
     $('spd').textContent = String(Math.round(hudSpeed * 3.6));
     $('spd').classList.toggle('fast', sk.speed * 3.6 > 70);
     $('alt').textContent = `${fmt(Math.round(sk.pos.y))} m`;

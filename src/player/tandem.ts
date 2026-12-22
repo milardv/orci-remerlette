@@ -3,6 +3,9 @@ import type { LiftRuntime, LiftSystem } from '../world/lifts';
 
 interface Seat { lift: LiftRuntime; idx: number; phase: string; bar: number; barMove: number; }
 
+/** Dernière ligne droite du télésiège : distance du quai où l'on se prépare, où l'on se lève (m), et allure maximale (m/s). */
+export const DOCK = 17, STAND = 9, DOCK_SPEED = 2.6;
+
 /** Amis assis sur le même siège : la ligne avance au rythme du plus pressé, et tous arrivent ensemble. */
 export class Tandem {
   private uids = new Set<string>();
@@ -32,7 +35,7 @@ export class Tandem {
     }
     if (r.phase !== 'ride') return mult;
     // barre baissée : on s'arrête un peu avant le quai, le temps de la relever
-    const lead = Math.min(this.goal, r.bar > 0 ? top - 8 * speed - 14 : top - 9) - sm;
+    const lead = Math.min(this.goal, r.bar > 0 ? top - 8 * speed - 14 : top - DOCK) - sm;
     if (hurried && !this.told) { this.told = true; crew.notify(hurried, 'accélère pour tout le siège'); }
     if (lead > 45) {
       lifts.setCarrier(l, r.idx, sm + lead);

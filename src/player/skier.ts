@@ -6,13 +6,19 @@ export interface SkiInput { steer: number; aim: number; tuck: boolean; brake: bo
 
 export interface SkiEnv {
   takeoff?(from: THREE.Vector3, position: THREE.Vector3, velocity: THREE.Vector3): boolean;
+  /** Lèvre d'un tremplin juste devant : c'est elle qui donnera l'impulsion. */
+  lip?(position: THREE.Vector3, velocity: THREE.Vector3): boolean;
   hf: HeightField;
+  snow?(x: number, z: number): number;             // épaisseur de la couche et de ses bosses sous les skis (m)
   groomed(x: number, z: number): number;           // 0 hors piste (poudreuse) .. 1 damé
   obstacle(p: THREE.Vector3, r: number): THREE.Vector3 | null; // normale de sortie si collision
 }
 
 const G = 9.81, MASS = 82, RHO = 0.98;
 const R_SIDECUT = 15;          // rayon de taille des skis (m)
+const AHEAD = 0.4, LEGS = 0.12;  // rupture de pente : temps observé devant soi (s), creux que les jambes absorbent (m)
+const SHARP = 2.4;             // le relief relevé d'avion arrondit les ruptures de pente : on les accentue
+const BUMP = 1.5;              // longueur sur laquelle les skis moyennent une bosse (m)
 const EDGE_MAX = 1.08;         // ~62°
 
 /** Physique du skieur : masse ponctuelle sur le relief, skis orientés, carving / dérapage, traînée de l'air. */
@@ -24,6 +30,8 @@ export class Skier {
   crouch = 0.3;
   airborne = false;
   airTime = 0;
+  shift = 0;                   // passage de la neige au vol et retour : hauteur à reprendre par l'affichage (m)
+  lifted = false;              // vol donné par le relief, sans saut ni tremplin
   fallen = 0;                  // > 0 pendant une chute
   normal = new THREE.Vector3(0, 1, 0);
   // télémétrie pour le son et l'animation
@@ -47,11 +55,11 @@ export class Skier {
   private s = new THREE.Vector3(); private l = new THREE.Vector3(); 
   private a = new THREE.Vector3(); private tmp = new THREE.Vector3(); private from = new THREE.Vector3();
 
-  constructor(private env: SkiEnv) {}
+  constructor(readonly env: SkiEnv) {}
 
   place(x: number, z: number, heading: number) {
     this.pos.set(x, this.env.hf.height(x, z), z);
-    this.stride = 0; this.polePhase = -1;
+    this.stride = this.shift = 0; this.polePhase = -1;
     this.slip = this.skid = this.carveLoad = this.clearance = this.airLeft = 0; this.stepping = false;
     this.airTime = this.jumpCharge = this.landed = this.popped = this.speed = this.drop = 0;
     this.vel.set(0, 0, 0); this.heading = heading; this.edge = 0; this.airborne = false; this.fallen = 0;
@@ -83,11 +91,40 @@ export class Skier {
       const drag = 1 - k * Math.hypot(u, v, w) * h;
       v -= G * h; u *= drag; v *= drag; w *= drag;
       x += u * h; y += v * h; z += w * h;
-      const d = y - hf.height(x, z);
+      let d = y - hf.height(x, z);
+      if (d < 0.8) d -= this.snow(x, z);
       if (d <= 0) return t + h * above / Math.max(1e-4, above - d);
       above = d;
     }
     return 6;
+  }
+
+  /** Le sol se dérobe-t-il plus vite que la chute libre ? Plus on va vite, plus une bosse douce suffit. */
+  private leaves() {
+    const { hf } = this.env, p = this.pos, v = this.vel, flat = Math.max(1, Math.hypot(v.x, v.z)), under = this.snow(p.x, p.z);
+    const back = (d: number, y: (x: number, z: number) => number) => (y(p.x, p.z) - y(p.x - v.x / flat * d, p.z - v.z / flat * d)) / d * flat;
+    // une bosse de neige renvoie vers le haut à la mesure de la vitesse ; les jambes en amortissent une partie
+    const kick = Math.max(0, back(BUMP, (x, z) => this.snow(x, z))) * 0.65, rise = Math.max(v.y, back(2.5, (x, z) => hf.smooth(x, z)));
+    let above = 0, gap = 0;
+    for (let t = AHEAD / 5; t < AHEAD + 0.01; t += AHEAD / 5) {
+      gap = p.y + rise * t - hf.height(p.x + v.x * t, p.z + v.z * t);
+      above = under + (SHARP * Math.max(0, gap) + Math.min(0, gap)) + kick * t - 0.5 * G * t * t - this.snow(p.x + v.x * t, p.z + v.z * t);
+      if (above < -0.06) return false;
+    }
+    if (above < LEGS + 0.1 * this.tuckAmt) return false;
+    v.y = rise + kick + (SHARP - 1) * Math.max(0, gap) / AHEAD;
+    return true;
+  }
+
+  private snow(x: number, z: number) { return this.env.snow?.(x, z) ?? 0; }
+  private top(x: number, z: number) { return this.env.hf.height(x, z) + this.snow(x, z); }
+
+  /** Quitte la neige : le vol part du dessus de la couche. */
+  private launch(lifted: boolean) {
+    const up = this.snow(this.pos.x, this.pos.z);
+    this.pos.y += up; this.shift -= up;
+    this.airborne = true; this.lifted = lifted; this.airTime = this.drop = 0; this.polePhase = -1;
+    if (!lifted) this.popped = 0.3;
   }
 
   private step(dt: number, inp: SkiInput) {
@@ -98,8 +135,8 @@ export class Skier {
       return;
     }
 
-    const ground = hf.height(p.x, p.z);
     if (this.airborne) {
+      const ground = this.top(p.x, p.z);
       this.stride = 0;
       this.airTime += dt;
       v.y -= G * dt;
@@ -107,7 +144,14 @@ export class Skier {
       this.tuckAmt += ((inp.tuck ? 1 : 0) - this.tuckAmt) * Math.min(1, 5 * dt);
       v.addScaledVector(v, -0.5 * RHO * THREE.MathUtils.lerp(0.55, 0.26, this.tuckAmt) / MASS * sp * dt);
       // en l'air : rotation volontaire, sinon les skis se réalignent doucement sur la trajectoire
-      if (Math.abs(inp.steer) > 0.1) this.heading -= inp.steer * 2.2 * dt;
+      if (Math.abs(inp.steer) > 0.1) {
+        this.heading -= inp.steer * (this.lifted ? 1.3 : 2.2) * dt;
+        // surpris par une bosse en plein virage, on garde les skis à peu près dans la trajectoire
+        if (this.lifted && Math.hypot(v.x, v.z) > 2) {
+          const way = Math.atan2(v.x, v.z), d = Math.atan2(Math.sin(this.heading - way), Math.cos(this.heading - way));
+          this.heading = way + THREE.MathUtils.clamp(d, -0.5, 0.5);
+        }
+      }
       else if (Math.hypot(v.x, v.z) > 2) {
         let d = Math.atan2(v.x, v.z) - this.heading; d = Math.atan2(Math.sin(d), Math.cos(d));
         this.heading += THREE.MathUtils.clamp(d, -1.2 * dt, 1.2 * dt);
@@ -118,9 +162,9 @@ export class Skier {
       const targetFlex = this.airTime < 0.15 || extending ? 0.15 : 0.55;
       this.crouch += (targetFlex - this.crouch) * (1 - Math.exp(-dt * (extending ? 14 : 7)));
       p.addScaledVector(v, dt);
-      const g2 = hf.height(p.x, p.z);
+      const base = hf.height(p.x, p.z), g2 = base + this.snow(p.x, p.z);
       if (p.y <= g2) {
-        p.y = g2;
+        this.shift += p.y - base; p.y = base;
         const n = hf.normal(p.x, p.z, this.normal);
         const vn = v.dot(n);
         const impact = -vn;
@@ -133,7 +177,7 @@ export class Skier {
         const tol = 1 + 0.4 * (1 - this.env.groomed(p.x, p.z));
         this.impact = Math.min(1, impact / (9 * tol));
         if (this.airTime > 0.15) this.landed = 0.25 + this.impact * 0.3;
-        if (impact > 12.5 * tol || (vh > 7 && align < 0.55 && this.airTime > 0.3)) this.crash();
+        if (impact > 12.5 * tol || (vh > 7 && align < 0.68 && this.airTime > 0.3)) this.crash();
         else v.multiplyScalar(1 - Math.min(0.3, impact * 0.018 / tol));
         this.airTime = 0;
       }
@@ -258,7 +302,7 @@ export class Skier {
     v.addScaledVector(a, dt);
     if (pop > 0) {
       v.addScaledVector(n, pop * 0.8).y += pop * 0.2;
-      this.airborne = true; this.airTime = 0; this.drop = 0; this.popped = 0.3; this.polePhase = -1;
+      this.launch(false);
     }
     const from = this.from.copy(p);
     p.addScaledVector(v, dt);
@@ -266,13 +310,13 @@ export class Skier {
 
     if (!this.airborne && this.env.takeoff?.(from, p, v)) {
       p.y = Math.max(p.y, hf.height(p.x, p.z) + 0.03);
-      this.airborne = true; this.airTime = this.drop = this.jumpCharge = 0;
-      this.popped = 0.3; this.polePhase = -1;
+      this.launch(false); this.jumpCharge = 0;
     }
     const g2 = hf.height(p.x, p.z);
     if (!this.airborne) {
-      if (p.y - g2 > 0.22 + speed * 0.008) { this.airborne = true; this.airTime = 0; this.drop = 0; }
-      else p.y = g2;
+      const edge = p.y - g2 > 0.22;
+      if (!edge) p.y = g2;
+      if (edge || (speed > 3 && !this.env.lip?.(p, v) && this.leaves())) this.launch(true);
     }
 
     // obstacles

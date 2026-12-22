@@ -3,7 +3,7 @@ import type { HeightField } from '../world/data';
 import type { Skier } from './skier';
 import type { SnowTracks } from './tracks';
 
-const N = 2600;
+const N = 4200;
 const TRACK = 700;
 const AIR = 700, AIR_BOX = 36;
 
@@ -32,6 +32,9 @@ export class Effects {
   private samples: { l: THREE.Vector3; r: THREE.Vector3; side: THREE.Vector3; a: number; width: number; start: boolean }[] = [];
   private spray = 0;
   private landing = false;
+  private fan = 0;
+  /** Hauteur des skis dans la couche de neige (m). */
+  layer = 0;
   private lastSample = new THREE.Vector3(1e9, 0, 0);
   private printed = new THREE.Vector3(1e9, 0, 0); private printedHeading = 0;
   private tmp = new THREE.Vector3(); private side = new THREE.Vector3();
@@ -53,7 +56,11 @@ export class Effects {
         // chaque bouffée tourne différemment ; les grains fins sont nets, les nuages translucides
         .replace('#include <map_particle_fragment>', `vec2 pc = gl_PointCoord - 0.5; float cr = cos(vR), sr = sin(vR);
           float puffA = texture2D(map, vec2(pc.x * cr - pc.y * sr, pc.x * sr + pc.y * cr) + 0.5).a;
-          diffuseColor.a *= vG < 0.5 ? smoothstep(0.5, 0.1, length(pc)) * 0.9 : puffA * mix(0.75, 0.34, smoothstep(0.8, 2.6, vG));`)
+          diffuseColor.a *= vG < 0.5 ? smoothstep(0.5, 0.1, length(pc)) * 0.9 : puffA * mix(0.95, 0.62, smoothstep(0.8, 3.2, vG));`)
+        // mottes et creux du nuage dans l'ombre : sans cela, blanc sur blanc, la gerbe disparaît
+        .replace('#include <opaque_fragment>', `float shade = fract(vR * 0.2575); vec2 lit = gl_PointCoord - 0.5;
+          outgoingLight *= mix(vec3(0.4, 0.51, 0.72), vec3(1.0), clamp(shade * 1.1 - lit.y * 1.1, 0.0, 1.0));
+          #include <opaque_fragment>`)
         .replace('#include <premultiplied_alpha_fragment>', 'gl_FragColor.a *= clamp(vA * 1.6, 0.0, 1.0);\n#include <premultiplied_alpha_fragment>');
     };
     const pts = new THREE.Points(this.geo, mat); pts.frustumCulled = false;
@@ -123,14 +130,14 @@ export class Effects {
     if (burst || (active && !sk.airborne && sk.fallen <= 0 && sk.speed > (sk.skid > 0.2 ? 1 : 2.4))) {
       const f = sk.forward(this.tmp);
       const side = this.side.set(f.z, 0, -f.x);   // droite
-      this.spray += (sk.speed * (5 + sk.powder * 22) + sk.skid * 520 + sk.carveLoad * 300) * dt;
+      this.spray += (sk.speed * (5 + sk.powder * 22) + sk.skid * 160 + sk.carveLoad * 300) * dt;
       const rate = Math.floor(this.spray);
       this.spray -= rate;
       const count = rate + (burst ? Math.round(45 + 110 * sk.impact) : 0);
       for (let k = 0; k < count; k++) {
         const outward = Math.random() < 0.5 - sk.edge * 0.42 - THREE.MathUtils.clamp(sk.slip / 3, -1, 1) * sk.skid * 0.45 ? 1 : -1;
         const base = new THREE.Vector3().copy(sk.pos).addScaledVector(f, burst ? Math.random() * 1.6 - 0.8 : -0.7 + Math.random() * 0.4).addScaledVector(side, outward * 0.12);
-        base.y = this.hf.height(base.x, base.z) + 0.06;
+        base.y = this.hf.height(base.x, base.z) + this.layer + 0.05;
         const v = new THREE.Vector3().copy(sk.vel).multiplyScalar(0.35 + Math.random() * 0.3)
           .addScaledVector(side, outward * (1 + sk.skid * 4 + sk.powder * 2 + (burst ? 5 : 0)) * Math.random())
           .add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.8 + Math.random() * (1.5 + sk.powder * 2.5), (Math.random() - 0.5) * 1.2));
@@ -138,9 +145,10 @@ export class Effects {
         // surtout des grains projetés, et un voile de poudre qui traîne derrière
         const veil = Math.random() < 0.34;
         if (veil) v.multiplyScalar(0.7); else v.y *= 1.25;
-        this.emit(base, v, veil ? 1.1 + Math.random() * (1.2 + sk.skid * 2.2 + sk.powder * 1.4) : 0.04 + 0.09 * Math.random() ** 2, veil ? 0.5 + Math.random() * 0.7 : 0.35 + Math.random() * 0.55);
+        this.emit(base, v, veil ? 1.1 + Math.random() * (1.2 + sk.skid * 2.2 + sk.powder * 1.4) : 0.06 + 0.13 * Math.random() ** 2, veil ? 0.5 + Math.random() * 0.7 : 0.35 + Math.random() * 0.55);
       }
     }
+    if (active && !sk.airborne && sk.fallen <= 0) this.skid(dt, sk);
     for (let i = 0; i < N; i++) {
       if (this.life[i] <= 0) continue;
       this.life[i] -= dt;
@@ -168,6 +176,26 @@ export class Effects {
       this.rebuildTracks();
     } else if (!active || sk.airborne || sk.fallen > 0) {
       this.lastSample.set(1e9, 0, 0);
+    }
+  }
+
+  /** Dérapage : les carres raclent sur toute la longueur des skis et jettent la neige du côté où l'on glisse. */
+  private skid(dt: number, sk: Skier) {
+    const pace = Math.min(18, sk.speed), force = sk.skid * THREE.MathUtils.smoothstep(sk.speed, 1.2, 7);
+    if (force < 0.06) { this.fan = 0; return; }
+    this.fan += force * pace * (120 + 50 * sk.powder) * dt;
+    const count = Math.floor(this.fan); this.fan -= count;
+    const f = sk.forward(this.tmp), left = sk.slip > 0 ? 1 : -1, sx = -f.z * -left, sz = f.x * -left;
+    const at = new THREE.Vector3(), v = new THREE.Vector3();
+    for (let i = 0; i < count; i++) {
+      const along = (Math.random() - 0.5) * 1.75, kind = Math.random(), veil = kind < 0.3, clod = kind > 0.86, wide = 0.12 + Math.random() * 0.14;
+      at.set(sk.pos.x + f.x * along + sx * wide, 0, sk.pos.z + f.z * along + sz * wide);
+      at.y = this.hf.height(at.x, at.z) + this.layer + 0.04;
+      v.copy(sk.vel).multiplyScalar(veil ? 0.35 + Math.random() * 0.4 : 0.75 + Math.random() * 0.55);
+      const out = (0.8 + Math.random() * 3.6) * force;
+      v.x += sx * out + (Math.random() - 0.5) * 0.9; v.z += sz * out + (Math.random() - 0.5) * 0.9;
+      v.y += (veil ? 0.5 : 0.9) + Math.random() ** 1.3 * (1.2 + pace * 0.44) * force;
+      this.emit(at, v, veil ? 1.4 + Math.random() * (1.4 + 2 * force) : clod ? 0.3 + Math.random() * 0.18 : 0.12 + Math.random() * 0.18, veil ? 0.6 + Math.random() * 0.8 : 0.4 + Math.random() * 0.6);
     }
   }
 

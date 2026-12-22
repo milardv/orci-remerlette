@@ -34,7 +34,7 @@ npm run dev          # http://localhost:5188
 
 Version optimisée : `npm run build` puis `npm run preview` (http://localhost:5189).
 
-Commandes (modifiables dans Options) : gauche/droite ou Q/D = virer, Maj = schuss (œuf), haut ou Z = pousser sur les bâtons, bas ou S = freiner, Espace = saut (maintenir pour sauter plus haut), E = prendre la remontée, lâcher la perche, baisser ou relever la barre du siège, T = chausser ou déchausser à l'arrêt, F maintenu = accélérer la remontée, Tab = arriver en haut, C = caméra, souris glissée = tourner autour du skieur, molette = distance, V = recentrer, M ou clic sur la mini-carte = carte 3D (glisser pour se déplacer, clic droit pour tourner, molette pour zoomer, clic sur une remontée ou sur le restaurant pour s'y rendre), R = dernier départ, Échap = pause et options (graphismes, caméra, commandes, sons). Manette prise en charge.
+Commandes (modifiables dans Options) : gauche/droite ou Q/D = virer, Maj = schuss (œuf), haut ou Z = pousser sur les bâtons, bas ou S = freiner, Espace = saut (maintenir pour sauter plus haut) et se lever du siège à l'arrivée, E = prendre la remontée, quitter la file, lâcher la perche, baisser ou relever la barre du siège, T = chausser ou déchausser à l'arrêt, F maintenu = accélérer la remontée, Tab = passer devant dans la file, puis arriver en haut, C = caméra, souris glissée = tourner autour du skieur, molette = distance, V = recentrer, M ou clic sur la mini-carte = carte 3D (glisser pour se déplacer, clic droit pour tourner, molette pour zoomer, clic sur une piste pour partir de son sommet, sur une remontée ou sur le restaurant pour s'y rendre ; au doigt, un premier appui affiche le nom de la piste, un second y emmène), R = dernier départ, Échap = pause et options (graphismes, caméra, commandes, sons). Manette prise en charge.
 
 ## Chausser et déchausser
 
@@ -46,8 +46,10 @@ Commandes (modifiables dans Options) : gauche/droite ou Q/D = virer, Maj = schus
 
 ## Remontées
 
-- **Téléski** : le skieur attrape la perche de la main droite et garde ses deux bâtons dans la gauche. Gauche/droite pour se déplacer sur la trace, Espace pour un petit saut, E pour lâcher. Freiner trop longtemps fait échapper la perche. Les skis marquent la neige (`src/player/tow.ts`).
-- **Télésiège** : E baisse la barre après l'embarquement, E la relève avant l'arrivée. Barre encore baissée au quai : la ligne s'arrête jusqu'à ce qu'elle soit relevée. À plusieurs sur le même siège, accélérer (F) ou arriver en haut (Tab) vaut pour tous (`src/player/tandem.ts`).
+- **File d'attente** : chaque groupe attend le siège ou la perche qu'il prendra vraiment. On avance à son tour, la borne lit le forfait, puis on se présente à la ligne (`src/world/queue.ts`, qui choisit aussi de quel côté placer la file).
+- **Perchman** : posté à l'embarquement. Après une chute ou une perche perdue près du départ, il ralentit la ligne, vient aider, puis fait passer devant (`src/world/attendant.ts`).
+- **Téléski** : le skieur attrape la perche de la main droite et garde ses deux bâtons dans la gauche. Gauche/droite pour se déplacer sur la trace, Espace pour un petit saut, E pour lâcher à l'arrivée ; sinon la perche est arrachée des mains et on perd de la vitesse. Freiner trop longtemps la fait échapper. Les skis marquent la neige (`src/player/tow.ts`).
+- **Télésiège** : E baisse la barre après l'embarquement, E la relève avant l'arrivée. Barre encore baissée au quai : la ligne s'arrête jusqu'à ce qu'elle soit relevée. Au quai, se lever avec Espace quand le repère est dans le vert : l'élan dépend du moment, trop tôt ou trop tard c'est la chute. À plusieurs sur le même siège, accélérer (F) ou arriver en haut (Tab) vaut pour tous (`src/player/tandem.ts`).
 
 ## Entre amis
 
@@ -83,6 +85,8 @@ Drone : sur les skis au sol, appuyer sur G pour décoller et à nouveau sur G po
 
 ## Chutes
 
+Causes : obstacle, réception ratée, sortie de siège mal calée, choc avec un skieur ou un ami (le risque augmente avec la vitesse ; pas de choc entre amis en course). Sur une bosse ou une rupture de pente, les skis décollent d'autant plus que la vitesse est grande (`leaves()` dans `src/player/skier.ts`).
+
 `src/player/fall.ts` simule le corps par neuf points reliés (chocs sur la neige, arbres, murs) ; les skis déchaussent au-dessus de 5 m/s, puis le skieur se relève et les rechausse. Les bruits partent des chocs calculés. Le ralenti se coupe dans les options ; en course, le chrono continue en temps réel.
 
 ## Mise en ligne
@@ -109,7 +113,7 @@ Autour du joueur, un maillage fin donne son relief à la couche de neige : bosse
 
 ## Station et slalom
 
-**Skier → Snowpark · Freestyle** : trois tremplins aménagés pour le jeu près du téléski Snowpark. Garde le cap entre les fanions pour décoller automatiquement. Plus de 300 grosses bosses (trait et fanions bleus) sont aussi posées au bord des pistes (`src/world/kickers.ts`). Les figures marchent aussi sur tous les autres sauts.
+**Skier → Snowpark · Freestyle** : trois tremplins aménagés pour le jeu près du téléski Snowpark. Garde le cap entre les fanions pour décoller automatiquement. Plus de 300 grosses bosses (trait et fanions bleus) et environ 750 petits tas de neige sont aussi posés au bord des pistes (`src/world/kickers.ts`). Les figures marchent aussi sur tous les autres sauts.
 
 Pendant un saut assez long (0,75 s estimées), la direction choisit la figure et n'oriente plus le skieur (`src/player/gesture.ts`) :
 
@@ -122,12 +126,12 @@ Pendant un saut assez long (0,75 s estimées), la direction choisit la figure et
 | Figure automatique | Espace bref | appui bref |
 
 - Une direction donnée jusqu'à 0,25 s avant le décollage compte. La boussole (`src/ui/compass.ts`) grise les rotations qui n'ont plus le temps de finir : elles ne partent pas. Sur un saut court, une rotation tourne jusqu'à 30 % plus vite.
-- Les poses se relâchent seules avant la neige, rapportent plus en les tenant longtemps et se combinent avec une rotation. Redemander une rotation en fin de tour l'enchaîne.
+- Une pose rapporte plus en la tenant longtemps et se combine avec une rotation, qu'elle ralentit. Il faut la relâcher avant la neige : tenue jusqu'au sol, c'est la chute. Une rotation non terminée aussi ; de justesse, la réception coûte de la vitesse et la moitié des points. Redemander une rotation en fin de tour l'enchaîne.
 - Touches directes et manette : X 360°, B salto arrière, N salto avant, H Cork 720 ; à tenir : J mute grab, K aigle écarté, L daffy, U superman. Elles lancent la rotation même si le temps manque.
 
 Le score est la somme des points multipliée par le nombre de figures réussies à la réception (`src/player/tricks.ts`). R relance la descente.
 
-Les skieurs et les groupes de cours suivent les tracés des pistes. Les passagers partagent les sièges avec le joueur. Ces personnages sont visuels, sans collision.
+Les skieurs et les groupes de cours suivent les tracés des pistes. Les passagers partagent les sièges avec le joueur. On peut les percuter.
 
 Dans **Skier → Slalom · Le Goulet**, passer entre les deux fanions de chaque porte. Le chrono démarre après un mètre. Une porte verte est validée, une grise ajoute trois secondes. R relance le parcours. Le meilleur temps est conservé dans le navigateur.
 
@@ -147,7 +151,7 @@ uv venv .venv && uv pip install -p .venv numpy pillow scipy
 - Façades procédurales (fenêtres, bois, balcons) posées sur les vraies emprises et hauteurs IGN ; pas de modèles photogrammétriques.
 - Sièges, gares et pylônes modélisés de façon générique ; tracés et longueurs réels.
 - Le relief IGN servi en WMS est un peu lissé ; les petites ruptures de pente (bosses, murs) ne sont pas toutes présentes.
-- Pas encore de dameuses ni de jeu à plusieurs.
+- Pas encore de dameuses.
 
 ## Relief
 

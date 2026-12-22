@@ -7,12 +7,16 @@ const { smoothstep, clamp } = THREE.MathUtils;
 const RUN = 10, FALL = 5.5, FLAT = 2, WIDE = 4.4;   // élan, retombée, demi-largeur plate puis totale (m)
 const EVERY = 95, LIP = -0.6, CELL = 40;
 
-interface Kicker { x: number; z: number; dx: number; dz: number; height: number; grade: number; lip: number; }
+const LUMP = 7, DROP = 4;                          // élan et retombée d'un tas (m)
+
+interface Kicker { x: number; z: number; dx: number; dz: number; height: number; grade: number; lip: number; small?: boolean; }
 
 /** Grosses bosses au bord des pistes : elles se voient de loin (trait bleu, fanions) et font décoller. */
 export class Kickers {
   readonly group = new THREE.Group();
   readonly list: Kicker[] = [];
+  /** Tas de neige poussés au bord des pistes : pas balisés, plus petits, plus nombreux. */
+  readonly lumps: Kicker[] = [];
   private grid = new Map<string, Kicker[]>();
 
   constructor(L: Loaded, park: (x: number, z: number) => boolean) {
@@ -51,14 +55,42 @@ export class Kickers {
         }
       }
     });
+    this.heap(L, park);
     // le relief n'est modifié qu'une fois tous les emplacements choisis
-    for (const k of this.list) this.raise(L, k);
+    const all = [...this.list, ...this.lumps];
+    for (const k of all) this.raise(L, k);
     // pente la plus forte juste après la lèvre : le saut doit passer au-dessus
-    for (const k of this.list) {
+    for (const k of all) {
       const y = (a: number) => hf.height(k.x + k.dx * a, k.z + k.dz * a);
       k.lip = Math.max(...[0.4, 0.8, 1.2, 1.8].map(d => (y(LIP + d) - y(LIP)) / d));
     }
     this.dress(L);
+  }
+
+  private heap(L: Loaded, park: (x: number, z: number) => boolean) {
+    const hf = L.near, free = this.obstacles(L, LUMP + 2, 16, 2), pistes = L.world.pistes.filter(p => !p.area && p.pts.length > 1);
+    let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    for (const piste of pistes) {
+      if (piste.kind !== 'downhill' || piste.name === 'Le Goulet') continue;
+      const first = piste.pts[0], last = piste.pts[piste.pts.length - 1], pts = hf.smooth(first[0], first[1]) < hf.smooth(last[0], last[1]) ? piste.pts.slice().reverse() : piste.pts;
+      let along = 0, next = 25 + rnd() * 30;
+      for (let i = 1; i < pts.length; i++) {
+        const [ax, az] = pts[i - 1], l = Math.hypot(pts[i][0] - ax, pts[i][1] - az); if (l < 0.1) continue;
+        const dx = (pts[i][0] - ax) / l, dz = (pts[i][1] - az) / l;
+        for (; next < along + l; next += 26 + rnd() * 34) {
+          // à l'écart des jalons, plantés tous les 40 m
+          const s = next % 40 < 6 ? next + 7 : next % 40 > 34 ? next - 7 : next, side = rnd() < 0.5 ? 1 : -1, out = (halfW(piste) - 1.4 - rnd() * 1.6) * side;
+          // calé sur un point du relief, pour que le sommet ne soit pas raboté
+          const snap = (v: number) => Math.round((v + hf.half) / hf.cell) * hf.cell - hf.half, x = snap(ax + dx * (s - along) - dz * out), z = snap(az + dz * (s - along) + dx * out);
+          const fall = (hf.smooth(x - dx * 6, z - dz * 6) - hf.smooth(x + dx * 14, z + dz * 14)) / 20;
+          if (fall < 0.06 || fall > 0.55 || park(x, z) || !free(x, z, dx, dz)) continue;
+          if (this.list.some(k => Math.hypot(k.x - x, k.z - z) < 24) || this.around(x, z).some(k => Math.hypot(k.x - x, k.z - z) < 14)) continue;
+          if (pistes.some(p => p !== piste && this.crosses(p.pts, halfW(p) * 0.5, x, z))) continue;
+          this.add({ x, z, dx, dz, grade: -fall, lip: 0, height: 0.6 + rnd() * 0.55, small: true });
+        }
+        along += l;
+      }
+    }
   }
 
   private crosses(pts: [number, number][], reach: number, x: number, z: number) {
@@ -71,7 +103,7 @@ export class Kickers {
   }
 
   /** Couloir d'élan et de réception sans arbre, rocher, bâtiment ni remontée. */
-  private obstacles(L: Loaded) {
+  private obstacles(L: Loaded, before = 14, after = 34, wide = 4) {
     const taken = new Set<number>(), key = (x: number, z: number) => Math.floor((x + 6000) / 3) * 8192 + Math.floor((z + 6000) / 3);
     for (const data of [L.trees, L.rocks]) for (let i = 0; i < data.length; i += 6) taken.add(key(data[i], data[i + 2]));
     const buildings = L.world.buildings.map(b => {
@@ -81,7 +113,7 @@ export class Kickers {
     const [cx0, cx1, cz0, cz1] = buildings[CHALET];
     return (x: number, z: number, dx: number, dz: number) => {
       if (x > cx0 - 60 && x < cx1 + 60 && z > cz0 - 60 && z < cz1 + 60) return false;
-      for (let a = -14; a <= 34; a += 2.5) for (let l = -4; l <= 4; l += 2) if (taken.has(key(x + dx * a - dz * l, z + dz * a + dx * l))) return false;
+      for (let a = -before; a <= after; a += 2.5) for (let l = -wide; l <= wide; l += 2) if (taken.has(key(x + dx * a - dz * l, z + dz * a + dx * l))) return false;
       if (buildings.some(b => x > b[0] - 28 && x < b[1] + 28 && z > b[2] - 28 && z < b[3] + 28)) return false;
       return !L.world.lifts.some(lift => {
         const pts = lift.pts.map(p => [p[0], p[2]] as [number, number]), ends = [pts[0], pts[pts.length - 1]];
@@ -91,7 +123,7 @@ export class Kickers {
   }
 
   private add(k: Kicker) {
-    this.list.push(k);
+    (k.small ? this.lumps : this.list).push(k);
     const gx = Math.floor(k.x / CELL), gz = Math.floor(k.z / CELL);
     for (let i = gx - 1; i <= gx + 1; i++) for (let j = gz - 1; j <= gz + 1; j++) {
       const id = `${i},${j}`, cell = this.grid.get(id);
@@ -102,12 +134,13 @@ export class Kickers {
   private around(x: number, z: number) { return this.grid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? []; }
 
   private raise(L: Loaded, k: Kicker) {
-    const hf = L.near, r = Math.ceil((RUN + 2) / hf.cell), ci = Math.round((k.x + hf.half) / hf.cell), cj = Math.round((k.z + hf.half) / hf.cell);
+    const run = k.small ? LUMP : RUN, end = k.small ? DROP : FALL, flat = k.small ? 1 : FLAT, wide = k.small ? 3.6 : WIDE;
+    const hf = L.near, r = Math.ceil((run + 2) / hf.cell), ci = Math.round((k.x + hf.half) / hf.cell), cj = Math.round((k.z + hf.half) / hf.cell);
     for (let j = cj - r; j <= cj + r; j++) for (let i = ci - r; i <= ci + r; i++) {
       const x = i * hf.cell - hf.half - k.x, z = j * hf.cell - hf.half - k.z;
       const a = x * k.dx + z * k.dz, l = Math.abs(z * k.dx - x * k.dz);
-      const profile = a < 0 ? clamp(1 + a / RUN, 0, 1) ** 1.7 : clamp(1 - a / FALL, 0, 1) ** 1.6;
-      hf.data[j * hf.n + i] += k.height * profile * (1 - smoothstep(l, FLAT, WIDE));
+      const profile = a < 0 ? clamp(1 + a / run, 0, 1) ** (k.small ? 1.35 : 1.7) : clamp(1 - a / end, 0, 1) ** 1.6;
+      hf.data[j * hf.n + i] += k.height * profile * (1 - smoothstep(l, flat, wide));
     }
   }
 
@@ -141,22 +174,31 @@ export class Kickers {
   smoothed(x: number, z: number) {
     let best = 0;
     for (const k of this.around(x, z)) {
+      if (k.small) continue;
       const rx = x - k.x, rz = z - k.z, a = rx * k.dx + rz * k.dz, l = Math.abs(rz * k.dx - rx * k.dz);
       best = Math.max(best, smoothstep(a, -RUN - 4, -RUN + 1) * (1 - smoothstep(a, FALL, FALL + 5)) * (1 - smoothstep(l, WIDE - 0.5, WIDE + 2)));
     }
     return best;
   }
 
+  /** Face à une lèvre, à moins de quatre mètres. */
+  lip(position: THREE.Vector3, velocity: THREE.Vector3) {
+    return this.around(position.x, position.z).some(k => {
+      const a = (position.x - k.x) * k.dx + (position.z - k.z) * k.dz, along = velocity.x * k.dx + velocity.z * k.dz;
+      return a < LIP && a > LIP - 4 && along > (k.small ? 3.6 : 4.5) && Math.abs((position.z - k.z) * k.dx - (position.x - k.x) * k.dz) < (k.small ? 2.4 : 3);
+    });
+  }
+
   /** Décollage au passage de la lèvre, d'autant plus haut qu'on arrive vite. */
   takeoff(from: THREE.Vector3, position: THREE.Vector3, velocity: THREE.Vector3) {
     for (const k of this.around(position.x, position.z)) {
       const a = (position.x - k.x) * k.dx + (position.z - k.z) * k.dz, before = (from.x - k.x) * k.dx + (from.z - k.z) * k.dz;
-      if (before >= LIP || a < LIP || Math.abs((position.z - k.z) * k.dx - (position.x - k.x) * k.dz) > 3) continue;
+      if (before >= LIP || a < LIP || Math.abs((position.z - k.z) * k.dx - (position.x - k.x) * k.dz) > (k.small ? 2.4 : 3)) continue;
       const along = velocity.x * k.dx + velocity.z * k.dz;
-      if (along < 4.5) return false;
-      const speed = velocity.length(), launch = Math.min(4.6, speed * (0.17 + k.height * 0.06));
+      if (along < (k.small ? 3.6 : 4.5)) return false;
+      const speed = velocity.length(), launch = k.small ? Math.min(5, 0.5 + speed * (0.1 + k.height * 0.1)) : Math.min(6.5, speed * (0.17 + k.height * 0.06));
       velocity.setY(0).setLength(Math.sqrt(Math.max(1, speed * speed - launch * launch)));
-      velocity.y = Math.max(along * k.grade + launch, along * k.lip + 1.6);
+      velocity.y = Math.max(along * k.grade + launch, along * k.lip + (k.small ? 1 : 1.6));
       return true;
     }
     return false;

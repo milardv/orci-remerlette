@@ -6,9 +6,11 @@ import { airFor, type Spin, type Style, type Tricks } from './tricks';
 export const SPIN_DIRS: Spin[] = ['front', 'cork', 'spin', 'cork', 'flip', 'cork', 'spin', 'cork'];
 export const STYLE_DIRS: Style[] = ['superman', 'superman', 'daffy', 'daffy', 'eagle', 'daffy', 'daffy', 'superman'];
 
+const LIFTED = 1.1;       // idem quand c'est le relief qui fait décoller : en virant, on ne pense pas à une figure
 const LONG = 0.75;        // vol assez long pour une figure (s) ; en dessous, les flèches continuent de diriger
 const HOLD = 0.16;        // au-delà, un appui devient une pose
 const EARLY = 0.25;       // une direction donnée juste avant le décollage compte quand même
+const LATE = 0.32;        // trop près de la neige pour lancer quoi que ce soit (s)
 const SWIPE = 30;         // glissé du pouce (px)
 
 const dirOf = (x: number, y: number) => (Math.round(Math.atan2(x, -y) / (Math.PI / 4)) + 8) % 8;
@@ -55,9 +57,10 @@ export class Gesture {
       else if ((this.earlyFor -= dt) <= 0) this.early = null;
       return;
     }
-    this.open ||= sk.airTime + sk.airLeft >= LONG;
+    this.open ||= sk.airTime + sk.airLeft >= (sk.lifted ? LIFTED : LONG);
     if (!this.open) { this.early = null; return; }
-    if (this.early) { this.ask(this.early, sk, tricks); this.early = null; }
+    // donnée en virant au bord d'une bosse, elle n'est peut-être pas voulue : seulement si elle passe
+    if (this.early) { if (!sk.lifted && this.fits(this.early, sk, tricks)) this.spin = this.early; this.early = null; }
 
     if (inp.tap('jump')) { this.hold = { t: 0, thumb: false, swiped: false, steady: true }; this.spent = true; }
     else if (touched) this.hold = { t: 0, thumb: true, swiped: false, steady: thumb.steady };
@@ -84,9 +87,12 @@ export class Gesture {
     }
   }
 
-  /** Une rotation qui n'aurait pas le temps de finir n'est pas lancée. */
+  /** Un appui déjà utilisé ne prépare pas de saut avant d'être relâché. */
+  swallow() { this.spent = true; }
+
+  /** Trop gourmand, le skieur touche la neige avant la fin ; seul le ras du sol empêche de partir en rotation. */
   private ask(id: Spin, sk: Skier, tricks: Tricks) {
     // deux flèches presque ensemble : la rotation à peine entamée devient un cork
-    if (tricks.canTurnInto(id) ? sk.airLeft >= airFor(id) : this.fits(id, sk, tricks)) this.spin = id;
+    if (sk.airLeft > LATE || this.fits(id, sk, tricks)) this.spin = id;
   }
 }

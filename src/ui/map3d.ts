@@ -9,7 +9,7 @@ import { RESTAURANT, type PisteMap } from './map';
 const RELIEF = 1.3;                       // relief légèrement accentué, comme sur un plan peint
 const { clamp, lerp } = THREE.MathUtils;
 
-export type Destination = { lift: LiftRuntime } | { restaurant: true } | { friend: Friend };
+export type Destination = { lift: LiftRuntime } | { restaurant: true } | { friend: Friend } | { run: Piste };
 interface Label { el: HTMLElement; at: THREE.Vector3; rank: number; go?: Destination; w: number; h: number; hidden: boolean; far: number; }
 
 /** Carte du domaine en relief, plein écran : glisser pour se déplacer, clic droit pour tourner, molette pour zoomer. */
@@ -214,8 +214,9 @@ export class Map3D {
       if (path.curves.length) this.glow.add(new THREE.Mesh(new THREE.TubeGeometry(path as unknown as THREE.Curve<THREE.Vector3>, at.length * 3, 13, 5), paint));
     }
     const { piste } = run, color = DIFF_NAME[piste.difficulty].toLowerCase();
-    if (piste.kind === 'connection') this.say('Liaison', `Piste ${color}`, piste.difficulty);
-    else this.say(piste.name ?? 'Piste sans nom', `Piste ${color}`, piste.difficulty);
+    const how = this.view.closest('.touch') ? 'touche encore pour y aller' : 'clique pour y aller';
+    if (piste.kind === 'connection') this.say('Liaison', `Piste ${color} · ${how}`, piste.difficulty);
+    else this.say(piste.name ?? 'Piste sans nom', `Piste ${color} · ${how}`, piste.difficulty);
   }
 
   private say(title: string, sub: string, difficulty = -1) {
@@ -241,8 +242,14 @@ export class Map3D {
     const r = this.view.getBoundingClientRect(), w = this.tip.offsetWidth, h = this.tip.offsetHeight, px = x - r.left, py = y - r.top;
     const left = px + 18 + w > r.width - 8 ? px - 18 - w : px + 18;
     this.tip.style.transform = `translate(${Math.max(8, left).toFixed(0)}px, ${clamp(py - h - 10, 8, r.height - h - 8).toFixed(0)}px)`;
-    this.view.style.cursor = lift || mate ? 'pointer' : '';
+    this.view.style.cursor = lift || mate || run ? 'pointer' : '';
   }
+
+  private go(run: { piste: Piste; key: string }) {
+    this.chosen = ''; this.unpoint();
+    this.onGo({ run: run.piste });
+  }
+  private chosen = '';
 
   private unpoint() { this.mouse = null; this.setRun(null); this.tip.classList.add('off'); }
 
@@ -289,11 +296,13 @@ export class Map3D {
       const rest = [...fingers.values()][0];
       if (rest) { drag = { x: rest.x, y: rest.y, moved: 99, turn: false }; return; }
       if (drag && drag.moved < 5 && !drag.turn) {
-        // au doigt, toucher une piste affiche son nom
-        const touch = e.pointerType === 'touch', mate = this.pinAt(e.clientX, e.clientY, touch ? 26 : 14), { lift } = this.aim(e.clientX, e.clientY, touch ? 24 : 16);
-        const open = !!this.picked;
+        // au doigt, toucher une piste affiche son nom, la toucher encore y emmène
+        const touch = e.pointerType === 'touch', mate = this.pinAt(e.clientX, e.clientY, touch ? 26 : 14), { lift, run } = this.aim(e.clientX, e.clientY, touch ? 24 : 16);
+        const open = !!this.picked, shown = this.chosen;
         this.pickMate(mate);
-        if (mate || open) { /* fiche ouverte ou refermée */ } else if (lift) this.onGo({ lift }); else this.point(e.clientX, e.clientY, touch ? 24 : 16);
+        if (mate || open) { /* fiche ouverte ou refermée */ } else if (lift) this.onGo({ lift });
+        else if (run && (!touch || run.key === shown)) this.go(run);
+        else { this.point(e.clientX, e.clientY, touch ? 24 : 16); this.chosen = run?.key ?? ''; }
       }
       drag = null;
       if (e.pointerType !== 'touch') this.mouse = { x: e.clientX, y: e.clientY };

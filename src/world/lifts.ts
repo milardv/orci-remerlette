@@ -135,10 +135,32 @@ function stationSign(name: string) {
 export class LiftSystem {
   readonly group = new THREE.Group();
   readonly lifts: LiftRuntime[] = [];
+  /** Cabanes de surveillance des gares. */
+  readonly sheds: { x: number; z: number; r: number }[] = [];
   private tmp = new THREE.Vector3(); private dir = new THREE.Vector3(); private m = new THREE.Matrix4();
   private q = new THREE.Quaternion(); private s = new THREE.Vector3(1, 1, 1);
+  private pull = new THREE.Vector3();
   private mb = new THREE.Matrix4(); private mr = new THREE.Matrix4();
   time = 0;
+  /** Véhicule pris ou attendu par un ami. */
+  held(l: LiftRuntime, i: number) { return this.guests.some(g => g.lift === l && this.gap(l, g.s, this.carrierS(l, i)) < 4); }
+  /** Nombre de figurants sur un siège ou une perche. */
+  rides(l: LiftRuntime, i: number) {
+    if (!l.carriers || (l.mesh2 && i % 3 === 0) || i % 5 === 4) return 0;
+    if (this.held(l, i)) return 0;
+    if (l.kind === 'drag') return i % 5 === 2 ? 0 : 1;
+    return Math.min((l.mesh2 ? 6 : l.data.occupancy) - 1, 1 + i % 3);
+  }
+  /** Figurant tiré par une perche : son abscisse et le bas de la perche, ou rien si elle est vide. */
+  towed(l: LiftRuntime, i: number, out: THREE.Vector3) {
+    if (l.kind !== 'drag' || !this.rides(l, i)) return -1;
+    const at = THREE.MathUtils.euclideanModulo(this.carrierS(l, i), this.loopLen(l));
+    if (at < l.sBoard || at > l.up.length - 3) return -1;
+    const s = Math.max(l.sBoard, at - 2.2), k = THREE.MathUtils.smoothstep(at - l.sBoard, 0, 2.2);
+    l.up.at(s, out).addScaledVector(l.right, -0.36 * (1 - k)); out.y += 0.62 + 0.18 * k;
+    return s;
+  }
+
   /** Autres joueurs présents sur les remontées. */
   guests: Guest[] = [];
 
@@ -328,6 +350,7 @@ export class LiftSystem {
           const office = center.clone().addScaledVector(right, drag ? 4.4 : own === 'Estaris' ? 9.2 : shape === 'Rocherousse' ? 9 : 7.6);
           if (own === 'Drouvet') office.addScaledVector(fwd, top ? 5 : -5);
           office.y = own === 'Estaris' ? center.y - 2.9 : hf.height(office.x, office.z) - 0.25;
+          this.sheds.push({ x: office.x, z: office.z, r: own === 'Estaris' ? 4 : 2.7 });
           place('Office' + own, office, own === 'Estaris' ? yaw + Math.PI : yaw + Math.PI / 2);
           // arrivée du Drouvet : trois pylônes rapprochés guident le câble jusqu'à la gare
           if (top && d.name === 'Drouvet 2') for (const back of [17, 27, 38]) {
@@ -442,7 +465,7 @@ export class LiftSystem {
         const guest = i < l.carriers ? guests.find(g => g.idx === i) : extra[i - l.carriers];
         const s = i < l.carriers ? this.carrierS(l, i) : guest!.s;
         if (i < l.carriers && !own && extra.some(g => this.gap(l, g.s, s) < 3.2)) continue;
-        const hold: Rider | Guest | null | undefined = own ? rider : guest, cabin = i < l.carriers && i % 3 === 0;
+        const hold: Rider | Guest | { hook: THREE.Vector3; bar?: number } | null | undefined = own ? rider : guest ?? (i < l.carriers && l.kind === 'drag' && this.towed(l, i, this.pull) >= 0 ? { hook: this.pull } : undefined), cabin = i < l.carriers && i % 3 === 0;
         this.carrierAt(l, s, this.tmp, this.dir);
         if (this.tmp.distanceToSquared(focus) > 1050 ** 2) continue;
         const yaw = Math.atan2(this.dir.x, this.dir.z);

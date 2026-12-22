@@ -71,6 +71,7 @@
     </div>
     <div id="visit" class="visit hidden"><b>À pied</b><i><u id="beer"></u></i><small id="visit-keys"></small></div>
     <div id="prompt" class="prompt hidden"></div>
+    <div id="stand" class="stand hidden"><i></i></div>
     <div id="ride" class="ride hidden">
       <div class="ride-top"><b id="ride-name"></b><span id="ride-eta"></span></div>
       <div class="ride-bar"><i id="ride-fill"></i></div>
@@ -122,7 +123,7 @@
     <div class="opt-box">
       <div class="opt-head">
         <h2>Options</h2>
-        <nav class="opt-tabs">
+        <nav id="opt-tabs" class="opt-tabs">
           <button data-tab="gfx" class="on">Graphismes</button>
           <button data-tab="cam">Caméra</button>
           <button data-tab="keys">Commandes</button>
@@ -194,7 +195,7 @@
 
   <div id="bigmap" class="screen hidden">
     <div id="map-view" class="map-view"><div id="map-tags"></div></div>
-    <div class="map-head"><h2>Plan du domaine</h2><p>Clique une remontée, un pote ou le restaurant pour t’y rendre<br><span class="by-mouse">Survole une piste pour voir son nom</span><span class="by-touch">Touche une piste pour voir son nom</span></p></div>
+    <div class="map-head"><h2>Plan du domaine</h2><p>Clique une remontée, une piste, un pote ou le restaurant pour t’y rendre<br><span class="by-mouse">Survole une piste pour voir son nom</span><span class="by-touch">Touche une piste pour voir son nom, encore une fois pour y aller</span></p></div>
     <button id="map-close" class="map-close">Fermer <kbd>M</kbd></button>
     <div class="map-foot">
       <div id="map-legend" class="map-legend"></div>

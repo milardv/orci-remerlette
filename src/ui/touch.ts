@@ -26,6 +26,7 @@ const BUTTONS: Spec[] = [
   { action: 'jump', icon: 'jump', label: 'Saut', modes: ['ski', 'tow'], x: 72, y: 76, size: 96 },
   { action: 'brake', icon: 'brake', label: 'Frein', modes: ['ski', 'tow'], x: 170, y: 58, size: 72 },
   { action: 'tuck', icon: 'tuck', label: 'Schuss', modes: ['ski'], x: 136, y: 146, size: 72 },
+  { action: 'skip', icon: 'skip', label: 'Passer devant', modes: ['wait'], x: 170, y: 58, size: 72 },
   { action: 'lift', icon: 'drop', label: 'Annuler', modes: ['wait'], x: 72, y: 76, size: 84 },
   { action: 'lift', icon: 'drop', label: 'Lâcher', modes: ['tow'], x: 136, y: 146, size: 72 },
   { action: 'fast', icon: 'fast', label: 'Accélérer', modes: ['chair'], x: 72, y: 76, size: 96 },
