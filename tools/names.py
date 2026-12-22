@@ -2,6 +2,12 @@
 et le suivi d'ouverture des pistes d'orcieres.com (relevé le 2026-12-21).
 Difficultés : 0 verte, 1 bleue, 2 rouge, 3 noire."""
 
+import json
+import pathlib
+
+# tracés OSM recentrés sur les couloirs du plan officiel, complétés des pistes absentes d'OSM (relevé le 2026-12-22)
+TRACES = pathlib.Path(__file__).with_name("pistes.json")
+
 PISTE_NAMES = {
     "Camille Ricou": "Camile Ricou",
     "Le Méollion": "Méollion",
@@ -27,6 +33,7 @@ LIFT_NAMES = {
 
 
 def fix_world(world):
+    world["pistes"] = json.loads(TRACES.read_text())
     for p in world["pistes"]:
         n = PISTE_NAMES.get(p.get("name"), p.get("name"))
         p["name"] = n
@@ -38,7 +45,6 @@ def fix_world(world):
 
 
 if __name__ == "__main__":
-    import json, pathlib
     f = pathlib.Path(__file__).resolve().parent.parent / "public/data/world.json"
     w = fix_world(json.loads(f.read_text()))
     f.write_text(json.dumps(w, ensure_ascii=False, separators=(",", ":")))

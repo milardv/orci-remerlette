@@ -103,6 +103,18 @@ export function barHandle(x: number, down: number, out: THREE.Vector3) {
   return out.set(x, y * Math.cos(a) - z * Math.sin(a), y * Math.sin(a) + z * Math.cos(a)).add(BAR_PIVOT);
 }
 
+type Shape = 'Drouvet' | 'Estaris' | 'Rocherousse' | 'Motrice' | 'Retour';
+/** Allure des gares [basse, haute], relevée sur les webcams de la station ; à défaut, celle d'une ligne du même type. */
+const STATIONS: Record<string, [Shape, Shape]> = {
+  'Drouvet 1': ['Drouvet', 'Drouvet'], 'Drouvet 2': ['Drouvet', 'Drouvet'], 'Rocherousse': ['Rocherousse', 'Rocherousse'],
+  'Estaris': ['Estaris', 'Estaris'], 'Muande': ['Estaris', 'Estaris'],
+};
+const FIXED: [Shape, Shape] = ['Motrice', 'Retour'];
+/** Matelas au pied des pylônes. */
+const PADDING: Record<string, number> = { 'Drouvet 1': 0xd8c49a, 'Drouvet 2': 0xd8c49a, 'Croze des Hommes': 0xc9262c, 'Gnourou': 0xc9262c, 'Soleil': 0xc9262c };
+/** Enseigne : hauteur et recul par rapport à la poulie. */
+const SIGN: Record<Shape, [number, number]> = { Drouvet: [2.15, 6.8], Estaris: [0.78, 6.62], Rocherousse: [1.78, 7.08], Motrice: [1.35, 4.36], Retour: [-1.1, 1.05] };
+
 function stationSign(name: string) {
   const canvas = document.createElement('canvas');
   canvas.width = 768;
@@ -138,7 +150,7 @@ export class LiftSystem {
     return new LiftSystem(L, models.scene);
   }
 
-  private constructor(L: Loaded, models: THREE.Group) {
+  private constructor(L: Loaded, readonly models: THREE.Group) {
     const hf = L.near;
     const geometry = (name: string) => {
       const part = models.getObjectByName(name);
@@ -161,9 +173,10 @@ export class LiftSystem {
     };
     const stationMat = new THREE.MeshStandardMaterial({ color: 0x5b6672, roughness: 0.7 });
     const placements = new Map<string, THREE.Matrix4[]>();
-    const place = (name: string, p: THREE.Vector3, angle: number, x = 1, y = 1) => {
+    const tilt = new THREE.Matrix4();
+    const place = (name: string, p: THREE.Vector3, angle: number, x = 1, y = 1, pitch = 0) => {
       if (!placements.has(name)) placements.set(name, []);
-      placements.get(name)!.push(new THREE.Matrix4().makeRotationY(angle).scale(new THREE.Vector3(x, y, 1)).setPosition(p));
+      placements.get(name)!.push(new THREE.Matrix4().makeRotationY(angle).multiply(tilt.makeRotationX(pitch)).scale(new THREE.Vector3(x, y, 1)).setPosition(p));
     };
     const cableMat = new THREE.LineBasicMaterial({ color: 0x1b1d20, transparent: true });
     // les câbles s'effacent avec la distance (une ligne fait toujours 1 pixel)
@@ -172,7 +185,11 @@ export class LiftSystem {
       sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vViewPosition;\nvoid main() {').replace('#include <project_vertex>', '#include <project_vertex>\nvViewPosition = -mvPosition.xyz;');
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec3 vViewPosition;\nvoid main() {');
     };
-    const pads: THREE.BufferGeometry[] = [];
+    const pads = new Map<number, THREE.BufferGeometry[]>();
+    const wrap = (color: number, radius: number, x: number, z: number, height = 2.05) => {
+      if (!pads.has(color)) pads.set(color, []);
+      pads.get(color)!.push(new THREE.CylinderGeometry(radius, radius, height, 10).translate(x, hf.height(x, z) + height / 2 - 0.25, z));
+    };
     const stationParts: THREE.BufferGeometry[] = [];
     const cablePts: number[] = [];
 
@@ -199,11 +216,11 @@ export class LiftSystem {
         const radius = kind === 'drag' ? 0.38 : 0.57;
         for (const node of nodes.slice(1, -1)) {
           const support = kind === 'drag' ? node.clone().addScaledVector(right, -0.8) : node;
-          pads.push(new THREE.CylinderGeometry(radius, radius, 2.05, 10)
-            .translate(support.x, hf.height(support.x, support.z) + 0.78, support.z));
+          wrap(PADDING[d.name] ?? 0xff5418, radius, support.x, support.z);
         }
       }
 
+      const shapes = kind === 'chair' || kind === 'gondola' ? STATIONS[d.name] ?? FIXED : null, covered = shapes !== FIXED;
       let up: Path, down: Path, board: THREE.Vector3, exit: THREE.Vector3;
       let cable: number[] | undefined;
       const exitDir = fwd.clone();
@@ -230,7 +247,9 @@ export class LiftSystem {
             const acc = distances[i];
             const dEnd = Math.min(acc, tot - acc);
             const clr = 2.9 + 2.9 * THREE.MathUtils.smoothstep(dEnd, 8, 40);
-            const floor = hf.height(p.x, p.z);
+            // sous un toit, le quai prolonge le niveau de la poulie
+            const quay = covered ? nodes[acc < tot / 2 ? 0 : nodes.length - 1].y : -1e9, ground = hf.height(p.x, p.z);
+            const floor = Math.max(ground, THREE.MathUtils.lerp(quay, ground, THREE.MathUtils.smoothstep(dEnd, 9, 24)));
             p.y = THREE.MathUtils.lerp(floor + 2.9, Math.max(p.y, floor + clr), THREE.MathUtils.smoothstep(dEnd, 10, 26));
           });
           return out;
@@ -295,17 +314,31 @@ export class LiftSystem {
           });
           if (top) returns.splice(0, 1, ...arc);
           else returns.splice(-1, 1, ...arc);
-          place(tag + 'Station', center, yaw);
+          // la ligne entre toujours du même côté du modèle
+          const front = yaw + (top ? 0 : Math.PI), shape = shapes?.[top ? 1 : 0];
+          place(shape ? 'Station' + shape : 'TowStation', center, front);
           if (sign) {
-            const panel = new THREE.Mesh(new THREE.PlaneGeometry(5.76, 0.72), sign);
-            panel.position.copy(center).addScaledVector(fwd, top ? -5.79 : 5.79);
-            panel.position.y += 1.34;
-            panel.rotation.y = yaw + (top ? Math.PI : 0);
+            const [height, back] = SIGN[shape!], panel = new THREE.Mesh(new THREE.PlaneGeometry(5.76, 0.72), sign);
+            panel.scale.setScalar(shape === 'Retour' ? 0.45 : shape === 'Estaris' ? 0.82 : 1);
+            panel.position.copy(center).addScaledVector(fwd, top ? back : -back);
+            panel.position.y += height;
+            panel.rotation.y = front;
             this.group.add(panel);
           }
-          const office = center.clone().addScaledVector(right, drag ? 4.4 : 7.6);
-          office.y = hf.height(office.x, office.z) - 0.25;
-          place('Office', office, yaw + Math.PI / 2);
+          const own = shape === 'Drouvet' || shape === 'Estaris' && top && d.name === 'Estaris' ? shape : '';
+          const office = center.clone().addScaledVector(right, drag ? 4.4 : own === 'Estaris' ? 9.2 : shape === 'Rocherousse' ? 9 : 7.6);
+          if (own === 'Drouvet') office.addScaledVector(fwd, top ? 5 : -5);
+          office.y = own === 'Estaris' ? center.y - 2.9 : hf.height(office.x, office.z) - 0.25;
+          place('Office' + own, office, own === 'Estaris' ? yaw + Math.PI : yaw + Math.PI / 2);
+          // arrivée du Drouvet : trois pylônes rapprochés guident le câble jusqu'à la gare
+          if (top && d.name === 'Drouvet 2') for (const back of [17, 27, 38]) {
+            const p = up.at(up.length - back, new THREE.Vector3(), this.dir).addScaledVector(right, -radius), pitch = -Math.atan2(this.dir.y, Math.hypot(this.dir.x, this.dir.z));
+            p.y -= 0.02;
+            place('LiftMast', p, yaw, 1, (p.y - hf.height(p.x, p.z)) / 8.5);
+            place('LiftBeam', p, yaw, radius / 3);
+            for (const side of [-1, 1]) for (const step of [-2, 0, 2]) place('LiftRollers', p.clone().addScaledVector(right, side * radius).addScaledVector(this.dir, step), yaw, 1, 1, pitch);
+            wrap(0xd8c49a, 0.57, p.x, p.z, 2.8);
+          }
           const wheel = new THREE.Mesh(geometry(tag + 'Wheel'), paint);
           wheel.position.copy(center);
           wheel.scale.set(radius, 1, radius);
@@ -353,8 +386,8 @@ export class LiftSystem {
       if (kind === 'drag') rt.cable = cable;
       this.lifts.push(rt);
     }
-    if (pads.length) {
-      const padding = new THREE.Mesh(mergeGeometries(pads)!, new THREE.MeshStandardMaterial({ color: 0xff5418, roughness: 0.84 }));
+    for (const [color, list] of pads) {
+      const padding = new THREE.Mesh(mergeGeometries(list)!, new THREE.MeshStandardMaterial({ color, roughness: 0.84 }));
       padding.receiveShadow = true;
       this.group.add(padding);
     }

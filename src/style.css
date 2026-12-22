@@ -253,6 +253,14 @@ button.tag { cursor: pointer; pointer-events: auto; }
 .mate.off { visibility: hidden; }
 .tag.mate { position: absolute; padding-bottom: 9px; z-index: 4; }
 .tag.mate b { background: var(--c); color: var(--ink); }
+.tag.mate:hover b { box-shadow: 0 0 0 3px #fff; }
+.tag.mate.on { visibility: hidden; }
+.mate-card { position: absolute; left: 0; top: 0; z-index: 6; display: grid; gap: 1px; min-width: 176px; padding: 9px 12px 12px; border-top: 5px solid var(--c); border-radius: var(--r); background: var(--ink); color: var(--text); white-space: nowrap; pointer-events: auto; box-shadow: 0 4px 18px rgba(8, 14, 22, 0.45); }
+.mate-card b { font: 700 21px/1.15 var(--display); }
+.mate-card small { font-size: 13px; opacity: 0.85; font-variant-numeric: tabular-nums; }
+.mate-card button { margin-top: 9px; min-height: 40px; border: 0; border-radius: var(--r); background: var(--accent); color: #160a04; font: 700 17px var(--display); cursor: pointer; }
+.mate-card button:hover { background: #ff7a48; }
+.mate-card.off { display: none; }
 @media (max-width: 560px) { .party-box { padding: var(--s4); } .party-invite { grid-template-columns: 1fr; justify-items: center; } }
 
 /* ---------- messages */

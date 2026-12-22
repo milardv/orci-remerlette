@@ -17,7 +17,9 @@ Le GLB stocke les placements dans les propriétés des modules. Le fichier Blend
 
 Three.js + Vite. Relief, orthophotos et bâtiments IGN, pistes et remontées OpenStreetMap (noms réels), sons ElevenLabs.
 
-Les remontées sont modélisées à l’échelle du jeu, à partir de références visuelles. `blender -b --factory-startup --python-exit-code 1 -P tools/lifts.py` remplace `tools/lifts.blend` et `public/data/lifts.glb`. Les pièces sont espacées dans Blender pour faciliter leur édition. Le jeu utilise leur géométrie locale et leurs couleurs de sommets. Conserver les origines des pinces et des pivots de garde-corps.
+Les tracés de `tools/pistes.json` partent d'OpenStreetMap et ont été recentrés sur les couloirs du [plan interactif de la station](https://www.orcieres.com/live/plan-interactif/) (relevé le 2026-12-22), qui a aussi fourni noms, couleurs et pistes manquantes. `tools/build.py` les reprend ; après une retouche à la main, lancer `.venv/bin/python tools/names.py`, puis `.venv/bin/python tools/degager.py` pour retirer les arbres et rochers tombés sur une piste.
+
+Les remontées sont modélisées à l’échelle du jeu, à partir de références visuelles. `blender -b --factory-startup --python-exit-code 1 -P tools/lifts.py` remplace `tools/lifts.blend` et `public/data/lifts.glb`. Les pièces sont espacées dans Blender pour faciliter leur édition. Le jeu utilise leur géométrie locale et leurs couleurs de sommets. Conserver les origines des pinces et des pivots de garde-corps. Les gares (Drouvet, Estaris, Rocherousse, sièges à pince fixe), canons à neige, filets et chalets de pisteurs s'inspirent des webcams de la station ; `STATIONS` dans `src/world/lifts.ts` attribue une allure à chaque gare et `src/world/details.ts` place le reste.
 
 Le skieur est modifiable dans `tools/skier.blend`. Three.js anime son squelette dans `src/player/avatar.ts`. Depuis la racine du projet, `blender -b --factory-startup --python-exit-code 1 -P tools/skier.py` régénère le fichier Blender et `public/data/skier.glb`, en écrasant les retouches manuelles.
 
@@ -45,11 +47,11 @@ Commandes (modifiables dans Options) : gauche/droite ou Q/D = virer, Maj = schus
 ## Remontées
 
 - **Téléski** : le skieur attrape la perche de la main droite et garde ses deux bâtons dans la gauche. Gauche/droite pour se déplacer sur la trace, Espace pour un petit saut, E pour lâcher. Freiner trop longtemps fait échapper la perche. Les skis marquent la neige (`src/player/tow.ts`).
-- **Télésiège** : E baisse la barre après l'embarquement, E la relève avant l'arrivée. Barre encore baissée au quai : la ligne s'arrête jusqu'à ce qu'elle soit relevée.
+- **Télésiège** : E baisse la barre après l'embarquement, E la relève avant l'arrivée. Barre encore baissée au quai : la ligne s'arrête jusqu'à ce qu'elle soit relevée. À plusieurs sur le même siège, accélérer (F) ou arriver en haut (Tab) vaut pour tous (`src/player/tandem.ts`).
 
 ## Entre amis
 
-**Avec des potes** (menu ou pause) crée une partie et affiche son lien et son QR code ; ouvrir le lien fait entrer dans la partie (10 joueurs au plus). Chacun voit les autres skier, marcher, boire un verre ou prendre les remontées ; on peut partager un télésiège. Les amis apparaissent sur la mini-carte et la carte 3D, où un clic sur leur nom les rejoint.
+**Avec des potes** (menu ou pause) crée une partie et affiche son lien et son QR code ; ouvrir le lien fait entrer dans la partie (10 joueurs au plus). Chacun voit les autres skier, marcher, boire un verre ou prendre les remontées ; on peut partager un télésiège. Les amis apparaissent sur la mini-carte et la carte 3D, où un clic sur l'un d'eux ouvre sa fiche : **Rejoindre** amène à côté de lui, ou sur son siège s'il reste une place.
 
 Les navigateurs se parlent directement (WebRTC, `src/net/`), sans serveur de jeu ; l'annuaire public de PeerJS sert seulement à se trouver. Si le joueur qui a créé la partie s'en va, un autre prend le relais sur le même lien. Certains réseaux d'entreprise bloquent ces échanges.
 
@@ -57,7 +59,7 @@ Les navigateurs se parlent directement (WebRTC, `src/net/`), sans serveur de jeu
 
 ## Courses entre amis
 
-**Faire une course** (menu, pause ou écran des potes, dès qu'on est deux) : choisir une piste et le but, contre la montre ou score de figures ; les autres reçoivent l'invitation où qu'ils soient. Chevrons, fanions et arches marquent le tracé (`src/world/track.ts`), calculé pour 38 pistes dans `src/world/courses.ts`. Hors piste, 2,5 s de tolérance puis on est freiné ; R ramène sur le tracé. Après la première arrivée, les autres ont 45 s pour finir. En figures, le temps est limité et il faut avancer entre deux figures pour qu'elles comptent. Règles et messages : `src/net/race.ts` ; tous les joueurs doivent avoir la même version du jeu.
+**Faire une course** (menu, pause ou écran des potes, dès qu'on est deux) : choisir une piste et le but, contre la montre ou score de figures ; les autres reçoivent l'invitation où qu'ils soient. Chevrons, fanions et arches marquent le tracé (`src/world/track.ts`), calculé pour 48 pistes dans `src/world/courses.ts`. Hors piste, 2,5 s de tolérance puis on est freiné ; R ramène sur le tracé. Après la première arrivée, les autres ont 45 s pour finir. En figures, le temps est limité et il faut avancer entre deux figures pour qu'elles comptent. Règles et messages : `src/net/race.ts` ; tous les joueurs doivent avoir la même version du jeu.
 
 ## Téléphone et tablette
 

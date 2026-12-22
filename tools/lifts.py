@@ -1,4 +1,5 @@
 import bpy
+import bmesh
 from math import sin, cos, pi
 from mathutils import Vector
 from pathlib import Path
@@ -9,6 +10,10 @@ bpy.context.preferences.filepaths.save_version = 0
 steel, zinc, dark, rubber = '85939e', 'bdc9d1', '263444', '151d28'
 red, orange, blue, glass = 'ce3028', 'ff821a', '24619a', '214260'
 snow, wood, pine = 'eff6ff', 'a66338', 'd29959'
+slate, slate2, concrete, straw = '2c3036', '3a3f46', 'a3a5a2', 'c3bd84'
+larch = ('a98055', '9c744b', 'b08a60', '936b44')
+barn = ('6f4c30', '7a5638', '654429', '805c3d')
+stones = ('6d675d', '827a6c', '5b574f', '948a78', '756b5c')
 verts, faces, colors = [], [], []
 mat = bpy.data.materials.new('Alpine')
 mat.use_nodes = True
@@ -20,9 +25,15 @@ color = nodes.new('ShaderNodeVertexColor')
 color.layer_name = 'Paint'
 mat.node_tree.links.new(color.outputs[0], shader.inputs['Base Color'])
 
-def finish(name):
+def finish(name, orient=False):
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata([(x,-z,y) for x,y,z in verts], [], faces)
+    if orient:
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        bmesh.ops.recalc_face_normals(bm,faces=bm.faces)
+        bm.to_mesh(mesh)
+        bm.free()
     mesh.materials.append(mat)
     layer = mesh.color_attributes.new(name='Paint', type='BYTE_COLOR', domain='POINT')
     for item,c in zip(layer.data,colors):
@@ -151,6 +162,9 @@ for drag in (False,True):
         tube(zinc,(x,-h,r*1.34),(x,.68,r*1.34),.023,6)
     for i in range(int(h/.32)+2):
         box(steel,0,.56-i*.32,r*1.34,.4,.026,.046)
+    if not drag:
+        for y in (-2.1,-4.6,-7.1):
+            disc(dark,0,y,0,r*(1.02+.04*abs(y)),.42,12)
     finish(tag+'Mast')
     span = .8 if drag else 3
     box(steel,0,.66,0,span*2+.44,.25,.35)
@@ -163,6 +177,10 @@ for drag in (False,True):
                 box(steel,x,1,z*1.47,.038,1,.038)
             box(zinc,0,1.5,z*1.47,6.6,.04,.04)
             box(steel,0,1,z*1.47,6.6,.028,.028)
+        for s in (-1,1):
+            tube(steel,(s*2.1,.7,0),(s*2.75,2.35,0),.075,6)
+            tube(zinc,(s*2.75,2.35,0),(s*.5,.8,0),.045,6)
+        box(steel,0,2.4,0,6.1,.16,.2)
     finish(tag+'Beam')
     rr = .142 if drag else .224
     for s in (-1,1):
@@ -174,42 +192,196 @@ for drag in (False,True):
         tube(steel,(-.151,rr,z),(.151,rr,z),rr*.57,10)
         tube(dark,(-.17,rr,z),(.17,rr,z),.044)
     finish(tag+'Rollers')
-    for radius,c in [(1,dark),(.948,red)]:
-        loft(c,[[(a*cos(i*pi/24),y,a*sin(i*pi/24)) for a,y in
-                 [(radius,-.085),(radius,.085),(radius-.055,.085),(radius-.055,-.085)]]
-                for i in range(48)],True)
-    for i in range(8):
-        a = i*pi/4
-        tube(red,(0,0,0),(.93*cos(a),0,.93*sin(a)),.044)
-    disc(steel,0,0,0,.16,.36)
-    finish(tag+'Wheel')
-    disc(steel,0,-3.6,0,r*1.65,7,16)
-    disc(orange,0,-3.55 if drag else -2.46,0,r*1.93,2.1,16)
-    disc(dark,0,.31,0,r*1.42,.55)
     if drag:
+        for radius,c in [(1,dark),(.948,red)]:
+            loft(c,[[(a*cos(i*pi/24),y,a*sin(i*pi/24)) for a,y in
+                     [(radius,-.085),(radius,.085),(radius-.055,.085),(radius-.055,-.085)]]
+                    for i in range(48)],True)
+        for i in range(8):
+            a = i*pi/4
+            tube(red,(0,0,0),(.93*cos(a),0,.93*sin(a)),.044)
+        disc(steel,0,0,0,.16,.36)
+    else:
+        # grande poulie : jante, douze bras plats et moyeu
+        for c,y,t in [(dark,-.02,.2),(zinc,.1,.05)]:
+            loft(c,[[(a*cos(i*pi/24),v,a*sin(i*pi/24)) for a,v in
+                     [(1,y-t/2),(1,y+t/2),(.83,y+t/2),(.83,y-t/2)]] for i in range(48)],True)
+            disc(c,0,y,0,.3,t,24)
+            for i in range(12):
+                a, u, v = i*pi/6, .045, .085
+                loft(c,[[(q*cos(a)-w*sin(a),h,q*sin(a)+w*cos(a)) for q,w in [(.27,-u),(.85,-v),(.85,v),(.27,u)]] for h in (y-t/2,y+t/2)])
+        disc(steel,0,.15,0,.16,.3)
+    finish(tag+'Wheel')
+    if drag:
+        disc(steel,0,-3.6,0,r*1.65,7,16)
+        disc(orange,0,-3.55,0,r*1.93,2.1,16)
+        disc(dark,0,.31,0,r*1.42,.55)
         box(red,0,.64,0,1.2,.46,1.62,.16,.045)
         box(snow,0,.91,0,1.25,.12,1.7,.17,.04)
         for i in range(7):
             box(dark,0,.5+i*.043,.815,.8,.019,.02)
-    else:
-        box(dark,0,.48,0,10.3,.36,11.5,2,.07)
-        box(glass,0,1.28,0,10.2,1.38,11.4,2,.08)
-        box(red,0,.72,0,10.38,.22,11.58,2)
-        box(zinc,0,1.96,0,10.44,.21,11.64,2,.042)
-        box(snow,0,2.12,0,10.47,.19,11.69,2,.065)
-        for s in (-1,1):
-            box(steel,0,1.84,s*5.72,6.25,.06,.044)
-            for i in range(-4,5):
-                box(dark,s*5.11,1.36,i*.92,.082,1.08,.055)
-            for i in range(-3,4):
-                box(dark,i,1.36,s*5.71,.054,1.08,.086)
-            for i in range(-4,5):
-                x = s*3
-                box(steel,x,.22,i*.91,1.18,.21,.115)
-                for side in (-1,1):
-                    disc(rubber,x+side*.4,.089,i*.91,.18,.19,10)
-                    disc(zinc,x+side*.4,-.01,i*.91,.096,.035,8)
-    finish(tag+'Station')
+        finish('TowStation')
+
+# ---- gares : la ligne arrive du côté -z, le câble est en y = 0, la poulie en z = 0
+def prism(c,outline,z0,z1,lean=0):
+    loft(c,[[(x,y,z+lean*y) for x,y in outline] for z in (z0,z1)])
+
+def deck(z0,z1,rope=3.1):
+    # trains de pneus au-dessus du câble, caisson central et passerelle de service
+    for s in (-1,1):
+        box(steel,s*rope,.62,(z0+z1)/2,.5,.14,z1-z0)
+        for i in range(int((z1-z0)/.62)):
+            z = z0+.35+i*.62
+            tube(rubber,(s*rope-.12,.32,z),(s*rope+.12,.32,z),.22,10)
+            tube(zinc,(s*rope-.14,.32,z),(s*rope+.14,.32,z),.09,6)
+    loft(slate2,[[(x*k,y,z) for x,z in [(-1.5,z0+3),(1.5,z0+3),(1.5,z1-2),(-1.5,z1-2)]] for y,k in [(-.55,.6),(.15,1),(.75,1)]])
+
+def pier(z,w=1.5,d=1.1):
+    loft(concrete,[[(x*k,y,z+v*k) for x,v in [(-w/2,d/2),(w/2,d/2),(w/2,-d/2),(-w/2,-d/2)]] for y,k in [(-7,1.25),(-.4,1)]])
+
+def lattice(x,z,lean):
+    for s in (-.28,.28):
+        tube(zinc,(x+s,.3,z),(x+s,-6,z+lean),.06,6)
+    for i in range(14):
+        t, u = i/14, (i+1)/14
+        tube(zinc,(x-.28,.3-6.3*t,z+lean*t),(x+.28,.3-6.3*u,z+lean*u),.03,5)
+
+# Drouvet : longue toiture anthracite à nervures, bandeau de mélèze
+Z0, Z1 = -13, 6.4
+prism(slate,[(-5.25,1.45),(-5.05,2.25),(-4.35,2.95),(4.35,2.95),(5.05,2.25),(5.25,1.45)],Z0,Z1,.12)
+prism(slate2,[(-5,.95),(-5,1.5),(5,1.5),(5,.95)],Z0+.15,Z1-.1)
+for s in (-1,1):
+    for i in range(9):
+        t = i/8
+        x, y = (5.27-.2*t/.55,1.5+.78*t/.55) if t<.55 else (5.07-.7*(t-.55)/.45,2.28+.67*(t-.55)/.45)
+        box(slate2,s*x,y,(Z0+Z1)/2+.12*y,.05,.045,Z1-Z0+.04)
+    for i in range(12):
+        z, d = Z0+(i+.5)*(Z1-Z0)/12, (Z1-Z0)/12
+        for k in range(5):
+            box(larch[(i*5+k*3+(i*k)%3+(s>0))%4],s*(5.12+.02*k),.42+.215*k,z+.06,.07,.2,d-.03)
+for z in (Z0+.05,Z1+.02):
+    for k in range(5):
+        box(larch[k%4],0,.42+.215*k,z+.05*k*.2,10.2,.2,.07)
+box(snow,0,3.02,(Z0+Z1)/2+.36,8.7,.16,Z1-Z0-.1,.3,.06)
+deck(-12,5)
+pier(.1)
+pier(-9.8,1.1,1)
+lattice(0,-8.6,3.2)
+finish('StationDrouvet',True)
+
+# Estaris : coque arrondie translucide sur ceinture claire
+def ring(w,d,r,y,z):
+    return [(sx*(w/2-r)+r*cos(a),y,z+sz*(d/2-r)+r*sin(a)) for q,(sx,sz) in enumerate([(1,1),(-1,1),(-1,-1),(1,-1)])
+            for a in [(q+i/6)*pi/2 for i in range(7)]]
+zc, L = -3.3, 19.6
+loft(straw,[ring(9.7,L-1.4,2.2,.3,zc),ring(10.6,L-.3,2.5,1.15,zc)])
+for y,w in [(.52,9.99),(.75,10.24),(.98,10.48)]:
+    loft('a39c66',[ring(w,L-1.2+(w-9.7)*1.2,2.3,y,zc),ring(w+.03,L-1.17+(w-9.7)*1.2,2.3,y+.035,zc)])
+loft(slate,[ring(10.7,L-.2,2.5,1.15,zc),ring(10.7,L-.2,2.5,1.3,zc)])
+dome = [(10.5,L-.4,2.5,1.3),(10.3,L-.8,2.5,1.9),(9.5,L-2,2.6,2.5),(8,L-4,2.7,2.95),(5.6,L-6.6,2.4,3.2)]
+loft('aab5bd',[ring(w,d,r,y,zc) for w,d,r,y in dome])
+for s in (-1,1):
+    for i in range(9):
+        z = zc+(i-4)*1.6
+        for (w,_,_,y),(v,_,_,u) in zip(dome,dome[1:]):
+            tube(slate2 if i%4 else dark,(s*w/2,y,z),(s*v/2,u,z),.055 if i%4 else .09,5)
+loft(snow,[ring(6.6,L-5.6,2.4,3.12,zc),ring(5.2,L-7.2,2.2,3.36,zc)])
+box(slate,0,.72,zc,8.9,.5,L-2.6,2)
+deck(-11.6,5)
+pier(.1)
+pier(-9.4,1.1,1)
+for x in (-1.5,1.5):
+    lattice(x,-6.4,1.6)
+finish('StationEstaris',True)
+
+# Rocherousse : large auvent plat sur poteaux, coque basse au-dessus
+prism(slate,[(-6.4,1.35),(-5.7,2.2),(5.7,2.2),(6.4,1.35),(6.2,1.3),(-6.2,1.3)],-14,7)
+for s in (-1,1):
+    for i in range(34):
+        z = -13.8+i*.62
+        loft('5b4c42',[[(s*6.43,1.32,z),(s*6.43,1.32,z+.42),(s*5.74,2.2,z+.42),(s*5.74,2.2,z)],
+                       [(s*6.49,1.36,z),(s*6.49,1.36,z+.42),(s*5.8,2.26,z+.42),(s*5.8,2.26,z)]])
+    for z in (-12.8,-7,-1.2,5.6):
+        disc(slate2,s*5.75,-2.2,z,.2,7.4,10)
+box('c9cfd2',0,2.5,-3.2,6.2,.75,15.5,1.2,.2)
+box(snow,0,2.95,-3.2,5.9,.18,15,1.1,.06)
+for s in (-1,1):
+    box(snow,s*4.4,2.25,-3.5,2.5,.12,20.6)
+deck(-12.4,5)
+pier(.1)
+pier(-9.4,1.1,1)
+lattice(0,-8,2.6)
+finish('StationRocherousse',True)
+
+# petite gare motrice des sièges à pince fixe : caisson bas à panneaux clairs
+box(slate2,0,.62,-.4,8.4,.5,9.4,1.2,.05)
+box('dfe3e2',0,1.35,-.4,8.3,1.1,9.3,1.2,.08)
+for s in (-1,1):
+    for i in range(6):
+        box(slate,s*4.17,1.36,-3.6+i*1.28,.06,.82,.98)
+        if s<0:
+            box(slate,-3.1+i*1.24,1.36,-5.06,.94,.82,.06)
+box(slate,0,1.95,-.4,8.6,.14,9.6,1.3)
+box(snow,0,2.1,-.4,8.4,.18,9.4,1.2,.06)
+pier(.1,1.3,1.3)
+pier(-3.6,.9,.8)
+finish('StationMotrice',True)
+
+# poulie de retour à l'air libre, portée par un pied et un bras
+loft(concrete,[[(x*k,y,.2+z*k) for x,z in [(-.7,.7),(.7,.7),(.7,-.7),(-.7,-.7)]] for y,k in [(-7,1.5),(-2.65,1)]])
+disc(steel,0,-1.3,.2,.52,2.4,14,.4)
+disc(red,0,-1.95,.2,.72,1.1,14)
+box(steel,0,.42,-1.7,.62,.42,6.6,.1)
+for s in (-1,1):
+    box(steel,s*1.45,.5,-4.6,2.9,.22,.34)
+    tube(zinc,(s*2.6,.45,-4.6),(0,.45,-1.4),.07,6)
+    box(dark,s*2.6,.3,-4.6,.12,.14,1.7)
+    for i in range(5):
+        tube(rubber,(s*2.6-.09,.2,-5.3+i*.35),(s*2.6+.09,.2,-5.3+i*.35),.16,10)
+box(zinc,0,.68,-1.7,.7,.06,6.4)
+box(snow,0,.76,-1.7,.62,.1,6.2,.1,.03)
+finish('StationRetour',True)
+
+# cabane d'exploitation du Drouvet : mélèze sur socle de béton, toit plat
+box(concrete,0,-.7,0,3.3,2.2,2.8)
+for i in range(12):
+    box(larch[i%4],0,.5+i*.2,0,3.1,.19,2.6)
+for s in (-1,1):
+    box(slate,s*1.56,1.75,.25,.06,1.3,1.7)
+    box(glass,s*1.6,1.75,.25,.04,1.12,1.5)
+box(slate,0,1.75,1.32,2.5,1.3,.06)
+box(glass,0,1.75,1.36,2.3,1.12,.04)
+box(slate,0,2.98,0,3.6,.16,3.1)
+box(snow,0,3.12,0,3.45,.18,2.95,.1,.05)
+finish('OfficeDrouvet',True)
+
+# bâtiment des Estaris : soubassement de pierre, étage en bois, toit courbe
+box(stones[0],0,-1.6,0,5.6,4.2,4)
+for side in range(4):
+    along, off = (5.6,2.02) if side%2==0 else (4,2.82)
+    for j in range(11):
+        for i in range(int(along/.62)):
+            u, y = -along/2+.31+i*.62+(j%2)*.12, -3.4+j*.37
+            if abs(u)>along/2-.2:
+                continue
+            c = stones[(i*7+j*5+side*3)%5]
+            s = 1 if side<2 else -1
+            box(c,*((u,y,s*off) if side%2==0 else (s*off,y,u)),*((.55,.31,.07) if side%2==0 else (.07,.31,.55)))
+for i in range(14):
+    box(barn[(i*3)%4],0,.62+i*.19,0,5.9,.18,4.2)
+for s in (-1,1):
+    for u in (-1.7,0,1.7):
+        box(slate,u,1.95,s*2.12,.95,1.15,.06)
+        box(glass,u,1.95,s*2.15,.8,1,.05)
+    box(slate,s*2.97,1.8,0,.06,1.9,1.1)
+    box(glass,s*3,1.9,0,.05,1.5,.9)
+arch = [(-3.7,3.1),(-2.4,3.55),(-.8,3.75),(.9,3.68),(2.5,3.3),(3.8,2.7)]
+for c,d,w,lift in [(slate,.2,2.75,0),(snow,.24,2.6,.2)]:
+    for (x,y),(u,v) in zip(arch,arch[1:]):
+        loft(c,[[(x,y+lift,z),(u,v+lift,z),(u,v+lift+d,z),(x,y+lift+d,z)] for z in (-w,w)])
+for z in (-2.05,2.05):
+    loft(wood,[[(x,y,z+t) for x,y in [(-2.95,2.9),*[(q,h) for q,h in arch[1:-1]],(2.95,2.9)]] for t in (-.05,.05)])
+finish('OfficeEstaris',True)
 
 box(steel,0,-.64,0,3.54,1.95,3.22,.04)
 box(wood,0,1.44,0,3.5,2.28,3.2)
@@ -241,5 +413,73 @@ for c,h,d,w in [(wood,2.56,.21,4.2),(snow,2.78,.24,4.25)]:
             verts[j] = (x,y+.56-abs(x)*.27,z)
 loft(wood,[[(-1.75,2.49,z),(1.75,2.49,z),(0,3.01,z)] for z in (-1.6,1.6)])
 finish('Office')
+# ---- détails relevés sur les webcams
+# canon à neige : turbine sur mât, matelas rouge au pied
+disc(steel,0,1.6,0,.1,3.4,10)
+disc(red,0,.75,0,.34,1.9,12)
+box(dark,0,3.35,0,.3,.24,.4,.04)
+def turbine(c,z0,z1,a,b,n=16):
+    tube(c,(0,3.95+.28*z0,z0),(0,3.95+.28*z1,z1),a,n,b)
+turbine('24529a',-.55,.35,.36,.46)
+turbine(zinc,.35,.5,.47,.47)
+turbine(rubber,.5,.53,.4,.4)
+turbine(dark,-.62,-.55,.3,.36)
+for s in (-1,1):
+    tube(steel,(s*.2,3.4,0),(s*.42,3.95,0),.05,6)
+box('24529a',.42,2.5,0,.34,.62,.3,.04)
+finish('Cannon',True)
+
+# chalet des pisteurs : bois sombre, toit débordant sous la neige
+def cabin(w,d,h,name,porch):
+    box(stones[2],0,-.75,0,w+.1,1.9,d+.1)
+    n = int(h/.2)
+    for i in range(n):
+        box(barn[(i*3)%4],0,.3+i*.2,0,w,.19,d)
+    top = .2+n*.2
+    rise = w*.24
+    loft(barn[1],[[(-w/2,top,z),(w/2,top,z),(0,top+rise,z)] for z in (-d/2+.02,d/2-.02)])
+    for c,o,t,e in [(barn[2],0,.14,.55),(snow,.14,.26,.5)]:
+        for s in (-1,1):
+            q = w/2+e
+            y = top+rise-q*rise*2/w
+            loft(c,[[(0,top+rise+o,z),(0,top+rise+o+t,z),(s*q,y+o+t,z),(s*q,y+o,z)] for z in (-d/2-e,d/2+e)])
+    box(slate,w*.2,1.15,d/2+.02,.92,1.95,.07)
+    box(barn[3],w*.2,1.13,d/2+.05,.8,1.85,.05)
+    box('e9e4d8',-w*.2,1.5,d/2+.03,1,.92,.06)
+    box(glass,-w*.2,1.5,d/2+.06,.84,.76,.05)
+    for s in (-1,1):
+        box('e9e4d8',s*(w/2+.02),1.5,0,.06,.92,1)
+        box(glass,s*(w/2+.05),1.5,0,.05,.76,.84)
+    if porch:
+        z = d/2+1.7
+        box(barn[0],0,.12,d/2+.9,w+.6,.12,1.9)
+        for i in range(7):
+            x = -w/2-.2+i*(w+.4)/6
+            if i in (3,4):
+                continue
+            box(barn[1],x,.55,z,.1,1,.1)
+        for y in (.6,.98):
+            box(barn[3],-w*.32,y,z,w*.42,.09,.05)
+            box(barn[3],w*.42,y,z,w*.3,.09,.05)
+    finish(name,True)
+cabin(3.4,3,2.2,'Hut',True)
+
+# mât directionnel : flèches bleues et rouges, plan des pistes au pied
+for s in (-1,1):
+    disc(steel,s*.62,1.6,0,.055,3.7,8)
+box(barn[1],0,1.25,0,1.3,1.5,.08)
+box('f1f4f6',0,1.25,.05,1.16,1.34,.03)
+for i,(c,y,w) in enumerate([(blue,1.65,.8),(red,1.42,.62),(blue,1.18,.92),('3f9a4c',.95,.55)]):
+    box(c,-.52+w/2,y,.075,w,.07,.02)
+for i,c in enumerate([blue,red,blue,red,blue]):
+    y, s = 2.25+i*.29, 1 if i%2 else -1
+    loft(c,[[(s*-.8,y,z),(s*.75,y,z),(s*1,y+.115,z),(s*.75,y+.23,z),(s*-.8,y+.23,z)] for z in (.06,.1)])
+    box('f1f4f6',s*-.05,y+.115,.11,1.1,.07,.012)
+finish('Totem',True)
+
+# matelas de protection debout
+loft('2b6fc0',[[(x,y,z) for x,z in [(-.55,.16),(.55,.16),(.55,-.16),(-.55,-.16)]] for y in (-.4,1.75)])
+box('f1f4f6',0,1.2,0,1.12,.28,.34)
+finish('Mattress',True)
 bpy.ops.wm.save_as_mainfile(filepath=str(root/'tools/lifts.blend'),compress=True)
 bpy.ops.export_scene.gltf(filepath=str(root/'public/data/lifts.glb'), export_format='GLB',export_animations=False,export_yup=True,export_vertex_color='ACTIVE')

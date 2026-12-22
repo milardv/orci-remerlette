@@ -14,7 +14,7 @@ const QUICK = ['On se rejoint ?', 'Télésiège !', 'Attends-moi', 'Regarde ça 
 interface Bubble { root: HTMLElement; left: number; typing: boolean; }
 const bubble = (): Bubble => ({ root: el('p', 'bubble'), left: 0, typing: false });
 
-export interface Mark { x: number; z: number; heading: number; color: string; name: string; }
+export interface Mark { x: number; z: number; heading: number; color: string; name: string; state: string; }
 
 /** Jeu entre amis : invitation, liste des joueurs, repères au-dessus des skieurs. */
 export class Crew {
@@ -208,7 +208,7 @@ export class Crew {
 
   /** Repères des amis présents sur le domaine, pour les deux cartes. */
   get marks(): (Mark & { id: string; friend: Friend })[] {
-    return [...this.friends.values()].filter(f => f.present).map(f => ({ id: f.player.uid, friend: f, x: f.pos.x, z: f.pos.z, heading: f.heading, color: COLORS[f.player.color], name: f.player.name }));
+    return [...this.friends.values()].filter(f => f.present).map(f => ({ id: f.player.uid, friend: f, x: f.pos.x, z: f.pos.z, heading: f.heading, color: COLORS[f.player.color], name: f.player.name, state: this.state(f) }));
   }
 
   /** Amis sur le même siège ou la même perche. */

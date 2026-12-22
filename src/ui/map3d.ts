@@ -40,7 +40,7 @@ export class Map3D {
     const n = 640, ground = new THREE.PlaneGeometry(hf.size, hf.size, n, n).rotateX(-Math.PI / 2), p = ground.attributes.position;
     for (let i = 0; i < p.count; i++) p.setY(i, this.y(p.getX(i), p.getZ(i)));
     ground.computeVertexNormals();
-    const paint = new THREE.CanvasTexture(map.paint(4096, true));
+    const paint = new THREE.CanvasTexture(map.paint(4096));
     paint.colorSpace = THREE.SRGBColorSpace; paint.anisotropy = 8; paint.flipY = true;
     const terrain = new THREE.MeshStandardMaterial({ map: paint, roughness: 1 });
     // parois rocheuses teintées selon la raideur
@@ -106,26 +106,60 @@ export class Map3D {
     scene.add(this.me);
     this.meLabel = this.label('me', 'Vous êtes ici', '', new THREE.Vector3(), 0, undefined, 60000);
     this.drone = this.label('me', 'Drone', '', new THREE.Vector3(), 0, undefined, 60000);
+    const go = document.createElement('button'); go.textContent = 'Rejoindre';
+    go.onclick = () => { const p = this.pins.get(this.picked); this.pickMate(''); if (p) this.onGo({ friend: p.friend }); };
+    this.card.className = 'mate-card off'; this.card.append(document.createElement('b'), document.createElement('small'), go); layer.append(this.card);
     this.bind();
   }
 
   private pins = new Map<string, { label: Label; pin: THREE.Mesh; friend: Friend }>();
-  /** Amis sur le domaine : une épingle et une étiquette qui les suivent, à cliquer pour les rejoindre. */
-  mates(list: { id: string; friend: Friend; x: number; z: number; color: string; name: string }[]) {
+  private card = document.createElement('div'); private picked = '';
+  /** Amis sur le domaine : une épingle et une étiquette qui les suivent, à cliquer pour ouvrir leur fiche. */
+  mates(list: { id: string; friend: Friend; x: number; z: number; color: string; name: string; state: string }[]) {
     for (const [id, p] of this.pins) if (!list.some(m => m.id === id && m.friend === p.friend)) {
       p.label.el.remove(); this.labels.splice(this.labels.indexOf(p.label), 1); p.pin.removeFromParent(); this.pins.delete(id);
+      if (this.picked === id) this.pickMate('');
     }
     for (const m of list) {
       let p = this.pins.get(m.id);
       if (!p) {
         const label = this.label('mate', m.name, '', new THREE.Vector3(), 0, { friend: m.friend }, 60000);
+        label.el.onclick = () => this.pickMate(this.picked === m.id ? '' : m.id);
         label.el.style.setProperty('--c', m.color);
         const pin = new THREE.Mesh(new THREE.ConeGeometry(16, 60, 12).rotateX(Math.PI).translate(0, 30, 0), new THREE.MeshStandardMaterial({ color: m.color, emissive: m.color, emissiveIntensity: 0.25, roughness: 0.6 }));
         this.scene.add(pin); this.pins.set(m.id, p = { label, pin, friend: m.friend });
       }
       p.pin.position.set(m.x, this.y(m.x, m.z) + 4, m.z);
       p.label.at.copy(p.pin.position).y += 66;
+      if (this.picked === m.id) {
+        const d = Math.hypot(m.x - this.me.position.x, m.z - this.me.position.z), [name, sub] = this.card.children;
+        name.textContent = m.name;
+        const text = `${m.state} · ${d < 1000 ? `${Math.max(10, Math.round(d / 10) * 10)} m` : `${(d / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} km`}`;
+        if (sub.textContent !== text) sub.textContent = text;
+      }
     }
+  }
+
+  /** Ouvre la fiche d'un ami au-dessus de son épingle ; vide pour la fermer. */
+  private pickMate(id: string) {
+    this.picked = id;
+    this.card.classList.toggle('off', !id);
+    for (const [k, p] of this.pins) p.label.el.classList.toggle('on', k === id);
+    if (id) this.card.style.setProperty('--c', this.pins.get(id)!.label.el.style.getPropertyValue('--c'));
+  }
+
+  /** Ami dont l'épingle est sous le pointeur, à l'écran. */
+  private pinAt(cx: number, cy: number, reach: number) {
+    const r = this.view.getBoundingClientRect(), a = this.v, b = this.w;
+    let best = '', bd = reach;
+    for (const [id, { pin }] of this.pins) {
+      a.copy(pin.position).project(this.camera); b.copy(pin.position); b.y += 60; b.project(this.camera);
+      if (a.z > 1) continue;
+      const ax = (a.x + 1) / 2 * r.width + r.left, ay = (1 - a.y) / 2 * r.height + r.top, dx = (b.x + 1) / 2 * r.width + r.left - ax, dy = (1 - b.y) / 2 * r.height + r.top - ay;
+      const t = clamp(((cx - ax) * dx + (cy - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = Math.hypot(cx - ax - dx * t, cy - ay - dy * t);
+      if (d < bd) { bd = d; best = id; }
+    }
+    return best;
   }
 
   private y(x: number, z: number) { return this.L.near.smooth(x, z) * RELIEF; }
@@ -198,7 +232,7 @@ export class Map3D {
   }
 
   private point(x: number, y: number, reach?: number) {
-    const { lift, run } = this.aim(x, y, reach);
+    const mate = this.pinAt(x, y, 14), { lift, run } = mate ? { lift: null, run: null } : this.aim(x, y, reach);
     this.setHover(lift); this.setRun(run);
     // le nom d'une remontée est déjà écrit sur le plan, sauf quand la place manque
     const hiddenLift = lift && this.labels.some(l => l.go && 'lift' in l.go && l.go.lift === lift && l.el.classList.contains('off')) ? lift : null;
@@ -207,7 +241,7 @@ export class Map3D {
     const r = this.view.getBoundingClientRect(), w = this.tip.offsetWidth, h = this.tip.offsetHeight, px = x - r.left, py = y - r.top;
     const left = px + 18 + w > r.width - 8 ? px - 18 - w : px + 18;
     this.tip.style.transform = `translate(${Math.max(8, left).toFixed(0)}px, ${clamp(py - h - 10, 8, r.height - h - 8).toFixed(0)}px)`;
-    this.view.style.cursor = lift ? 'pointer' : '';
+    this.view.style.cursor = lift || mate ? 'pointer' : '';
   }
 
   private unpoint() { this.mouse = null; this.setRun(null); this.tip.classList.add('off'); }
@@ -218,7 +252,7 @@ export class Map3D {
     v.addEventListener('contextmenu', e => e.preventDefault());
     const fingers = new Map<number, { x: number; y: number }>();
     v.addEventListener('pointerdown', e => {
-      if ((e.target as HTMLElement).closest('button')) return;
+      if ((e.target as HTMLElement).closest('button, .mate-card')) return;
       this.unpoint();
       fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (fingers.size > 1) { v.setPointerCapture(e.pointerId); if (drag) drag.moved = 99; return; }
@@ -238,7 +272,7 @@ export class Map3D {
       }
       if (finger) { finger.x = e.clientX; finger.y = e.clientY; }
       if (!drag) {
-        if ((e.target as HTMLElement).closest('button')) this.unpoint();
+        if ((e.target as HTMLElement).closest('button, .mate-card')) this.unpoint();
         else if (e.pointerType !== 'touch') this.mouse = { x: e.clientX, y: e.clientY };
         return;
       }
@@ -256,8 +290,10 @@ export class Map3D {
       if (rest) { drag = { x: rest.x, y: rest.y, moved: 99, turn: false }; return; }
       if (drag && drag.moved < 5 && !drag.turn) {
         // au doigt, toucher une piste affiche son nom
-        const touch = e.pointerType === 'touch', { lift } = this.aim(e.clientX, e.clientY, touch ? 24 : 16);
-        if (lift) this.onGo({ lift }); else this.point(e.clientX, e.clientY, touch ? 24 : 16);
+        const touch = e.pointerType === 'touch', mate = this.pinAt(e.clientX, e.clientY, touch ? 26 : 14), { lift } = this.aim(e.clientX, e.clientY, touch ? 24 : 16);
+        const open = !!this.picked;
+        this.pickMate(mate);
+        if (mate || open) { /* fiche ouverte ou refermée */ } else if (lift) this.onGo({ lift }); else this.point(e.clientX, e.clientY, touch ? 24 : 16);
       }
       drag = null;
       if (e.pointerType !== 'touch') this.mouse = { x: e.clientX, y: e.clientY };
@@ -321,7 +357,7 @@ export class Map3D {
     // cadrage par défaut : le joueur et le cœur du domaine, vus du sud
     this.goal = { x: lerp(p.x, 700, 0.55), z: lerp(p.z, -650, 0.55), dist: 5600, yaw: 0, pitch: 0.74 };
     for (const l of this.labels) l.w = 0;
-    this.unpoint(); this.setHover(null);
+    this.unpoint(); this.setHover(null); this.pickMate('');
   }
 
   update(dt: number, width: number, height: number) {
@@ -342,7 +378,14 @@ export class Map3D {
   private place(width: number, height: number) {
     // bandeau du haut et légende réservés
     const taken: number[][] = [[0, 0, 400, 104], [width - 160, 0, width, 76], [0, height - 48, width, height]], eye = this.camera.position;
-    const check = this.tick++ % 5 === 0;
+    const check = this.tick++ % 5 === 0, chosen = this.pins.get(this.picked);
+    if (chosen) {
+      // la fiche suit l'épingle sans sortir de l'écran
+      const p = this.v.copy(chosen.label.at).project(this.camera), w = this.card.offsetWidth, h = this.card.offsetHeight;
+      const x = clamp((p.x + 1) / 2 * width - w / 2, 8, width - w - 8), y = clamp((1 - p.y) / 2 * height - h - 10, 8, height - h - 56);
+      this.card.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+      taken.push([x, y, x + w, y + h]);
+    }
     for (const l of this.labels.sort((a, b) => a.rank - b.rank)) {
       if (!l.w) { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; }
       const d = eye.distanceTo(l.at), p = this.v.copy(l.at).project(this.camera);

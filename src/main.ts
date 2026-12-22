@@ -27,10 +27,12 @@ import { Drone } from './player/drone';
 import { Crowd } from './world/crowd';
 import { Slalom } from './world/slalom';
 import { Snowpark } from './world/snowpark';
+import { Details } from './world/details';
 import { SnowCover } from './world/snow';
 import { SnowTracks } from './player/tracks';
 import type { Rest } from './player/gear';
 import { Visit, type Prompt } from './player/visit';
+import { Tandem } from './player/tandem';
 import { Tow } from './player/tow';
 import { Gesture } from './player/gesture';
 import { Tricks } from './player/tricks';
@@ -69,7 +71,7 @@ class Game {
   scene = new THREE.Scene();
   camera: THREE.PerspectiveCamera;
   L!: Loaded;
-  terrain!: Terrain; atmo!: Atmosphere; forest!: Forest; buildings!: Buildings; lifts!: LiftSystem; pistes!: PisteNetwork;
+  terrain!: Terrain; atmo!: Atmosphere; forest!: Forest; buildings!: Buildings; lifts!: LiftSystem; pistes!: PisteNetwork; details!: Details;
   skier!: Skier; avatar!: Avatar; fx!: Effects; map!: PisteMap;
   input: Input; audio = new Audio();
   state: State = 'loading';
@@ -80,7 +82,7 @@ class Game {
   park!: Snowpark; kickers!: Kickers;
   town!: THREE.Group; chalet!: Chalet; visit!: Visit; rocks!: Rocks; relief: Map3D | null = null;
   snow!: SnowCover; tracks!: SnowTracks;
-  crew!: Crew; private pad: TouchPad | null = null; private promptKey = ''; private partyFrom: State = 'menu';
+  crew!: Crew; private tandem!: Tandem; private pad: TouchPad | null = null; private promptKey = ''; private partyFrom: State = 'menu';
   private courses!: Course[]; private race!: Race; private track!: Track; private raceUi!: RaceBoard; private raceFrom: State = 'menu'; private lining = false;
   private lift = 0;               // hauteur des skis dans la couche de neige
   private tricks = new Tricks(); private gesture = new Gesture(); private compass!: Compass;
@@ -89,7 +91,7 @@ class Game {
   private still = 0;              // temps passé à l'arrêt, skis aux pieds
   private jumpReadout = 0;
   private passCooldown = 0;
-  ride: { lift: LiftRuntime; phase: 'approach' | 'ride'; idx: number; t: number; from: THREE.Vector3; spot: THREE.Vector3; sR: number; vR: number; off: number; sit: number; slot: number; fromH: number; tow: Tow | null; bar: number; barMove: number; barT: number } | null = null;
+  ride: { lift: LiftRuntime; phase: 'approach' | 'ride'; idx: number; t: number; from: THREE.Vector3; spot: THREE.Vector3; sR: number; vR: number; off: number; sit: number; slot: number; fromH: number; tow: Tow | null; bar: number; barMove: number; barT: number; fast: boolean } | null = null;
   private loosePole: Tow | null = null;   // perche lâchée qui finit de se balancer
   private gathered = 0;                   // bâtons réunis dans la main gauche, 0..1
   private polesAt = new THREE.Vector3(0.33, 1.0, 0.16); private polesTilt = 0.72;
@@ -162,7 +164,12 @@ class Game {
       this.scene.add(this.buildings.mesh, group, this.chalet.group, this.chalet.hero);
     });
     await step(92, 'Remontées mécaniques…', async () => { this.lifts = await LiftSystem.load(L); this.scene.add(this.lifts.group); });
-    await step(95, 'Balisage des pistes…', () => { this.pistes = new PisteNetwork(L); this.scene.add(this.pistes.group); });
+    await step(95, 'Balisage des pistes…', () => { 
+      this.pistes = new PisteNetwork(L);
+      this.details = new Details(L, this.lifts.models, this.lifts.lifts, this.pistes, (x, z, r) => this.park.contains(x, z) || !!this.forest.hit(x, z, r) || !!this.rocks.hit(x, z, r)
+        || !!this.buildings.collide(this.v1.set(x, L.near.height(x, z), z), r) || this.kickers.list.some(k => Math.hypot(k.x - x, k.z - z) < 14 + r));
+      this.scene.add(this.pistes.group, this.details.group);
+    });
     await step(98, 'Plan des pistes…', () => { this.map = new PisteMap(L, this.lifts.lifts); });
     this.skier = new Skier({
       hf: L.near,
@@ -173,7 +180,7 @@ class Game {
       },
       takeoff: (from, position, velocity) => this.park.takeoff(from, position, velocity) || this.kickers.takeoff(from, position, velocity),
       obstacle: (p, r) => {
-        const t = this.forest.hit(p.x, p.z, r) ?? this.rocks.hit(p.x, p.z, r);
+        const t = this.forest.hit(p.x, p.z, r) ?? this.rocks.hit(p.x, p.z, r) ?? this.details.hit(p.x, p.z, r);
         if (t) {
           const nx = p.x - t.x, nz = p.z - t.z, d = Math.hypot(nx, nz) || 1;
           p.x = t.x + nx / d * (r + t.trunk); p.z = t.z + nz / d * (r + t.trunk);
@@ -187,7 +194,7 @@ class Game {
       height: (x, z) => L.near.height(x, z) + this.snow.surface(x, z, 0.85),
       soft: (x, z) => this.snow.depth(x, z) * (1 - this.pistes.grooming(x, z)),
       block: (p, radius) => {
-        const t = this.forest.hit(p.x, p.z, radius) ?? this.rocks.hit(p.x, p.z, radius);
+        const t = this.forest.hit(p.x, p.z, radius) ?? this.rocks.hit(p.x, p.z, radius) ?? this.details.hit(p.x, p.z, radius);
         if (t) { const k = (radius + t.trunk) / (t.d || 1); p.x = t.x + (p.x - t.x) * k; p.z = t.z + (p.z - t.z) * k; }
         this.buildings.collide(p, radius, CHALET);
       },
@@ -201,7 +208,7 @@ class Game {
     this.fall = new Fall({
       hf: L.near, height: (x, z) => L.near.height(x, z) + this.snow.surface(x, z, 0.6), powder: (x, z) => 1 - this.pistes.grooming(x, z),
       obstacle: (p, r) => {
-        const t = this.forest.hit(p.x, p.z, r) ?? this.rocks.hit(p.x, p.z, r); if (!t) return this.buildings.collide(p, r);
+        const t = this.forest.hit(p.x, p.z, r) ?? this.rocks.hit(p.x, p.z, r) ?? this.details.hit(p.x, p.z, r); if (!t) return this.buildings.collide(p, r);
         const n = new THREE.Vector3(p.x - t.x, 0, p.z - t.z).normalize();
         p.x = t.x + n.x * (r + t.trunk); p.z = t.z + n.z * (r + t.trunk); return n;
       },
@@ -217,6 +224,7 @@ class Game {
     $('stat-lifts').textContent = String(this.lifts.lifts.length);
     $('sources').textContent = L.world.sources + '. Sons : ElevenLabs.';
     this.crew = new Crew(this.scene, this.lifts);
+    this.tandem = new Tandem(this.crew, this.lifts);
     this.crew.notify = (title, sub) => { if (this.state === 'play') this.toast(title, sub); };
     this.crew.onClose = () => this.setState(this.partyFrom);
     this.crew.onVisit = f => this.join(f);
@@ -379,6 +387,7 @@ class Game {
     this.air = this.still = 0;
     this.jumpReadout = 0;
     if (this.ride) this.ride.lift.mult = 1;
+    this.tandem.reset();
     $('ride').classList.add('hidden');
     this.respawn = { x, z, h, foot };
     this.mode = 'ski'; this.ride = null;
@@ -405,9 +414,10 @@ class Game {
     else this.toast(race ? 'Slalom du Goulet' : 'Orcières Merlette', race ? this.slalom.label : 'Bonne glisse');
   }
 
-  /** Rejoint un ami : à côté de lui, ou en haut de la remontée qu'il emprunte. */
+  /** Rejoint un ami : à côté de lui, sur son siège s'il reste une place, sinon en haut de sa remontée. */
   private join(f: import('./net/friends').Friend) {
     const l = f.lift, name = f.player.name;
+    if (this.sitWith(f)) { this.toast(name, 'est assis à côté de toi'); return; }
     if (l) this.begin(l.exit.x, l.exit.z, Math.atan2(-l.exitDir.x, -l.exitDir.z));
     else {
       const p = f.pos.clone().add(this.v1.set(Math.cos(f.heading) * 3 - Math.sin(f.heading) * 3, 0, -Math.sin(f.heading) * 3 - Math.cos(f.heading) * 3));
@@ -415,6 +425,25 @@ class Game {
       this.begin(p.x, p.z, f.heading, false, true);
     }
     this.toast(name, l ? `arrive par ${l.label.toLowerCase()} ${l.data.name}` : 'est juste devant toi');
+  }
+
+  /** S'assoit sur le siège d'un ami, s'il reste une place et assez de trajet. */
+  private sitWith(f: import('./net/friends').Friend) {
+    const k = f.riding, l = k && this.lifts.lifts[k.lift];
+    if (!k || !l || k.waiting || (l.kind !== 'chair' && l.kind !== 'gondola') || k.s < l.sBoard || k.s > l.up.length - 80) return false;
+    const taken = this.crew.aboard(l, f.guest?.s ?? k.s).map(m => m.guest!.slot);
+    const slot = Array.from({ length: l.data.occupancy }, (_, i) => i).filter(i => !taken.includes(i)).sort((a, b) => Math.abs(a - k.slot) - Math.abs(b - k.slot))[0];
+    if (slot === undefined) return false;
+    const bar = f.guest?.bar ?? 0, p = l.up.at(k.s, new THREE.Vector3(), this.dir);
+    this.begin(p.x, p.z, Math.atan2(this.dir.x, this.dir.z), false, true);
+    this.board(l);
+    const r = this.ride!, { idx } = this.lifts.closest(l, k.s);
+    this.lifts.setCarrier(l, idx, k.s);
+    Object.assign(r, { phase: 'ride', idx, slot, sR: k.s, t: 1, sit: 1, bar: bar > 0.5 ? 1 : 0 });
+    this.mateBar = r.bar;
+    this.updateRide(0);
+    this.snapCamera();
+    return true;
   }
 
   /** Ce que les autres joueurs voient de nous. */
@@ -425,7 +454,7 @@ class Game {
       avatar: this.avatar, pieces: gear.pieces, loose: gear.group.visible,
       activity: this.mode === 'drone' ? 3 : rests ? 6 : walk ? 2 : r ? 1 : sk.fallen > 0 ? 5 : sk.airborne ? 4 : 0,
       speed: walk ? 0 : sk.speed, paused: this.state !== 'play', away: this.state === 'menu' || (this.state === 'options' && this.optionsFrom === 'menu') || (this.state === 'party' && this.partyFrom === 'menu') || (this.state === 'race' && this.raceFrom === 'menu'),
-      ride: r && { lift: this.lifts.lifts.indexOf(r.lift), s: r.lift.carriers ? this.lifts.carrierS(r.lift, r.idx) % this.lifts.loopLen(r.lift) : r.sR, slot: r.slot, bar: r.bar, waiting: r.phase === 'approach', hook: r.phase === 'ride' ? r.tow?.hook : undefined },
+      ride: r && { lift: this.lifts.lifts.indexOf(r.lift), s: r.lift.carriers ? this.lifts.carrierS(r.lift, r.idx) % this.lifts.loopLen(r.lift) : r.sR, slot: r.slot, bar: r.bar, waiting: r.phase === 'approach', fast: r.fast, hook: r.phase === 'ride' ? r.tow?.hook : undefined },
     };
   }
 
@@ -691,6 +720,7 @@ class Game {
     if (this.loosePole && (this.state !== 'play' || !this.loosePole.recoil(dt))) this.loosePole = null;
     this.crew.send(dt, () => this.local());
     this.crew.update(dt, this.here, this.tracks);
+    this.details.update(this.camera.position);
     this.lifts.update(this.camera.position, ride ? { lift: ride.lift, idx: ride.idx, hook: ride.tow?.hook, bar: ride.tow ? undefined : ride.bar }
       : this.loosePole && { lift: this.loosePole.lift, idx: this.loosePole.idx, hook: this.loosePole.hook });
     if (this.state === 'play') {
@@ -1046,7 +1076,8 @@ class Game {
     const tow = lift.kind === 'drag' ? new Tow(lift, next.idx, this.lifts) : null;
     if (tow) spot.addScaledVector(lift.right, Tow.STAND);
     this.loosePole = null;
-    this.ride = { lift, phase: carpet ? 'ride' : 'approach', idx: next.idx, t: 0, from: sk.pos.clone(), spot, sR: lift.sBoard, vR: 0, off: 0, sit: 0, slot: Math.floor((lift.data.occupancy - 1) / 2), fromH: sk.heading, tow, bar: 0, barMove: 0, barT: 0 };
+    this.tandem.reset();
+    this.ride = { lift, fast: false, phase: carpet ? 'ride' : 'approach', idx: next.idx, t: 0, from: sk.pos.clone(), spot, sR: lift.sBoard, vR: 0, off: 0, sit: 0, slot: Math.floor((lift.data.occupancy - 1) / 2), fromH: sk.heading, tow, bar: 0, barMove: 0, barT: 0 };
     $('ride-hint').innerHTML = `${tow ? `${kbd('left')}${kbd('right')} se déplacer · ${kbd('jump')} sauter · ${kbd('lift')} lâcher · ` : ''}${kbd('fast')} accélérer · ${kbd('skip')} arriver en haut`;
     sk.vel.set(0, 0, 0);
     $('prompt').classList.add('hidden');
@@ -1087,6 +1118,7 @@ class Game {
   leaveLift(pos: THREE.Vector3, dir: THREE.Vector3, speed: number, summit: boolean) {
     const l = this.ride!.lift;
     this.mode = 'ski'; this.ride = null; l.mult = 1;
+    this.tandem.reset();
     $('ride').classList.add('hidden'); $('prompt').classList.add('hidden');
     const sk = this.skier;
     sk.place(pos.x, pos.z, Math.atan2(dir.x, dir.z));
@@ -1102,14 +1134,16 @@ class Game {
     const chair = l.kind === 'chair' || l.kind === 'gondola';
     const yawUp = (d: THREE.Vector3) => Math.atan2(d.x, d.z);
     // en haut, on ne file pas avec la barre baissée
-    l.mult = r.phase === 'ride' && inp.fast && !(chair && r.bar > 0 && r.sR > l.up.length - 60) && !r.barMove ? 8 : 1;
+    const free = r.phase === 'ride' && !(chair && r.bar > 0 && r.sR > l.up.length - 60) && !r.barMove;
+    r.fast = free && inp.fast;
+    l.mult = r.fast ? 8 : 1;
     r.t += dt;
     const loop = this.lifts.loopLen(l);
-    if (chair) this.shareSeat();
+    if (chair) { this.shareSeat(); l.mult = this.tandem.pace(r, l.mult, free); }
 
     if (r.phase === 'approach') {
       // annuler
-      if (inp.hit('lift') || inp.brake) { this.mode = 'ski'; this.ride = null; $('ride').classList.add('hidden'); return; }
+      if (inp.hit('lift') || inp.brake) { this.mode = 'ski'; this.ride = null; this.tandem.reset(); $('ride').classList.add('hidden'); return; }
       const sC = this.lifts.carrierS(l, r.idx);
       const sm = ((sC % loop) + loop) % loop;
       const tArr = (((l.sBoard - sm) % loop) + loop) % loop / (l.data.speed * l.mult);
@@ -1167,7 +1201,7 @@ class Game {
       this.rideHUD(sm, l);
       // débarquement : on se lève avant la poulie et on s'écarte de la ligne
       if (sm >= l.up.length - 7) {
-        const g = this.v2.set(p.x, hf.height(p.x, p.z), p.z);
+        const g = this.v2.copy(p).addScaledVector(l.right, -this.seatShift(r)); g.y = hf.height(g.x, g.z);
         const out = this.dir.clone().setY(0).normalize().multiplyScalar(0.55).addScaledVector(l.right, 0.85).normalize();
         this.audio.play('gate', 0.5);
         this.leaveLift(g, out, 3.2, true);

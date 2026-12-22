@@ -1,6 +1,6 @@
 import type { DataConnection, Peer } from 'peerjs';
 
-const PREFIX = 'orcieres-ski-', VERSION = 3, LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
+const PREFIX = 'orcieres-ski-', VERSION = 4, LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
 export const MAX_TEXT = 140;
 export const MAX_PLAYERS = 10;
 const SILENCE = 45000;             // sans nouvelles, un joueur est considéré comme parti (ms)

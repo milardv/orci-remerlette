@@ -377,7 +377,7 @@ world = {
     "far": {"size": FAR_SIZE, "n": FAR_N, "file": "far.f32"},
     "sun": [round(float(v), 4) for v in SUN],
     "pistes": pistes, "lifts": lifts, "buildings": buildings, "peaks": peaks, "places": places, "pois": pois,
-    "sources": "IGN Géoplateforme : MNT LiDAR HD proche, RGE ALTI lointain, orthophotos et BD TOPO (Licence Ouverte 2.0), pistes et remontées © contributeurs OpenStreetMap (ODbL)",
+    "sources": "IGN Géoplateforme : MNT LiDAR HD proche, RGE ALTI lointain, orthophotos et BD TOPO (Licence Ouverte 2.0), pistes et remontées © contributeurs OpenStreetMap (ODbL), tracés des pistes ajustés d'après le plan de la station (orcieres.com)",
 }
 from names import fix_world
 fix_world(world)

@@ -8,11 +8,12 @@ import type { Player } from './party';
 export const COLORS = ['#ff5a1f', '#22b8ff', '#ffd021', '#8be04a', '#ff5fb3', '#a98bff', '#f4f7fa', '#19c9a3', '#ff9d9d', '#c7a26b'];
 export const ACTIVITY = ['En piste', 'Sur une remontée', 'À pied', 'Aux commandes du drone', 'En l\'air', 'Par terre', 'Au restaurant'];
 const SKIS = 1, POLES = 2, LOOSE = 4, RIDE = 8, HOOK = 16, PAUSED = 32, WAITING = 64, AWAY = 128;
+const FAST = 128;                 // sur l'octet de la place occupée : ligne accélérée
 const BONES = 16, MOVING = 5, SIZE = 26 + BONES * 6 + MOVING * 6, LATE = 160;   // retard d'affichage (ms)
 
 export interface Local {
   avatar: Avatar; pieces: THREE.Object3D[]; loose: boolean; activity: number; speed: number; paused: boolean; away: boolean;
-  ride: { lift: number; s: number; slot: number; bar: number; waiting: boolean; hook?: THREE.Vector3 } | null;
+  ride: { lift: number; s: number; slot: number; bar: number; waiting: boolean; fast: boolean; hook?: THREE.Vector3 } | null;
 }
 
 const packet = new Uint8Array(400), view = new DataView(packet.buffer);
@@ -44,7 +45,7 @@ export function pack(l: Local): Uint8Array<ArrayBuffer> {
     for (const g of l.pieces) { g.matrix.decompose(p, q, s); putP(o, p); putQ(o + 12, q); o += 18; }
   }
   if (ride) {
-    view.setUint8(o, ride.lift); view.setUint8(o + 1, ride.slot); view.setFloat32(o + 2, ride.s, true); view.setUint8(o + 6, ride.bar * 255); o += 7;
+    view.setUint8(o, ride.lift); view.setUint8(o + 1, ride.slot | (ride.fast ? FAST : 0)); view.setFloat32(o + 2, ride.s, true); view.setUint8(o + 6, ride.bar * 255); o += 7;
     if (ride.hook) { putP(o, ride.hook); o += 12; }
   }
   return packet.subarray(0, o);
@@ -52,7 +53,7 @@ export function pack(l: Local): Uint8Array<ArrayBuffer> {
 
 interface Snap {
   at: number; flags: number; pos: THREE.Vector3; rot: THREE.Quaternion; activity: number; speed: number; bones: THREE.Quaternion[]; places: THREE.Vector3[];
-  shown: number; pieces: { p: THREE.Vector3; q: THREE.Quaternion }[]; lift: number; slot: number; s: number; bar: number; hook: THREE.Vector3 | null;
+  shown: number; pieces: { p: THREE.Vector3; q: THREE.Quaternion }[]; lift: number; slot: number; fast: boolean; s: number; bar: number; hook: THREE.Vector3 | null;
 }
 
 function unpack(d: DataView): Snap | null {
@@ -68,9 +69,9 @@ function unpack(d: DataView): Snap | null {
       for (let i = 0; i < 4; i++) { pieces.push({ p: getP(d, o), q: getQ(d, o + 12) }); o += 18; }
       if (!pieces.every(k => finite(k.p))) return null;
     }
-    const snap: Snap = { at: d.getUint32(2, true), flags, pos, rot: getQ(d, 18), activity: d.getUint8(24), speed: d.getUint8(25), bones, places, shown, pieces, lift: -1, slot: 0, s: 0, bar: 0, hook: null };
+    const snap: Snap = { at: d.getUint32(2, true), flags, pos, rot: getQ(d, 18), activity: d.getUint8(24), speed: d.getUint8(25), bones, places, shown, pieces, lift: -1, slot: 0, fast: false, s: 0, bar: 0, hook: null };
     if (flags & RIDE) {
-      snap.lift = d.getUint8(o); snap.slot = d.getUint8(o + 1); snap.s = d.getFloat32(o + 2, true); snap.bar = d.getUint8(o + 6) / 255;
+      snap.lift = d.getUint8(o); snap.slot = d.getUint8(o + 1) & 127; snap.fast = d.getUint8(o + 1) >= FAST; snap.s = d.getFloat32(o + 2, true); snap.bar = d.getUint8(o + 6) / 255;
       if (!Number.isFinite(snap.s)) return null;
       if (flags & HOOK) { snap.hook = getP(d, o + 7); if (!finite(snap.hook)) return null; }
     }
@@ -88,6 +89,8 @@ export class Friend {
   lift: LiftRuntime | null = null;
   guest: Guest | null = null;
   gone = 0;
+  /** Siège qu'on partage avec lui, -1 sinon : il y reste accroché même si ses positions arrivent en retard. */
+  seat = -1;
   readonly gear = new THREE.Group();
   private pieces: THREE.Object3D[];
   private snaps: Snap[] = [];
@@ -113,6 +116,12 @@ export class Friend {
     this.snaps.push(snap); if (this.snaps.length > 12) this.snaps.shift();
   }
 
+  /** Dernière place connue sur une remontée, sans le retard d'affichage. */
+  get riding() {
+    const c = this.snaps[this.snaps.length - 1];
+    return c && c.flags & RIDE && !(c.flags & AWAY) && performance.now() - this.heard < 3000 ? { lift: c.lift, s: c.s, slot: c.slot, fast: c.fast, waiting: !!(c.flags & WAITING) } : null;
+  }
+
   update(focus: THREE.Vector3, lifts: LiftSystem, tracks: SnowTracks) {
     const t = performance.now() - LATE, list = this.snaps;
     this.guest = null;
@@ -134,6 +143,7 @@ export class Friend {
       const l = this.lift, along = a.lift === b.lift && lifts.gap(l, a.s, b.s) < 40 ? a.s + (b.s - a.s) * k : c.s;
       const near = lifts.closest(l, along), waiting = !!(c.flags & WAITING);
       this.idx = near.idx >= 0 && near.gap < (near.idx === this.idx ? 4 : 2.6) ? near.idx : -1;
+      if (this.seat >= 0 && !waiting) this.idx = this.seat;
       let at = along;
       if (this.idx >= 0 && !waiting) {
         at = lifts.carrierS(l, this.idx);
