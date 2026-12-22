@@ -65,23 +65,16 @@ export class Avatar {
   private tips: THREE.Vector3[] = [];      // pointe de chaque bâton, repère du gant
 
   static async load(look: Look) {
-    const loader = new GLTFLoader();
-    const [model, portrait] = await Promise.all([loader.loadAsync('data/skier.glb'),
-      loader.loadAsync('data/portrait.glb').catch(e => { console.warn('Portrait indisponible', e); return null; })]);
-    Avatar.model = model.scene;
-    const face = portrait?.scene.getObjectByName('Portrait');
-    if (face instanceof THREE.Mesh) Avatar.portrait = face;
+    Avatar.model = (await new GLTFLoader().loadAsync('data/skier.glb')).scene;
     Avatar.model.traverse(o => {
       if (!(o instanceof THREE.SkinnedMesh)) return;
       // une pièce à plusieurs matières arrive en groupe
       const part = o.parent === Avatar.model ? o.name : o.parent!.name;
       Avatar.parts.set(part, [...Avatar.parts.get(part) ?? [], o]);
     });
-    return new Avatar(look, undefined, true);
+    return new Avatar(look);
   }
 
-  private static portrait?: THREE.Mesh;
-  static get hasPortrait() { return !!Avatar.portrait; }
   private static model: THREE.Group;
   private static parts = new Map<string, THREE.SkinnedMesh[]>();
   readonly root = new THREE.Group();
@@ -93,7 +86,7 @@ export class Avatar {
   set worn(v: { skis: boolean; poles: boolean }) { this.skis.visible = v.skis; this.poles.visible = v.poles; }
 
   /** `own` : couleur de veste imposée, pour un joueur sans tenue choisie. */
-  constructor(look: Look, own?: THREE.Color, private local = false) {
+  constructor(look: Look, own?: THREE.Color) {
     const source = [...Avatar.parts.values()][0][0].skeleton, bones = source.bones.map(b => { const c = new THREE.Bone(); c.name = b.name; c.position.copy(b.position); return c; });
     source.bones.forEach((b, i) => { const p = source.bones.indexOf(b.parent as THREE.Bone); (p < 0 ? this.root : bones[p]).add(bones[i]); });
     this.skeleton = new THREE.Skeleton(bones, source.boneInverses);
@@ -123,8 +116,6 @@ export class Avatar {
   dress(look: Look, own?: THREE.Color) {
     this.look = look;
     const wear = pieces(look), made = new Map<string, THREE.Material>();
-    const portrait = this.local && look.portrait ? Avatar.portrait : undefined;
-    if (portrait) wear.suit = wear.suit.filter(n => !/^(Head$|Hair|Beard)/.test(n));
     const fill = (group: THREE.Group, names: string[]) => {
       for (const o of group.children) ((o as THREE.Mesh).material as THREE.Material).dispose();
       group.clear();
@@ -138,24 +129,6 @@ export class Avatar {
       }
     };
     fill(this.suit, wear.suit); fill(this.pack, wear.pack); fill(this.boots, wear.boots); fill(this.skis, wear.skis); fill(this.poles, wear.poles);
-    if (portrait) {
-      // Même repère de repos et même transition cou / tête que le skieur Blender.
-      const geo = portrait.geometry;
-      if (!geo.hasAttribute('skinWeight')) {
-        const pos = geo.getAttribute('position'), ids = [], weights = [];
-        for (let i = 0; i < pos.count; i++) {
-          const k = THREE.MathUtils.smoothstep(pos.getY(i) + 1.7, 1.52, 1.64);
-          ids.push(this.skeleton.bones.indexOf(this.torso), this.skeleton.bones.indexOf(this.head), 0, 0);
-          weights.push(1 - k, k, 0, 0);
-        }
-        geo.translate(0, 1.7, 0);
-        geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(ids, 4));
-        geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
-      }
-      const face = new THREE.SkinnedMesh(geo, (portrait.material as THREE.Material).clone());
-      face.name = 'Portrait'; face.bind(this.skeleton, new THREE.Matrix4());
-      face.castShadow = true; face.frustumCulled = false; this.suit.add(face);
-    }
     this.tips.length = 0;
     for (const l of this.lent) this.fillLoose(l);
   }
