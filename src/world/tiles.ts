@@ -10,6 +10,9 @@ export function fade(o: THREE.Object3D, center: THREE.Vector3, radius: number, s
   items.push({ o, c: center.clone(), reach: radius + size * REACH }); seen.x = Infinity;
 }
 
+/** Objet qui ne bouge plus : sa position n'est plus recalculée à chaque image. */
+export function freeze(o: THREE.Object3D) { o.updateMatrixWorld(true); o.updateMatrixWorld = () => { }; }
+
 /** Découpe des exemplaires immobiles en carrés : hors champ ou trop loin, un carré n'est pas dessiné. */
 export function split(mesh: THREE.InstancedMesh, cell: number, far = false) {
   const group = new THREE.Group(), cells = new Map<string, number[]>(), m = new THREE.Matrix4(), color = new THREE.Color(), { geometry } = mesh;

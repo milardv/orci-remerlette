@@ -59,7 +59,7 @@ Commandes (modifiables dans Options) : gauche/droite ou Q/D = virer, Maj = schus
 
 Les navigateurs se parlent directement (WebRTC, `src/net/`), sans serveur de jeu ; l'annuaire public de PeerJS sert seulement à se trouver. Si le joueur qui a créé la partie s'en va, un autre prend le relais sur le même lien. Certains réseaux d'entreprise bloquent ces échanges.
 
-**Messages** : Y (ou la bulle en haut de l'écran sur téléphone) ouvre une ligne de texte. Une bulle au-dessus du skieur montre aux autres ce qui s'écrit, lettre après lettre, puis reste quelques secondes ; des phrases toutes prêtes évitent de taper en skiant.
+**Messages** : Y (ou la bulle en haut de l'écran sur téléphone, ou « Discussion » sous la mini-carte et dans le menu pause) ouvre la discussion : tout l'historique, ce que chacun est en train d'écrire, arrivées et départs. Elle reste ouverte après un envoi ; cliquer sur la neige rend les commandes sans la fermer, Échap la ferme. Fermée, une pastille compte les messages non lus. Celui qui relaie la partie transmet les 48 derniers messages aux nouveaux venus (`src/ui/crew.ts`, `src/net/party.ts`). Une bulle au-dessus du skieur montre aux autres ce qui s'écrit, lettre après lettre, puis reste quelques secondes ; des phrases toutes prêtes évitent de taper en skiant.
 
 ## Courses entre amis
 
@@ -155,7 +155,9 @@ uv venv .venv && uv pip install -p .venv numpy pillow scipy
 
 ## Fluidité
 
-`src/world/tiles.ts` découpe les objets répétés (arbres lointains, jalons, panneaux, pylônes) en carrés : hors champ ou trop petit à l'écran, un carré n'est pas dessiné. La neige est dessinée après les objets qui la cachent. Pour ajouter des objets répétés sur tout le domaine, passer par `split()`.
+`src/world/tiles.ts` découpe les objets répétés (arbres lointains, jalons, panneaux, pylônes) en carrés : hors champ ou trop petit à l'écran, un carré n'est pas dessiné. La neige est dessinée après les objets qui la cachent. Pour ajouter des objets répétés sur tout le domaine, passer par `split()` ; pour un groupe qui ne bouge jamais, `freeze()` évite de recalculer sa position à chaque image. Derrière une fenêtre (pause, options…), le jeu ne redessine que 20 fois par seconde.
+
+Essayé sans gain mesurable, donc absent : écarter ce qui passe derrière une crête, découper les anneaux de neige en relief. Le coût restant est celui des pixels de neige.
 
 ## Relief
 

@@ -31,6 +31,7 @@ export class PisteMap {
   /** Morceau de plan autour du joueur, gardé tant qu'il n'en approche pas le bord. */
   private patch = document.createElement('canvas');
   private at = { x: 0, z: 0, zoom: 0, px: 0 };
+  private drawn = { key: '', x: 0, z: 0, heading: 0 };
   private css = 0;
 
   constructor(private L: Loaded, lifts: LiftRuntime[]) {
@@ -189,6 +190,10 @@ export class PisteMap {
     if (cv.width !== px || cv.height !== px) cv.width = cv.height = px;
     const small = D < 150, k = small ? 0.72 : Math.min(1, 0.55 + D / 510); if (small) zoomM *= 0.75;
     const ppm = D / zoomM, turn = Math.PI + heading, R = D / 2, cos = Math.cos(turn), sin = Math.sin(turn);
+    // rien n'a bougé d'un demi-pixel : l'image reste bonne
+    const was = this.drawn, mates = this.mates(), key = `${px} ${zoomM} ${hl?.color}${hl?.pts.length}${mates.map(m => `${m.color}${Math.round(m.x * ppm * 2)},${Math.round(m.z * ppm * 2)}`)}`;
+    if (was.key === key && Math.hypot(x - was.x, z - was.z) * ppm * dpr < 0.4 && Math.abs(heading - was.heading) * R * dpr < 0.6) return;
+    this.drawn = { key, x, z, heading };
     const a = this.at, slack = zoomM * 0.25;
     if (a.zoom !== zoomM || a.px !== px || Math.abs(x - a.x) > slack || Math.abs(z - a.z) > slack) {
       this.at = { x, z, zoom: zoomM, px }; this.patch.width = this.patch.height = Math.round(px * 1.5 * 1.25);
@@ -218,7 +223,7 @@ export class PisteMap {
     ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(sin * rim, -cos * rim, 9 * k, 0, 7); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.font = `700 ${14 * k}px "Barlow Condensed"`; ctx.fillText('N', sin * rim, -cos * rim + 0.5);
     // amis : à leur place, ou ramenés au bord dans leur direction
-    for (const m of this.mates()) {
+    for (const m of mates) {
       const [mx, my] = place(m.x, m.z), d = Math.hypot(mx, my), s = d > rim ? rim / d : 1, r = (s < 1 ? 8.5 : 9.5) * Math.max(k, 0.8);
       ctx.fillStyle = m.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * k;
       ctx.beginPath(); ctx.arc(mx * s, my * s, r, 0, 7); ctx.fill(); ctx.stroke();

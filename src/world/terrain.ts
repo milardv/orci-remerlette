@@ -8,6 +8,7 @@ const CH = 64;            // mailles par bloc
 const LODS = 5;           // pas 1, 2, 4, 8, 16
 const RINGS = 4;          // anneaux fins autour du joueur : mailles de 10, 20, 40 et 80 cm
 const RING = 128, RING_CELL = 0.1;
+const PARTS = 8;         // carrés du relief lointain, par côté
 
 /** Grille carrée centrée, évidée de `hole` mailles de part et d'autre du centre. */
 function ringGeometry(hole: number, count: number) {
@@ -393,7 +394,7 @@ void main() {`)
 
 /** Relief lointain (64 km) autour de la zone, version allégée du même ombrage. */
 export class FarTerrain {
-  readonly mesh: THREE.Mesh;
+  readonly mesh = new THREE.Group();
   constructor(L: Loaded) {
     const hf = L.far, n = hf.n;
     const pos = new Float32Array(n * n * 3);
@@ -401,16 +402,7 @@ export class FarTerrain {
       const i = z * n + x;
       pos[i * 3] = -hf.half + x * hf.cell; pos[i * 3 + 1] = hf.data[i] - 4; pos[i * 3 + 2] = -hf.half + z * hf.cell;
     }
-    const idx = new Uint32Array((n - 1) * (n - 1) * 6);
-    let k = 0;
-    for (let z = 0; z < n - 1; z++) for (let x = 0; x < n - 1; x++) {
-      const a = z * n + x, b = a + 1, c = a + n, d = c + 1;
-      idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = d;
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setIndex(new THREE.BufferAttribute(idx, 1));
-    g.computeBoundingSphere();
+    const points = new THREE.BufferAttribute(pos, 3), side = Math.ceil((n - 1) / PARTS);
     const nearHalf = L.near.half;
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 });
     mat.onBeforeCompile = (sh) => {
@@ -452,8 +444,18 @@ void main() {
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize((viewMatrix * vec4(gWN, 0.0)).xyz);')
         .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= gSun; reflectedLight.directSpecular *= gSun;');
     };
-    this.mesh = new THREE.Mesh(g, mat);
-    this.mesh.renderOrder = 20;
-    this.mesh.receiveShadow = false;
+    // par carrés : seuls ceux du champ sont dessinés
+    const box = new THREE.Box3(), p = new THREE.Vector3();
+    for (let z0 = 0; z0 < n - 1; z0 += side) for (let x0 = 0; x0 < n - 1; x0 += side) {
+      const idx: number[] = [], x1 = Math.min(n - 1, x0 + side), z1 = Math.min(n - 1, z0 + side); box.makeEmpty();
+      for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+        const a = z * n + x, b = a + 1, c = a + n, d = c + 1; box.expandByPoint(p.fromArray(pos, a * 3));
+        if (x < x1 && z < z1) idx.push(a, c, b, b, c, d);
+      }
+      if (Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z) < nearHalf - 8) continue;
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', points); g.setIndex(idx);
+      g.boundingBox = box.clone(); g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+      const part = new THREE.Mesh(g, mat); part.renderOrder = 20; this.mesh.add(part);
+    }
   }
 }

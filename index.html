@@ -91,32 +91,39 @@
       <ol id="race-table"></ol>
       <div class="race-act"><button id="race-again" type="button" class="go">Revanche</button><button id="race-other" type="button">Autre piste</button><button id="race-skip" type="button" class="link">Continuer à skier</button></div>
     </div>
-    <div id="crew" class="crew hidden"></div>
+    <div id="crew" class="crew hidden"><div id="crew-list"></div><button type="button" class="chat-open">Discussion <b class="unread" hidden></b><kbd id="chat-key"></kbd></button></div>
     <div id="mates"></div>
     <div id="touch"></div>
     <div id="chat-log" class="chat-log" aria-live="polite"></div>
-    <form id="chat" class="chat" autocomplete="off" hidden>
-      <div class="chat-line"><input id="chat-text" type="text" maxlength="140" placeholder="Écris à tes potes" aria-label="Message" enterkeyhint="send" /><button type="submit">Envoyer</button><button id="chat-close" type="button" aria-label="Fermer">×</button></div>
-      <div id="chat-quick" class="chat-quick"></div>
-    </form>
     <div id="toast" class="toast"></div>
     <div id="banner" class="banner"><i></i><div><b></b><small></small></div></div>
     <div id="cam-label" class="cam-label"></div>
   </div>
 
-  <div id="pause" class="screen dim hidden">
-    <div class="pause-box">
-      <h2>Pause</h2>
-      <button data-action="resume" class="primary">Reprendre</button>
-      <button data-action="options">Options</button>
-      <button data-action="map">Carte 3D</button>
-      <button data-action="profile">Mon skieur</button>
-      <button data-action="party">Avec des potes</button>
-      <button data-action="race" class="race-open" hidden>Faire une course</button>
-      <button data-action="respawn">Revenir au départ</button>
-      <button data-action="forfeit" hidden>Abandonner la course</button>
-      <button data-action="quit">Menu principal</button>
-    </div>
+  <div id="pause" class="screen hidden">
+    <nav class="pause-box" aria-label="Pause">
+      <header>
+        <i id="pause-mark"></i>
+        <div><h2 id="pause-place"></h2><p id="pause-where"></p></div>
+      </header>
+      <dl id="pause-stats"></dl>
+      <button data-action="resume" class="go">Reprendre <kbd class="by-mouse">Échap</kbd></button>
+      <div class="pause-list">
+        <button data-action="map">Carte 3D <kbd id="pause-map" class="by-mouse"></kbd></button>
+        <button data-action="respawn"><span id="pause-back"></span> <kbd id="pause-respawn" class="by-mouse"></kbd></button>
+        <button data-action="forfeit" hidden>Abandonner la course</button>
+      </div>
+      <div class="pause-list">
+        <button data-action="party">Avec des potes <small id="pause-crew"></small></button>
+        <button type="button" class="chat-open" hidden>Discussion <b class="unread" hidden></b></button>
+        <button data-action="race" class="race-open" hidden>Faire une course</button>
+      </div>
+      <div class="pause-list">
+        <button data-action="profile">Mon skieur</button>
+        <button data-action="options">Options</button>
+        <button data-action="quit">Menu principal</button>
+      </div>
+    </nav>
   </div>
 
   <div id="options" class="screen dim hidden">
@@ -171,7 +178,7 @@
         </div>
         <h3 id="party-count"></h3>
         <ul id="party-list"></ul>
-        <div class="party-foot"><div class="party-send"><button id="party-done" type="button">C'est parti</button><button id="party-race" type="button" class="race-open" hidden>Faire une course</button></div><button type="button" class="link look-open">Habiller mon skieur</button><button id="party-leave" type="button" class="link">Quitter la partie</button></div>
+        <div class="party-foot"><div class="party-send"><button id="party-done" type="button">C'est parti</button><button id="party-race" type="button" class="race-open" hidden>Faire une course</button><button id="party-chat" type="button" class="chat-open">Discussion <b class="unread" hidden></b></button></div><button type="button" class="link look-open">Habiller mon skieur</button><button id="party-leave" type="button" class="link">Quitter la partie</button></div>
       </div>
     </div>
   </div>
@@ -186,6 +193,15 @@
       </div>
     </div>
   </div>
+
+  <section id="chat" class="chat" aria-label="Discussion" hidden>
+    <header><h2>Discussion</h2><small id="chat-who"></small><button id="chat-close" type="button" class="shut" aria-label="Fermer la discussion">×</button></header>
+    <div id="chat-list" class="chat-list" role="log" tabindex="-1"></div>
+    <button id="chat-new" type="button" class="chat-new" hidden>Nouveaux messages</button>
+    <div id="chat-quick" class="chat-quick"></div>
+    <form id="chat-form" class="chat-line" autocomplete="off"><input id="chat-text" type="text" maxlength="140" aria-label="Message" enterkeyhint="send" /><button type="submit">Envoyer</button></form>
+    <small class="chat-help by-mouse"><kbd>Entrée</kbd> envoyer <kbd>Échap</kbd> fermer · Clique sur la neige pour skier sans fermer</small>
+  </section>
 
   <div id="race-invite" class="race-invite hidden" role="alertdialog" aria-labelledby="race-from">
     <p><b id="race-from"></b> <span id="race-what"></span></p><small id="race-where"></small>

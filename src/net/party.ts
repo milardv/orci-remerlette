@@ -9,6 +9,8 @@ const SILENCE = 45000;             // sans nouvelles, un joueur est considéré 
 /** `look` : tenue choisie, vide pour la tenue d'origine à sa couleur. */
 export interface Player { uid: string; id: number; name: string; color: number; look: string; }
 export type Status = 'off' | 'connecting' | 'on' | 'failed';
+/** Message échangé ; `at` : heure locale (ms). */
+export interface Line { uid: string; name: string; color: number; text: string; at: number; }
 type Outcome = 'ok' | 'absent' | 'taken' | 'refused' | 'failed';
 interface Hello { t: 'hi'; v: number; uid: string; name: string; color: number; look: string; }
 interface Link { conn: DataConnection; player: Player | null; seen: number; words: number; spoke: number; }
@@ -39,6 +41,10 @@ export class Party {
   /** Message en cours d'écriture, puis terminé. */
   onSay: (p: Player, text: string, done: boolean) => void = () => { };
   onLifts: (s: number[]) => void = () => { };
+  /** Messages échangés avant notre arrivée. */
+  onLog: (lines: Line[]) => void = () => { };
+  /** Derniers messages, transmis aux nouveaux venus par celui qui relaie. */
+  log: () => Line[] = () => [];
   /** Course : invitation, départ, points, arrivée. */
   onRace: (p: Player, m: Record<string, unknown>) => void = () => { };
   /** Position des remontées, envoyée par celui qui relaie. */
@@ -163,6 +169,7 @@ export class Party {
           else if (m.t === 'look') this.dressed(this.players.get(String(m.uid)), m);
           else if (m.t === 'race') { const p = this.players.get(String(m.uid)); if (p) this.onRace(p, m); }
           else if (m.t === 'lifts' && Array.isArray(m.s)) this.onLifts(m.s.map(Number));
+          else if (m.t === 'log' && Array.isArray(m.m)) this.onLog(this.lines(m.m));
         });
         const lost = () => { if (this.peer === peer && this.status === 'on') void this.recover(); };
         conn.on('close', lost); conn.on('error', lost);
@@ -220,10 +227,17 @@ export class Party {
       const p: Player = { uid, id: free('id', 1), name: cleanName(m.name), color, look: cleanLook(m.look) };
       this.push(link, JSON.stringify({ t: 'in', id: p.id, color, players: others }));
       this.push(link, JSON.stringify({ t: 'lifts', s: this.lifts() }));
+      // en ancienneté plutôt qu'en heure : les horloges diffèrent d'un appareil à l'autre
+      const past = this.log().slice(-48).map(l => ({ u: l.uid, n: l.name, c: l.color, x: l.text, a: Math.round(Date.now() - l.at) }));
+      for (let i = 0; i < past.length; i += 12) this.push(link, JSON.stringify({ t: 'log', m: past.slice(i, i + 12) }));
       this.tell({ t: 'join', p });
       link.player = p;
       this.add(p);
     });
+  }
+
+  private lines(list: unknown[]): Line[] {
+    return list.slice(0, 12).map(v => { const l = v as Record<string, unknown> | null; return { uid: String(l?.u).slice(0, 16), name: cleanName(l?.n), color: Math.abs(Number(l?.c) || 0) % MAX_PLAYERS | 0, text: cleanText(l?.x).trim(), at: Date.now() - Math.max(0, Math.min(864e5, Number(l?.a) || 0)) }; }).filter(l => l.text);
   }
 
   private roster(list: unknown): Player[] {

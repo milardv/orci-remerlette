@@ -18,7 +18,7 @@ const FRAMES: Record<string, [number, number]> = { styles: [0.94, 4.7], body: [1
 export class Profile {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(27, 1, 0.1, 60);
-  look: Look = decode(savedLook());
+  look: Look = { ...decode(savedLook()), ...(!savedLook() ? { hat: 5, eyes: 3 } : {}), portrait: store('om.portrait') === '0' ? 0 : 1 };
   onLook: (look: Look) => void = () => { };
   onName: (name: string) => void = () => { };
   onClose: () => void = () => { };
@@ -52,7 +52,7 @@ export class Profile {
   }
 
   open() {
-    if (!this.avatar) { this.avatar = new Avatar(this.look); this.scene.add(this.avatar.root); }
+    if (!this.avatar) { this.avatar = new Avatar(this.look, undefined, true); this.scene.add(this.avatar.root); }
     $<HTMLInputElement>('look-name').value = store('om.name');
     this.held = false; this.zoom = 1; this.build();
   }
@@ -77,6 +77,7 @@ export class Profile {
   private apply(change: Look) {
     this.look = { ...this.look, ...change };
     store('om.look', encode(this.look));
+    store('om.portrait', String(this.look.portrait));
     this.avatar?.dress(this.look); this.onLook(this.look);
     this.build();
   }
@@ -96,6 +97,16 @@ export class Profile {
       const b = el('button', cls) as HTMLButtonElement; b.type = 'button'; b.dataset.k = key; b.setAttribute('aria-pressed', String(on));
       b.onclick = () => { this.onClick(); run(); }; return b;
     };
+    const portrait = this.look.portrait && Avatar.hasPortrait;
+    if (this.tab === 'body' && Avatar.hasPortrait) {
+      const row = el('div', 'look-row'), choices = el('div', 'look-chips');
+      for (const [i, label] of ['Classique', 'Mon portrait'].entries()) {
+        const b = button('portrait' + i, this.look.portrait === i, '', () =>
+          this.apply(i ? { portrait: 1, hat: 5, eyes: 3 } : { portrait: 0 }));
+        b.textContent = label; choices.append(b);
+      }
+      row.append(el('span', '', 'Visage'), choices); body.append(row);
+    }
     if (this.tab === 'styles') {
       const list = el('div', 'look-styles');
       STYLES.forEach((s, i) => {
@@ -106,6 +117,7 @@ export class Profile {
       });
       body.append(list, el('p', 'hint', 'Un style habille tout le skieur ; chaque pièce se change ensuite dans les autres onglets.'));
     } else for (const slot of SECTIONS.find(s => s.id === this.tab)!.slots) {
+      if (portrait && ['hair', 'hairColor', 'beard'].includes(slot.id)) continue;
       const need = NEEDS[slot.id]; if (need && this.look[need[0]] === need[1]) continue;
       const row = el('div', 'look-row'), set = el('div', slot.kind === 'choice' ? 'look-chips' : 'look-dots'), now = this.look[slot.id];
       const values = slot.options ?? (slot.kind === 'skin' ? SKINS : slot.kind === 'hair' ? HAIRS : PALETTE);
@@ -130,7 +142,7 @@ export class Profile {
     const breath = 0.5 + 0.5 * Math.sin(this.t * 1.5);
     a.root.visible = true;
     a.pose({ mode: 'ski', crouch: 0.07 + 0.012 * breath, lean: 0, tuck: 0, pole: 0, t: this.t });
-    const [y, r] = FRAMES[this.tab], tall = Math.max(1, 0.72 * box.height / Math.max(1, box.width) * (r > 4 ? 1.35 : 1));
+    const [y, r] = this.tab === 'body' && this.look.portrait && Avatar.hasPortrait ? [1.65, 1.22] : FRAMES[this.tab], tall = Math.max(1, 0.72 * box.height / Math.max(1, box.width) * (r > 4 ? 1.35 : 1));
     this.aim.y += (y - this.aim.y) * ease; this.aim.r += (r * this.zoom * tall - this.aim.r) * ease;
     const { r: d } = this.aim;
     cam.aspect = width / height;

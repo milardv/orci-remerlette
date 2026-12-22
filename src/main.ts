@@ -35,7 +35,7 @@ import { Visit, type Prompt } from './player/visit';
 import { DOCK, DOCK_SPEED, STAND, Tandem } from './player/tandem';
 import { Attendant } from './world/attendant';
 import { Queues } from './world/queue';
-import { updateTiles, View } from './world/tiles';
+import { freeze, updateTiles, View } from './world/tiles';
 import { Tow } from './player/tow';
 import { Gesture } from './player/gesture';
 import { Tricks } from './player/tricks';
@@ -51,6 +51,7 @@ import { Compass } from './ui/compass';
 import { TOUCH, UPRIGHT, stayFull, TouchPad, type PadMode } from './ui/touch';
 import { installable } from './ui/install';
 import type { Local } from './net/friends';
+import { put } from './ui/dom';
 import { PisteMap } from './ui/map';
 import { Map3D } from './ui/map3d';
 import { settings, saveSettings, onSettings, resetBindings, keyLabel, ACTIONS, type Action } from './settings';
@@ -136,7 +137,7 @@ class Game {
     this.miniCtx = ($('minimap') as HTMLCanvasElement).getContext('2d')!;
     addEventListener('resize', () => {
       this.renderer.setSize(innerWidth, innerHeight);
-      this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
+      this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix(); this.aside();
     });
   }
 
@@ -240,6 +241,7 @@ class Game {
     this.scene.add(this.drone.model);
     this.fx = new Effects(this.scene, L.near, this.tracks);
     this.renderer.compile(this.scene, this.camera);
+    for (const o of [this.terrain.group, this.forest.group, this.rocks.group, this.buildings.mesh, this.town.parent!, this.pistes.group, this.details.group, this.kickers.group]) freeze(o);
     $('stat-pistes').textContent = String(new Set(L.world.pistes.filter(p => p.name && p.kind === 'downhill').map(p => p.name)).size);
     $('stat-lifts').textContent = String(this.lifts.lifts.length);
     $('sources').textContent = L.world.sources + '. Sons : ElevenLabs.';
@@ -265,7 +267,12 @@ class Game {
     $('loading').classList.add('hidden');
     this.setState('menu');
     if (this.crew.asked) this.setState('party');
-    this.renderer.setAnimationLoop(() => this.frame());
+    // derrière une fenêtre ouverte, l'image est presque fixe : 20 rafraîchissements par seconde suffisent
+    let last = 0;
+    this.renderer.setAnimationLoop(now => {
+      if (this.dim && now - last < 48) return;
+      last = now; this.frame();
+    });
   }
 
   // ------------------------------------------------------------ tenue du skieur
@@ -527,7 +534,13 @@ class Game {
       document.querySelectorAll('.menu-nav button').forEach(x => x.classList.toggle('on', x === b));
       for (const p of panels) $(`panel-${p}`).classList.toggle('hidden', p !== a);
     });
-    document.querySelectorAll<HTMLButtonElement>('.pause-box button').forEach(b => b.onclick = () => {
+    // flèches du clavier : d'une ligne à l'autre
+    $('pause').onkeydown = e => {
+      const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (!step) return;
+      const all = [...document.querySelectorAll<HTMLElement>('.pause-box button')].filter(b => b.offsetParent), i = all.indexOf(document.activeElement as HTMLElement);
+      all[(i + step + all.length) % all.length].focus();
+    };
+    document.querySelectorAll<HTMLButtonElement>('.pause-box [data-action]').forEach(b => b.onclick = () => {
       this.audio.play('click', 0.5);
       const a = b.dataset.action;
       if (a === 'resume') this.setState('play');
@@ -671,7 +684,7 @@ class Game {
   setState(s: State) {
     if (s === 'menu' && this.mode === 'drone') this.stopDrone();
     if (s === 'menu' && this.race?.active) this.race.quit();
-    if (s !== 'play') { this.pad?.release(); this.crew?.hush(); }
+    if (s !== 'play') { this.pad?.release(); this.crew?.rest(); }
     else if (this.state === 'menu' || this.state === 'party' || this.state === 'race' || this.state === 'pause') void this.pad?.immerse();
     this.state = s;
     $('menu').classList.toggle('hidden', s !== 'menu');
@@ -683,14 +696,35 @@ class Game {
     $('party').classList.toggle('hidden', s !== 'party');
     $('profile').classList.toggle('hidden', s !== 'profile');
     $('race-setup').classList.toggle('hidden', s !== 'race');
+    document.body.classList.toggle('paused', s === 'pause'); this.aside();
     if (s === 'pause') {
-      const { racing, held } = this.race;
+      const { racing, held } = this.race; this.summary();
       document.querySelector<HTMLElement>('.pause-box [data-action=forfeit]')!.hidden = !racing && !held;
-      const back = document.querySelector<HTMLElement>('.pause-box [data-action=respawn]')!; back.hidden = held; back.textContent = racing ? 'Revenir sur la piste' : 'Revenir au départ';
+      const back = document.querySelector<HTMLElement>('.pause-box [data-action=respawn]')!; back.hidden = held; $('pause-back').textContent = racing ? 'Revenir sur la piste' : 'Revenir au départ';
+      if (!TOUCH) document.querySelector<HTMLElement>('.pause-box .go')!.focus();
     }
     // Échap : on coupe les sons du jeu (la musique du menu reste)
     this.audio.setPaused(s !== 'play' && this.under !== 'menu');
     if (s === 'map') this.openMap();
+  }
+
+  /** En pause, le skieur est recentré dans la place laissée par le menu. */
+  private aside() {
+    if (!this.camera) return;
+    const wide = this.state === 'pause' ? document.querySelector('.pause-box')!.clientWidth : 0;
+    if (wide && innerWidth - wide > 260) this.camera.setViewOffset(innerWidth, innerHeight, -wide / 2, 0, innerWidth, innerHeight); else this.camera.clearViewOffset();
+  }
+
+  /** Où l'on est et la sortie en cours, en tête du menu pause. */
+  private summary() {
+    const sk = this.skier, p = this.curPiste, lift = this.ride?.lift, foot = this.mode === 'walk', park = !lift && !foot && this.park.contains(sk.pos.x, sk.pos.z), on = !lift && !foot && !park && p;
+    $('pause-place').textContent = lift ? lift.data.name : foot ? 'À pied' : park ? 'Snowpark' : on ? p.name ?? (p.kind === 'connection' ? 'Liaison' : 'Piste') : 'Hors-piste';
+    $('pause-where').textContent = `${lift ? lift.label : foot ? 'Skis déchaussés' : park ? 'Freestyle' : on ? p.kind === 'connection' ? 'Liaison' : `Piste ${DIFF_NAME[p.difficulty].toLowerCase()}` : 'Neige non damée'} · ${fmt(Math.round(this.here.y))} m`;
+    $('pause-mark').style.setProperty('--c', on ? DIFF_COLOR[p.difficulty] : park ? '#35caff' : 'transparent');
+    const stat = (label: string, value: string, unit: string) => { const d = document.createElement('div'), t = document.createElement('dt'), v = document.createElement('dd'), u = document.createElement('small'); t.textContent = label; u.textContent = unit; v.append(value, u); d.append(t, v); return d; };
+    $('pause-stats').replaceChildren(stat('Distance', fmt(sk.distance / 1000, 1), 'km'), stat('Vitesse max', fmt(Math.round(sk.maxSpeed * 3.6)), 'km/h'), stat('Figures', fmt(this.tricks.points), 'pts'));
+    $('pause-map').textContent = keyLabel(settings.bindings.map[0]); $('pause-respawn').textContent = keyLabel(settings.bindings.respawn[0]);
+    const { party } = this.crew, n = party.players.size; $('pause-crew').textContent = party.status !== 'on' ? '' : n ? `${n} avec toi` : 'en attente';
   }
 
   toast(title: string, sub = '') {
@@ -707,6 +741,7 @@ class Game {
   }
 
   openMap() {
+    document.querySelector('#map-close kbd')!.textContent = keyLabel(settings.bindings.map[0]);
     // construite à la première ouverture
     if (!this.relief) {
       this.relief = new Map3D(this.L, this.lifts.lifts, this.map, [this.buildings.mesh, this.town], this.chalet, this.atmo.sunDir, $('map-view'), $('map-tags'));
@@ -747,13 +782,14 @@ class Game {
   frame() {
     this.clock.update(); const raw = this.clock.getDelta(); const dt = Math.min(0.05, raw);
     this.t += dt;
-    this.fpsAcc += raw; this.fpsN++;
+    if (this.dim) this.fpsAcc = this.fpsN = 0; else { this.fpsAcc += raw; this.fpsN++; }
     if (this.fpsAcc > 2) { this.fps = this.fpsN / this.fpsAcc; this.fpsAcc = 0; this.fpsN = 0; this.adaptResolution(); }
     this.input.update(dt);
     const inp = this.input;
 
     if (inp.hitCode('Escape')) {
-      if (this.state === 'play') this.setState('pause');
+      if (this.crew.open && !TOUCH) this.crew.hush();
+      else if (this.state === 'play') this.setState('pause');
       else if (this.state === 'pause' || this.state === 'map') this.setState('play');
       else if (this.state === 'options') this.closeOptions();
       else if (this.state === 'party') this.setState(this.partyFrom);
@@ -799,8 +835,8 @@ class Game {
       this.crew.label(this.camera, this.here, this.mode === 'drone' ? null : this.avatar.root.position);
       this.crew.talk(dt);
       this.pad?.update(this.padMode, { drink: this.visit.level > 0, chat: this.crew.party.status === 'on' });
-      if (inp.hit('chat')) this.crew.write();
     }
+    if (inp.hit('chat') && (this.state === 'play' || this.state === 'pause')) this.crew.toggle();
     const focus = this.state === 'menu' ? this.camLook : this.here;
     if (this.state !== 'menu') this.tracks.update(focus);
     this.terrain.update(this.camera, focus, Q > 0 && this.state !== 'menu');
@@ -827,6 +863,8 @@ class Game {
   /** Lieu suivi par la caméra. */
   private get here() { return this.mode === 'drone' ? this.drone.pos : this.mode === 'walk' ? this.visit.pos : this.skier.pos; }
   clock = new THREE.Timer();
+  /** Jeu assombri derrière une fenêtre. */
+  private get dim() { return this.state === 'pause' || this.state === 'options' || this.state === 'party' || this.state === 'race'; }
 
   /** Résolution adaptative : vise 55-60 images/s. */
   pixelScale = maxScale();
@@ -869,8 +907,8 @@ class Game {
     const pos = drone.pos;
     const height = pos.y - this.L.near.height(pos.x, pos.z);
     $('flight-keys').classList.toggle('hidden', drone.launching);
-    $('flight-mode').textContent = drone.launching ? 'DÉCOLLAGE' : drone.chase ? 'DRONE · POURSUITE' : 'DRONE · VUE EMBARQUÉE';
-    $('flight-data').textContent = `${fmt(drone.velocity.length() * 3.6)} km/h · Sol +${fmt(height)} m · Alt. ${fmt(pos.y)} m · Skieur à ${fmt(pos.distanceTo(sk.pos))} m`;
+    put($('flight-mode'), drone.launching ? 'DÉCOLLAGE' : drone.chase ? 'DRONE · POURSUITE' : 'DRONE · VUE EMBARQUÉE');
+    put($('flight-data'), `${fmt(drone.velocity.length() * 3.6)} km/h · Sol +${fmt(height)} m · Alt. ${fmt(pos.y)} m · Skieur à ${fmt(pos.distanceTo(sk.pos))} m`);
     this.map.drawMini(this.miniCtx, pos.x, pos.z, drone.yaw, 900);
     this.terrain.uniforms.uGlow.value.z = 0;
     this.fx.update(dt, sk, false);
@@ -1288,7 +1326,7 @@ class Game {
       this.polesAt.set(0.33, 1.0, 0.16); this.polesTilt = 0.72;
       this.gatherPoles(dt, r.t > 1.9 && sq < 1);
       r.tow?.wait(this.avatar, tArr);
-      $('ride-eta').textContent = `${tArr > go && rank > 0 ? `${rank} devant toi · ` : ''}${chair ? 'Siège' : 'Perche'} dans ${Math.max(1, Math.ceil(tArr))} s`;
+      put($('ride-eta'), `${tArr > go && rank > 0 ? `${rank} devant toi · ` : ''}${chair ? 'Siège' : 'Perche'} dans ${Math.max(1, Math.ceil(tArr))} s`);
       $('ride-fill').style.width = '0%';
       // le siège arrive : on s'assoit / on attrape la perche
       if (tArr > loop / l.data.speed - 0.6 || tArr < 0.03) {
@@ -1487,7 +1525,7 @@ class Game {
   rideHUD(s: number, l: LiftRuntime) {
     const remain = Math.max(0, (l.up.length - s) / (l.data.speed * (l.mult || 1)));
     $('ride-fill').style.width = `${Math.min(100, s / l.up.length * 100).toFixed(1)}%`;
-    $('ride-eta').textContent = remain > 60 ? `${Math.floor(remain / 60)} min ${String(Math.floor(remain % 60)).padStart(2, '0')}` : `${Math.ceil(remain)} s`;
+    put($('ride-eta'), remain > 60 ? `${Math.floor(remain / 60)} min ${String(Math.floor(remain % 60)).padStart(2, '0')}` : `${Math.ceil(remain)} s`);
   }
 
   /** Écart entre la pente et l'aplomb, vu du skieur. En descente, il penche avec la pente ; `still` : à l'arrêt ou au frein, il se redresse. */
@@ -1628,20 +1666,20 @@ class Game {
     jump.classList.toggle('hidden', this.mode !== 'ski' || (!sk.airborne && !this.jumpReadout));
     if (sk.airborne) {
       const clearance = Math.max(0, sk.clearance);
-      jump.textContent = `Saut ${fmt(clearance, 2)} m · Max ${fmt(Math.max(sk.drop, clearance), 2)} m`;
-    } else if (this.jumpReadout) jump.textContent = `Hauteur du saut : ${fmt(sk.drop, 2)} m`;
+      put(jump, `Saut ${fmt(clearance, 2)} m · Max ${fmt(Math.max(sk.drop, clearance), 2)} m`);
+    } else if (this.jumpReadout) put(jump, `Hauteur du saut : ${fmt(sk.drop, 2)} m`);
     const hudSpeed = this.ride ? (this.ride.phase === 'approach' ? 0 : this.ride.lift.data.speed * Math.min(1, this.ride.lift.mult)) : sk.speed;
-    $('spd').textContent = String(Math.round(hudSpeed * 3.6));
+    put($('spd'), String(Math.round(hudSpeed * 3.6)));
     $('spd').classList.toggle('fast', sk.speed * 3.6 > 70);
-    $('alt').textContent = `${fmt(Math.round(sk.pos.y))} m`;
-    $('vmax').textContent = `max ${Math.round(sk.maxSpeed * 3.6)} km/h`;
+    put($('alt'), `${fmt(Math.round(sk.pos.y))} m`);
+    put($('vmax'), `max ${Math.round(sk.maxSpeed * 3.6)} km/h`);
     // jauge d'énergie (bâtons) et de saut
     const en = $('energy');
     en.classList.toggle('show', this.mode === 'ski' && (sk.stamina < 0.995 || sk.poling > 0 || sk.jumpCharge > 0));
     ($('energy-fill') as HTMLElement).style.width = `${(sk.jumpCharge > 0 ? sk.jumpCharge : sk.stamina) * 100}%`;
     en.classList.toggle('low', sk.jumpCharge <= 0 && sk.stamina < 0.25);
-    $('energy-label').textContent = sk.jumpCharge > 0 ? 'Saut' : 'Énergie';
-    $('dist').textContent = `${fmt(sk.distance / 1000, 1)} km`;
+    put($('energy-label'), sk.jumpCharge > 0 ? 'Saut' : 'Énergie');
+    put($('dist'), `${fmt(sk.distance / 1000, 1)} km`);
     const pEl = $('piste');
     pEl.classList.toggle('hidden', this.mode === 'lift');
     if (this.mode === 'ski') {
@@ -1650,8 +1688,8 @@ class Game {
       const n = inPark ? null : this.pistes.nearest(sk.pos.x, sk.pos.z);
       const name = inPark ? 'Snowpark' : n ? (n.piste.name ?? (n.piste.kind === 'connection' ? 'Liaison' : 'Piste')) : 'Hors-piste';
       (pEl.querySelector('i') as HTMLElement).style.background = inPark ? '#35caff' : n ? DIFF_COLOR[n.piste.difficulty] : 'rgba(255,255,255,0.35)';
-      pEl.querySelector('b')!.textContent = name;
-      pEl.querySelector('small')!.textContent = inPark ? 'Freestyle' : `${n ? (n.piste.kind === 'connection' ? 'Liaison' : `Piste ${DIFF_NAME[n.piste.difficulty].toLowerCase()}`) : 'Neige non damée'} · ${cm} cm`;
+      put(pEl.querySelector('b')!, name);
+      put(pEl.querySelector('small')!, inPark ? 'Freestyle' : `${n ? (n.piste.kind === 'connection' ? 'Liaison' : `Piste ${DIFF_NAME[n.piste.difficulty].toLowerCase()}`) : 'Neige non damée'} · ${cm} cm`);
       // bandeau quand on entre sur une autre piste (après une seconde dessus, pour éviter les clignotements)
       const key = n?.piste.name ?? '';
       if (key !== this.pisteCand) { this.pisteCand = key; this.pisteCandT = 0; }

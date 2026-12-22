@@ -2,7 +2,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { HeightField, Lift, Loaded } from './data';
-import { split, type View } from './tiles';
+import { freeze, split, type View } from './tiles';
 
 export type LiftKind = 'chair' | 'gondola' | 'drag' | 'carpet';
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -432,6 +432,8 @@ export class LiftSystem {
     st.castShadow = st.receiveShadow = true;
     const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cablePts, 3));
     this.group.add(st, new THREE.LineSegments(cg, cableMat));
+    const turning = new Set<THREE.Object3D>(this.wheels.map(w => w.mesh));
+    for (const o of this.group.children) if (!turning.has(o)) freeze(o);
   }
 
   /** Position d'un véhicule sur la boucle (montée puis descente). */

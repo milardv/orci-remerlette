@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import qrcode from 'qrcode-generator';
-import { Party, cleanName, cleanText, validCode, MAX_PLAYERS, type Player } from '../net/party';
+import { Party, cleanName, cleanText, validCode, MAX_PLAYERS, type Line, type Player } from '../net/party';
 import { ACTIVITY, COLORS, Friend, pack, type Local } from '../net/friends';
 import type { LiftRuntime, LiftSystem } from '../world/lifts';
 import type { SnowTracks } from '../player/tracks';
+import { keyLabel, settings } from '../settings';
+import { put } from './dom';
+import { TOUCH } from './touch';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const PERIOD = 1 / 14;
+const KEEP = 300;                  // messages gardés en mémoire
 const el = (tag: string, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const away = (d: number) => d < 15 ? 'tout près' : d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} km`;
 
@@ -32,6 +36,8 @@ export class Crew {
   private mine = { root: el('div', 'mate me off'), bubble: bubble() };
   private log: { row: HTMLElement; left: number }[] = [];
   private typed = ''; private typeTimer = 0;
+  private history: Line[] = []; private shown: Line | null = null; private unread = 0; private atEnd = true; private room = '';
+  private drafts = new Map<string, { row: HTMLElement; timer: number }>();
   private v = new THREE.Vector3();
   private rows = new Map<string, HTMLElement>();
 
@@ -40,8 +46,8 @@ export class Crew {
     party.lifts = () => lifts.marks;
     party.onLifts = s => lifts.follow(s);
     party.onChange = () => this.render();
-    party.onArrival = p => this.notify(p.name, 'a rejoint la partie');
-    party.onLeave = p => this.notify(p.name, 'a quitté la partie');
+    party.onArrival = p => { this.notify(p.name, 'a rejoint la partie'); this.info(p, 'a rejoint la partie'); };
+    party.onLeave = p => { this.notify(p.name, 'a quitté la partie'); this.draft(p, ''); this.info(p, 'a quitté la partie'); };
     party.onFrame = (p, d) => {
       let f = this.friends.get(p.uid);
       // même joueur revenu avec une autre couleur : on refait son skieur
@@ -82,36 +88,55 @@ export class Crew {
 
   // ------------------------------------------------------------ messages
   private bindChat() {
-    const form = $<HTMLFormElement>('chat'), field = $<HTMLInputElement>('chat-text');
+    const panel = $('chat'), field = $<HTMLInputElement>('chat-text'), list = $('chat-list'), { party } = this;
     this.mine.root.style.setProperty('--c', COLORS[0]); this.mine.root.append(this.mine.bubble.root); $('mates').append(this.mine.root);
     // les potes voient le texte s'écrire
     field.oninput = () => {
       this.show(this.mine.bubble, field.value, false);
-      if (!this.typeTimer) this.typeTimer = window.setTimeout(() => { this.typeTimer = 0; if (!form.hidden && field.value !== this.typed) this.party.say(this.typed = field.value, false); }, 110);
+      if (!this.typeTimer) this.typeTimer = window.setTimeout(() => { this.typeTimer = 0; if (field.value !== this.typed) party.say(this.typed = field.value, false); }, 110);
     };
+    field.onfocus = () => { this.focus(); panel.classList.add('typing'); this.invite(); if (this.atEnd) this.toEnd(); };
+    field.onblur = () => { panel.classList.remove('typing'); this.invite(); if (this.atEnd) this.toEnd(); };
     field.onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.hush(); } };
-    form.onsubmit = e => { e.preventDefault(); const text = cleanText(field.value).trim(); if (text) this.tell(text); else this.hush(); };
+    $('chat-form').onsubmit = e => { e.preventDefault(); const text = cleanText(field.value).trim(); if (text) this.tell(text); else field.blur(); };
     $('chat-close').onclick = () => this.hush();
+    // un appui hors du panneau rend les commandes au skieur, la discussion reste affichée
+    addEventListener('pointerdown', e => { if (document.activeElement === field && !panel.contains(e.target as Node)) field.blur(); }, true);
+    // les boutons du panneau ne prennent pas la main sur la ligne de message
+    panel.addEventListener('pointerdown', e => { if ((e.target as HTMLElement).closest('button')) e.preventDefault(); });
+    list.onscroll = () => { this.atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 30; if (this.atEnd) $('chat-new').hidden = true; };
+    $('chat-new').onclick = () => this.toEnd();
+    document.querySelectorAll<HTMLButtonElement>('.chat-open').forEach(b => { b.onclick = e => { e.stopPropagation(); this.write(); }; });
     for (const text of QUICK) { const b = el('button', '', text) as HTMLButtonElement; b.type = 'button'; b.onclick = () => this.tell(text); $('chat-quick').append(b); }
+    party.log = () => this.history;
+    party.onLog = lines => this.recall(lines);
   }
 
-  /** Ouvre la ligne de message. */
+  get open() { return !$('chat').hidden; }
+
+  /** Ouvre la discussion, prête à écrire ; au doigt, le clavier n'apparaît qu'en touchant la ligne. */
   write() {
     if (this.party.status !== 'on') { this.notify('Personne à qui parler', 'Crée une partie avec des potes'); return; }
-    this.focus();
-    const field = $<HTMLInputElement>('chat-text'); field.value = this.typed = '';
-    $('chat').hidden = false; field.focus();
+    const fresh = !this.open; $('chat').hidden = false; document.body.classList.add('chatting');
+    this.unread = 0; this.badge(); this.invite();
+    if (fresh) this.toEnd();
+    if (!TOUCH) $('chat-text').focus();
   }
+  toggle() { if (TOUCH && this.open) this.hush(); else this.write(); }
 
   private tell(text: string) {
+    if (this.party.status !== 'on') return;
     this.party.say(text, true); this.show(this.mine.bubble, text, true); this.note(this.party.me, text);
-    this.typed = ''; $<HTMLInputElement>('chat-text').value = ''; this.hush();
+    this.typed = ''; $<HTMLInputElement>('chat-text').value = ''; this.toEnd();
   }
 
-  /** Ferme la ligne ; un message abandonné disparaît chez les autres. */
+  /** Rend les commandes au skieur sans fermer la discussion. */
+  rest() { $('chat-text').blur(); }
+
+  /** Ferme la discussion ; un message abandonné disparaît chez les autres. */
   hush() {
-    const form = $('chat'); if (form.hidden) return;
-    form.hidden = true; $('chat-text').blur();
+    if (!this.open) return;
+    $('chat').hidden = true; document.body.classList.remove('chatting'); this.rest(); $<HTMLInputElement>('chat-text').value = '';
     if (this.typed) { this.party.say('', false); this.typed = ''; }
     if (this.mine.bubble.typing) this.show(this.mine.bubble, '', false);
   }
@@ -119,6 +144,7 @@ export class Crew {
   private hear(p: Player, text: string, done: boolean) {
     const f = this.friends.get(p.uid);
     if (f) this.show(this.tag(f).bubble, text, done);
+    this.draft(p, done ? '' : text);
     if (done && text.trim()) this.note(p, text);
   }
 
@@ -130,9 +156,59 @@ export class Crew {
   }
 
   private note(p: Player, text: string) {
-    const row = el('div'); row.style.setProperty('--c', COLORS[Math.max(0, p.color)]); row.append(el('b', '', p.name), ` ${text}`);
+    const line: Line = { uid: p.uid, name: p.name, color: Math.max(0, p.color), text, at: Date.now() };
+    this.history.push(line); if (this.history.length > KEEP) this.history.shift();
+    this.add(line);
+    if (p !== this.party.me && !this.open) { this.unread++; this.badge(); }
+    const row = el('div'); row.style.setProperty('--c', COLORS[line.color]); row.append(el('b', '', p.name), ` ${text}`);
     $('chat-log').append(row); this.log.push({ row, left: 14 });
     if (this.log.length > 5) this.log.shift()!.row.remove();
+  }
+
+  /** Une ligne dans la discussion ; `uid` vide : arrivée ou départ. */
+  private add(line: Line) {
+    const list = $('chat-list'), last = this.shown, mine = line.uid === this.party.me.uid;
+    const row = el('div', line.uid ? mine ? 'mine' : '' : 'info'); row.style.setProperty('--c', COLORS[line.color]);
+    // messages rapprochés d'un même joueur : son nom une seule fois
+    if (line.uid && !(last?.uid === line.uid && line.at - last.at < 120000)) row.append(el('b', '', mine ? 'Toi' : line.name), el('time', '', new Date(line.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })));
+    row.append(el('p', '', line.text)); this.shown = line;
+    const end = this.atEnd; list.insertBefore(row, [...this.drafts.values()][0]?.row ?? null);
+    while (list.childElementCount > KEEP) list.firstElementChild!.remove();
+    if (end) this.toEnd(); else if (!mine && line.uid) $('chat-new').hidden = false;
+  }
+
+  private info(p: Player, what: string) { this.add({ uid: '', name: '', color: Math.max(0, p.color), text: `${p.name} ${what}`, at: Date.now() }); }
+
+  /** Texte qu'un pote est en train d'écrire, au bas de la discussion. */
+  private draft(p: Player, text: string) {
+    let d = this.drafts.get(p.uid);
+    if (d) clearTimeout(d.timer);
+    if (!text.trim()) { d?.row.remove(); this.drafts.delete(p.uid); return; }
+    if (!d) {
+      const row = el('div', 'draft'); row.style.setProperty('--c', COLORS[p.color]); row.append(el('b', '', `${p.name} écrit`), el('p'));
+      this.drafts.set(p.uid, d = { row, timer: 0 }); $('chat-list').append(row);
+    }
+    d.row.lastElementChild!.textContent = text; d.timer = window.setTimeout(() => this.draft(p, ''), 12000);
+    if (this.atEnd) this.toEnd();
+  }
+
+  /** Messages d'avant notre arrivée, sans doubler ceux qu'on a déjà. */
+  private recall(lines: Line[]) {
+    const fresh = lines.filter(l => !this.history.some(h => h.uid === l.uid && h.text === l.text && Math.abs(h.at - l.at) < 5000));
+    if (!fresh.length) return;
+    this.history = [...this.history, ...fresh].sort((a, b) => a.at - b.at).slice(-KEEP);
+    this.reset(); for (const l of this.history) this.add(l);
+  }
+
+  private reset() { $('chat-list').replaceChildren(); this.drafts.clear(); this.shown = null; this.atEnd = true; }
+  private toEnd() { const list = $('chat-list'); this.atEnd = true; $('chat-new').hidden = true; list.scrollTop = list.scrollHeight; }
+  private invite() {
+    const typing = $('chat').classList.contains('typing'), key = keyLabel(settings.bindings.chat[0]);
+    $<HTMLInputElement>('chat-text').placeholder = typing || TOUCH || !key ? 'Écris à tes potes' : `${key} pour écrire`;
+  }
+  private badge() {
+    document.querySelectorAll<HTMLElement>('.unread').forEach(b => { b.hidden = !this.unread; b.textContent = this.unread > 9 ? '9+' : String(this.unread); });
+    document.body.classList.toggle('unseen', this.unread > 0);
   }
 
   /** Efface les bulles et les lignes anciennes. */
@@ -157,6 +233,9 @@ export class Crew {
     $('party-go').textContent = this.invited ? 'Rejoindre la partie' : 'Créer une partie';
     $('party-new').hidden = !this.invited;
     $('party-intro').textContent = this.invited ? 'On t\'attend sur les pistes. Choisis un nom, puis rejoins la partie.' : 'Crée une partie, puis envoie le lien ou fais scanner le QR code à tes potes.';
+    document.querySelectorAll<HTMLElement>('.chat-open').forEach(b => { b.hidden = s !== 'on'; });
+    if (s === 'off' || s === 'failed') this.hush();
+    if (on && party.code !== this.room) { this.room = party.code; this.history = []; this.unread = 0; this.reset(); this.badge(); }
     if (on) {
       const field = $<HTMLInputElement>('party-link');
       if (field.value !== this.link) { field.value = this.link; this.address(party.code); this.draw(this.link); }
@@ -182,11 +261,12 @@ export class Crew {
 
   /** Joueurs dans la fenêtre d'invitation et sous la mini-carte. */
   private list(focus?: THREE.Vector3) {
-    const { party } = this, box = $('party-list'), hud = $('crew'), players = [...party.players.values()];
-    hud.classList.toggle('hidden', party.status === 'off' || party.status === 'failed');
+    const { party } = this, box = $('party-list'), hud = $('crew-list'), players = [...party.players.values()];
+    $('crew').classList.toggle('hidden', party.status === 'off' || party.status === 'failed');
     hud.replaceChildren();
     if (!players.length) hud.append(el('small', '', party.status === 'connecting' ? 'Connexion…' : 'Partie ouverte · en attente des potes'));
     document.querySelectorAll<HTMLElement>('.race-open').forEach(b => { b.hidden = !players.length; });
+    put($('chat-key'), keyLabel(settings.bindings.chat[0])); put($('chat-who'), players.length ? `avec ${players.map(p => p.name).join(', ')}` : 'personne d\'autre pour l\'instant');
     $('party-count').textContent = `Dans la partie · ${players.length + 1} / ${MAX_PLAYERS}`;
     const keep = new Set<string>();
     const row = (uid: string, name: string, color: number, sub: string, go?: () => void) => {
@@ -206,7 +286,7 @@ export class Crew {
     for (const p of players) {
       const f = this.friends.get(p.uid);
       row(p.uid, p.name, p.color, this.state(f), () => { const g = this.friends.get(p.uid); if (g?.present) this.onVisit(g); });
-      const line = el('div'); line.style.setProperty('--c', COLORS[p.color]);
+      const line = el('div', 'crew-row'); line.style.setProperty('--c', COLORS[p.color]);
       line.append(el('i'), el('b', '', p.name), el('span', '', f?.present && focus ? away(f.pos.distanceTo(focus)) : ''), el('small', '', this.state(f)));
       hud.append(line);
     }
