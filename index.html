@@ -48,13 +48,14 @@
     <div id="flight"><b id="flight-mode"></b><div id="flight-data"></div><div id="flight-keys"></div></div>
     <div id="speedfx" class="speedfx"></div>
     <div id="piste" class="piste"><i></i><div><b>—</b><small></small></div></div>
-    <div class="mini"><canvas id="minimap" width="230" height="230"></canvas></div>
+    <button id="mini" class="mini" title="Ouvrir la carte 3D" aria-label="Ouvrir la carte 3D"><canvas id="minimap" width="230" height="230"></canvas></button>
     <div class="speedo">
       <div id="jump-height" class="hidden"></div>
       <div class="spd"><b id="spd">0</b><small>km/h</small></div>
       <div id="energy" class="energy"><span id="energy-label">Énergie</span><i><b id="energy-fill"></b></i></div>
       <div class="meta"><span id="alt">0 m</span><span id="vmax">max 0 km/h</span><span id="dist">0,0 km</span></div>
     </div>
+    <div id="visit" class="visit hidden"><b>À pied</b><i><u id="beer"></u></i><small id="visit-keys"></small></div>
     <div id="prompt" class="prompt hidden"></div>
     <div id="ride" class="ride hidden">
       <div class="ride-top"><b id="ride-name"></b><span id="ride-eta"></span></div>
@@ -71,7 +72,7 @@
       <h2>Pause</h2>
       <button data-action="resume" class="primary">Reprendre</button>
       <button data-action="options">Options</button>
-      <button data-action="map">Plan des pistes</button>
+      <button data-action="map">Carte 3D</button>
       <button data-action="respawn">Revenir au départ</button>
       <button data-action="quit">Menu principal</button>
     </div>
@@ -93,10 +94,13 @@
     </div>
   </div>
 
-  <div id="bigmap" class="screen dim hidden">
-    <div class="map-wrap">
-      <div class="map-head"><h2>Plan des pistes</h2><span>Cliquez une remontée pour vous y rendre · <kbd>M</kbd> fermer</span></div>
-      <div class="map-view"><canvas id="mapcanvas"></canvas></div>
+  <div id="bigmap" class="screen hidden">
+    <div id="map-view" class="map-view"><div id="map-tags"></div></div>
+    <div class="map-head"><h2>Plan du domaine</h2><p>Clique une remontée ou le restaurant pour t’y rendre</p></div>
+    <button id="map-close" class="map-close">Fermer <kbd>M</kbd></button>
+    <div class="map-foot">
+      <div id="map-legend" class="map-legend"></div>
+      <span>Glisser : se déplacer · Clic droit ou Maj : tourner · Molette : zoomer</span>
     </div>
   </div>
 

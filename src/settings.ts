@@ -4,19 +4,19 @@ export type Action = 'left' | 'right' | 'forward' | 'brake' | 'tuck' | 'jump' | 
 export const ACTIONS: { id: Action; label: string }[] = [
   { id: 'left', label: 'Virer à gauche' },
   { id: 'right', label: 'Virer à droite' },
-  { id: 'tuck', label: 'Schuss (position œuf)' },
+  { id: 'tuck', label: 'Schuss, courir à pied' },
   { id: 'forward', label: 'Pas alternatif / bâtons' },
   { id: 'brake', label: 'Freiner' },
-  { id: 'jump', label: 'Sauter' },
+  { id: 'jump', label: 'Sauter, boire' },
   { id: 'spin', label: '360° en vol' },
   { id: 'flip', label: 'Salto arrière en vol' },
-  { id: 'lift', label: 'Prendre la remontée' },
+  { id: 'lift', label: 'Remontée, action à pied' },
   { id: 'fast', label: 'Accélérer la remontée' },
   { id: 'skip', label: 'Arriver en haut' },
   { id: 'camera', label: 'Changer de caméra' },
   { id: 'drone', label: 'Sortir / ranger le drone' },
   { id: 'camReset', label: 'Recentrer la caméra' },
-  { id: 'map', label: 'Plan des pistes' },
+  { id: 'map', label: 'Carte 3D' },
   { id: 'respawn', label: 'Revenir au départ' },
 ];
 

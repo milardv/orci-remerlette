@@ -1,0 +1,227 @@
+import * as THREE from 'three';
+import type { Loaded } from '../world/data';
+import type { LiftRuntime } from '../world/lifts';
+import type { Chalet } from '../world/chalet';
+import { RESTAURANT, type PisteMap } from './map';
+
+const RELIEF = 1.3;                       // relief légèrement accentué, comme sur un plan peint
+const { clamp, lerp } = THREE.MathUtils;
+
+export type Destination = { lift: LiftRuntime } | { restaurant: true };
+interface Label { el: HTMLElement; at: THREE.Vector3; rank: number; go?: Destination; w: number; h: number; hidden: boolean; far: number; }
+
+/** Carte du domaine en relief, plein écran : glisser pour se déplacer, clic droit pour tourner, molette pour zoomer. */
+export class Map3D {
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(42, 1, 20, 60000);
+  onGo: (d: Destination) => void = () => { };
+  private labels: Label[] = [];
+  private lines = new Map<LiftRuntime, THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>>();
+  private me: THREE.Mesh; private meLabel: Label; private drone: Label;
+  private goal = { x: 0, z: 0, dist: 5000, yaw: 0, pitch: 0.8 };
+  private now = { ...this.goal };
+  private hover: LiftRuntime | null = null;
+  private v = new THREE.Vector3(); private w = new THREE.Vector3();
+  private tick = 0;
+  private site: { x: number; z: number };
+
+  constructor(private L: Loaded, private lifts: LiftRuntime[], map: PisteMap, buildings: THREE.Object3D[], chalet: Chalet, sun: THREE.Vector3, private view: HTMLElement, private layer: HTMLElement) {
+    const { scene } = this, hf = L.near;
+    scene.background = new THREE.Color(0x9fbad6);
+    scene.fog = new THREE.Fog(0x9fbad6, 9000, 21000);
+    scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x9fb0c8, 2.2));
+    const light = new THREE.DirectionalLight(0xfff0da, 5.4); light.position.copy(sun).setY(sun.y * 0.8); scene.add(light);
+
+    const n = 640, ground = new THREE.PlaneGeometry(hf.size, hf.size, n, n).rotateX(-Math.PI / 2), p = ground.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, this.y(p.getX(i), p.getZ(i)));
+    ground.computeVertexNormals();
+    const paint = new THREE.CanvasTexture(map.paint(4096, true));
+    paint.colorSpace = THREE.SRGBColorSpace; paint.anisotropy = 8; paint.flipY = true;
+    const terrain = new THREE.MeshStandardMaterial({ map: paint, roughness: 1 });
+    // parois rocheuses teintées selon la raideur
+    terrain.onBeforeCompile = sh => {
+      sh.uniforms.uSplat = { value: L.tex.splat };
+      sh.fragmentShader = 'uniform sampler2D uSplat;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        float cliff = texture2D(uSplat, vec2(vMapUv.x, 1. - vMapUv.y)).b;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.19, .185, .19), cliff * .72);`);
+    };
+    scene.add(new THREE.Mesh(ground, terrain));
+    this.skirt();
+
+    // forêt : un cône par arbre
+    const t = L.trees, step = 2, count = Math.floor(t.length / 6 / step);
+    const cone = new THREE.ConeGeometry(4.6, 17, 4, 1, true).translate(0, 8, 0);
+    const forest = new THREE.InstancedMesh(cone, new THREE.MeshStandardMaterial({ roughness: 1 }), count);
+    const m = new THREE.Matrix4(), c = new THREE.Color();
+    for (let i = 0; i < count; i++) {
+      const o = i * step * 6, s = t[o + 3] * (t[o + 4] > 2 ? 0.35 : 1);
+      forest.setMatrixAt(i, m.makeScale(s, s * RELIEF, s).setPosition(t[o], this.y(t[o], t[o + 2]), t[o + 2]));
+      forest.setColorAt(i, t[o + 4] === 0 ? c.set(0x2f5540) : c.set(0x7a6250));
+    }
+    scene.add(forest);
+    // murs bruns, toits blancs
+    const town = new THREE.Group(), brick = new THREE.MeshStandardMaterial({ roughness: 1 });
+    brick.onBeforeCompile = sh => {
+      sh.vertexShader = 'varying float vFlat;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlat = normal.y;');
+      sh.fragmentShader = 'varying float vFlat;\n' + sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb = mix(vec3(.42, .24, .14), vec3(.92, .94, .97), smoothstep(.25, .45, vFlat));');
+    };
+    for (const root of buildings) root.traverse(o => { if (o instanceof THREE.Mesh) town.add(new THREE.Mesh(o.geometry, brick)); });
+    town.scale.y = RELIEF; scene.add(town);
+
+    // remontées
+    for (const l of lifts) {
+      const drag = l.kind === 'drag' || l.kind === 'carpet';
+      const pts = l.data.pts.map(([x, y, z], i) => new THREE.Vector3(x, Math.max(this.y(x, z) + 9, (l.cable ? l.cable[i] ?? y : y) * RELIEF + 5), z));
+      const path = new THREE.CurvePath<THREE.Vector3>();
+      for (let i = 1; i < pts.length; i++) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
+      const line = new THREE.Mesh(new THREE.TubeGeometry(path as unknown as THREE.Curve<THREE.Vector3>, pts.length * 4, drag ? 2.2 : 3.4, 5), new THREE.MeshStandardMaterial({ color: 0x141b26, roughness: 0.6 }));
+      this.lines.set(l, line); scene.add(line);
+      const mid = pts[Math.floor(pts.length / 2)];
+      this.label('lift', l.data.name, `${l.label} · ${Math.round(l.data.length)} m`, mid.clone().setY(mid.y + 30), drag ? 5 : 3, { lift: l }, drag ? 4200 : 9000);
+    }
+    for (const k of L.world.peaks) if (Math.abs(k.x) < hf.half && Math.abs(k.z) < hf.half)
+      this.label('peak', k.name, k.ele ? `${Math.round(k.ele).toLocaleString('fr-FR')} m` : '', this.v.set(k.x, this.y(k.x, k.z) + 40, k.z).clone(), 4, undefined, 14000);
+    for (const k of L.world.places) if (Math.abs(k.x) < hf.half && Math.abs(k.z) < hf.half)
+      this.label('place', k.name, '', this.v.set(k.x, this.y(k.x, k.z) + 60, k.z).clone(), k.name.includes('Merlette') ? 1 : 6, undefined, k.name.includes('Merlette') ? 16000 : 5000);
+
+    // le restaurant, agrandi comme une vignette posée sur le relief
+    const site = this.site = L.world.pois.find(q => q.name === RESTAURANT)!;
+    const mini = chalet.miniature(); mini.scale.setScalar(5);
+    mini.position.set(site.x, this.y(site.x, site.z) + 16, site.z); scene.add(mini);
+    this.label('food', 'Restaurant de Rocherousse', '2 280 m · bar et terrasse', this.v.copy(mini.position).setY(mini.position.y + 60).clone(), 0, { restaurant: true }, 30000);
+
+    this.me = new THREE.Mesh(new THREE.ConeGeometry(26, 74, 4).rotateX(Math.PI / 2).scale(1, 0.4, 1), new THREE.MeshStandardMaterial({ color: 0xff5a1f, emissive: 0x7a2200, roughness: 0.6 }));
+    scene.add(this.me);
+    this.meLabel = this.label('me', 'Vous êtes ici', '', new THREE.Vector3(), 0, undefined, 60000);
+    this.drone = this.label('me', 'Drone', '', new THREE.Vector3(), 0, undefined, 60000);
+    this.bind();
+  }
+
+  private y(x: number, z: number) { return this.L.near.smooth(x, z) * RELIEF; }
+
+  /** Tranche du terrain sur les quatre côtés, comme une maquette. */
+  private skirt() {
+    const h = this.L.near.half, pos: number[] = [], idx: number[] = [], n = 200;
+    for (const [ax, az, bx, bz] of [[-h, h, h, h], [h, h, h, -h], [h, -h, -h, -h], [-h, -h, -h, h]]) {
+      const base = pos.length / 3;
+      for (let i = 0; i <= n; i++) {
+        const x = lerp(ax, bx, i / n), z = lerp(az, bz, i / n);
+        pos.push(x, this.y(x, z), z, x, 900 * RELIEF, z);
+        if (i) { const k = base + i * 2; idx.push(k - 2, k - 1, k, k, k - 1, k + 1); }
+      }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+    this.scene.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x5d6675, roughness: 1, side: THREE.DoubleSide })));
+  }
+
+  private label(kind: string, title: string, sub: string, at: THREE.Vector3, rank: number, go: Destination | undefined, far: number) {
+    const el = document.createElement(go ? 'button' : 'div'); el.className = `tag ${kind}`;
+    const b = document.createElement('b'); b.textContent = title; el.append(b);
+    if (sub) { const s = document.createElement('small'); s.textContent = sub; el.append(s); }
+    this.layer.append(el);
+    const label: Label = { el, at, rank, go, w: 0, h: 0, hidden: false, far };
+    if (go) {
+      el.onclick = () => this.onGo(go);
+      if ('lift' in go) { el.onpointerenter = () => this.setHover(go.lift); el.onpointerleave = () => this.setHover(null); }
+    }
+    this.labels.push(label);
+    return label;
+  }
+
+  private setHover(l: LiftRuntime | null) {
+    if (l === this.hover) return;
+    this.hover = l;
+    for (const [lift, line] of this.lines) { line.material.color.set(lift === l ? 0xff5a1f : 0x141b26); line.material.emissive.set(lift === l ? 0x8a2a08 : 0); }
+    for (const a of this.labels) if (a.go && 'lift' in a.go) a.el.classList.toggle('on', a.go.lift === l);
+  }
+
+  private bind() {
+    const v = this.view;
+    let drag: { x: number; y: number; moved: number; turn: boolean } | null = null;
+    v.addEventListener('contextmenu', e => e.preventDefault());
+    v.addEventListener('pointerdown', e => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      drag = { x: e.clientX, y: e.clientY, moved: 0, turn: e.button === 2 || e.shiftKey }; v.setPointerCapture(e.pointerId);
+    });
+    v.addEventListener('pointermove', e => {
+      if (!drag) { this.setHover(this.pick(e.clientX, e.clientY)); v.style.cursor = this.hover ? 'pointer' : ''; return; }
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y, g = this.goal;
+      drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
+      if (drag.turn) { g.yaw -= dx * 0.005; g.pitch = clamp(g.pitch + dy * 0.004, 0.16, 1.5); return; }
+      const k = g.dist * 2 * Math.tan(this.camera.fov * Math.PI / 360) / v.clientHeight, f = dy * k / Math.max(0.45, Math.sin(g.pitch));
+      const s = Math.sin(g.yaw), c = Math.cos(g.yaw), lim = this.L.near.half * 0.92;
+      g.x = clamp(g.x - dx * k * c - f * s, -lim, lim);
+      g.z = clamp(g.z + dx * k * s - f * c, -lim, lim);
+    });
+    v.addEventListener('pointerup', e => {
+      if (drag && drag.moved < 5 && !drag.turn) { const l = this.pick(e.clientX, e.clientY); if (l) this.onGo({ lift: l }); }
+      drag = null;
+    });
+    v.addEventListener('pointercancel', () => { drag = null; });
+    v.addEventListener('wheel', e => { e.preventDefault(); this.goal.dist = clamp(this.goal.dist * Math.exp(e.deltaY * 0.0011), 420, 13000); }, { passive: false });
+  }
+
+  /** Remontée la plus proche du pointeur, à l'écran. */
+  private pick(cx: number, cy: number) {
+    const r = this.view.getBoundingClientRect(), a = this.v, b = this.w;
+    let best: LiftRuntime | null = null, bd = 16;
+    const put = (v: THREE.Vector3, [x, y, z]: number[]) => { v.set(x, Math.max(this.y(x, z) + 9, y * RELIEF), z).project(this.camera); v.x = (v.x + 1) / 2 * r.width + r.left; v.y = (1 - v.y) / 2 * r.height + r.top; };
+    for (const l of this.lifts) for (let i = 1; i < l.data.pts.length; i++) {
+      put(a, l.data.pts[i - 1]); put(b, l.data.pts[i]);
+      const dx = b.x - a.x, dy = b.y - a.y, t = clamp(((cx - a.x) * dx + (cy - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      const d = Math.hypot(cx - a.x - dx * t, cy - a.y - dy * t);
+      if (d < bd) { bd = d; best = l; }
+    }
+    return best;
+  }
+
+  /** Ouverture : on part au-dessus du joueur et on recule vers la vue d'ensemble. */
+  open(p: THREE.Vector3, heading: number, drone: THREE.Vector3 | null) {
+    this.me.position.set(p.x, this.y(p.x, p.z) + 46, p.z); this.me.rotation.y = heading;
+    this.me.visible = Math.hypot(p.x - this.site.x, p.z - this.site.z) > 110;   // sinon planté dans la vignette du restaurant
+    this.meLabel.at.copy(this.me.position).y -= 50;
+    this.drone.at.set(drone?.x ?? 0, (drone?.y ?? 0) * RELIEF + 30, drone?.z ?? 0); this.drone.far = drone ? 60000 : 0;
+    this.now = { x: p.x, z: p.z, dist: 900, yaw: this.goal.yaw, pitch: 1.35 };
+    // cadrage par défaut : le joueur et le cœur du domaine, vus du sud
+    this.goal = { x: lerp(p.x, 700, 0.55), z: lerp(p.z, -650, 0.55), dist: 5600, yaw: 0, pitch: 0.74 };
+    for (const l of this.labels) l.w = 0;
+  }
+
+  update(dt: number, width: number, height: number) {
+    const k = 1 - Math.exp(-dt * 5.5), n = this.now, g = this.goal, cam = this.camera;
+    for (const key of ['x', 'z', 'yaw', 'pitch'] as const) n[key] += (g[key] - n[key]) * k;
+    n.dist *= (g.dist / n.dist) ** k;
+    const ty = this.y(n.x, n.z);
+    cam.position.set(n.x + Math.sin(n.yaw) * Math.cos(n.pitch) * n.dist, ty + Math.sin(n.pitch) * n.dist, n.z + Math.cos(n.yaw) * Math.cos(n.pitch) * n.dist);
+    cam.position.y = Math.max(cam.position.y, this.y(clamp(cam.position.x, -4990, 4990), clamp(cam.position.z, -4990, 4990)) + 60);
+    cam.lookAt(this.v.set(n.x, ty, n.z));
+    if (cam.aspect !== width / height) { cam.aspect = width / height; cam.updateProjectionMatrix(); }
+    cam.updateMatrixWorld();
+    this.place(width, height);
+  }
+
+  /** Place les étiquettes, masque celles cachées par le relief ou qui se chevauchent. */
+  private place(width: number, height: number) {
+    // bandeau du haut et légende réservés
+    const taken: number[][] = [[0, 0, 400, 104], [width - 160, 0, width, 76], [0, height - 48, width, height]], eye = this.camera.position;
+    const check = this.tick++ % 5 === 0;
+    for (const l of this.labels.sort((a, b) => a.rank - b.rank)) {
+      if (!l.w) { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; }
+      const d = eye.distanceTo(l.at), p = this.v.copy(l.at).project(this.camera);
+      if (check) {
+        l.hidden = false;
+        for (let i = 1; i < 20 && !l.hidden; i++) {
+          const q = this.w.lerpVectors(l.at, eye, i / 20);
+          if (Math.abs(q.x) < 4990 && Math.abs(q.z) < 4990 && this.y(q.x, q.z) > q.y + 12) l.hidden = true;
+        }
+      }
+      const x = (p.x + 1) / 2 * width, y = (1 - p.y) / 2 * height, below = l === this.meLabel;
+      const box = below ? [x - l.w / 2 - 4, y, x + l.w / 2 + 4, y + l.h + 4] : [x - l.w / 2 - 4, y - l.h - 4, x + l.w / 2 + 4, y];
+      const show = d < l.far && !(l.hidden && l.rank > 0) && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05 && Math.abs(p.z) <= 1
+        && !taken.some(t => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1]);
+      if (show) taken.push(box);
+      l.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, ${below ? 0 : -100}%)`;
+      l.el.classList.toggle('off', !show);
+    }
+  }
+}

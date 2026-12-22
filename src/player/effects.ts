@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { HeightField } from '../world/data';
 import type { Skier } from './skier';
+import type { SnowTracks } from './tracks';
 
 const N = 900;
 const TRACK = 700;
@@ -27,13 +28,14 @@ export class Effects {
   private spray = 0;
   private landing = false;
   private lastSample = new THREE.Vector3(1e9, 0, 0);
+  private printed = new THREE.Vector3(1e9, 0, 0); private printedHeading = 0;
   private tmp = new THREE.Vector3(); private side = new THREE.Vector3();
   // cristaux de neige en suspension autour de la caméra, étirés par la vitesse
   private airP = new Float32Array(AIR * 3);
   private airGeo = new THREE.BufferGeometry();
   private airMat: THREE.LineBasicMaterial;
 
-  constructor(scene: THREE.Scene, private hf: HeightField) {
+  constructor(scene: THREE.Scene, private hf: HeightField, private tracks: SnowTracks) {
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('alpha', new THREE.BufferAttribute(this.life, 1).setUsage(THREE.DynamicDrawUsage));
     const mat = new THREE.PointsMaterial({ size: 0.3, map: sprite(), transparent: true, depthWrite: false, sizeAttenuation: true });
@@ -54,7 +56,9 @@ export class Effects {
     this.trackGeo.setDrawRange(0, 0);
     const tm = new THREE.MeshBasicMaterial({ color: 0x7796bc, side: THREE.DoubleSide, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     tm.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute float alpha; varying float vA, vEdge;\nvoid main() { vA = alpha; vEdge = float(gl_VertexID % 2);');
+      // près du joueur, la neige est vraiment creusée (SnowTracks) : le ruban ne sert qu'au loin
+      sh.uniforms.uTrackC = { value: tracks.center };
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'uniform vec2 uTrackC; attribute float alpha; varying float vA, vEdge;\nvoid main() { vec2 away = abs(position.xz - uTrackC); vA = alpha * smoothstep(38.0, 46.0, max(away.x, away.y)); vEdge = float(gl_VertexID % 2);');
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vA, vEdge;\nvoid main() {')
         .replace('#include <opaque_fragment>', `
           float rim = abs(vEdge * 2.0 - 1.0);
@@ -114,6 +118,8 @@ export class Effects {
     this.geo.attributes.position.needsUpdate = true;
     (this.geo.attributes.alpha as THREE.BufferAttribute).needsUpdate = true;
 
+    this.print(sk, active, burst);
+
     // traces
     const separation = sk.pos.distanceTo(this.lastSample);
     if (active && !sk.airborne && sk.fallen <= 0 && separation > 0.3) {
@@ -128,6 +134,24 @@ export class Effects {
     } else if (!active || sk.airborne || sk.fallen > 0) {
       this.lastSample.set(1e9, 0, 0);
     }
+  }
+
+  /** Empreintes des skis (ou du corps après une chute) dans la couche de neige. */
+  private print(sk: Skier, active: boolean, burst: boolean) {
+    if (!active || sk.airborne) { this.printed.x = 1e9; return; }
+    const dx = sk.pos.x - this.printed.x, dz = sk.pos.z - this.printed.z, moved = Math.hypot(dx, dz);
+    if (moved < 0.2 && Math.abs(sk.heading - this.printedHeading) < 0.06 && !burst) return;
+    const f = sk.forward(this.tmp), rx = f.z, rz = -f.x;
+    if (sk.fallen > 0) this.tracks.stamp(sk.pos.x, sk.pos.z, f.x, f.z, 0.75, 0.34, 0.75, 0.9);
+    else {
+      // en dérapage, les skis balaient la neige de côté entre deux empreintes
+      const sweep = moved < 3 ? dx * rx + dz * rz : 0;
+      const width = 0.045 + sk.powder * 0.035 + Math.abs(sweep) / 2 + (burst ? 0.08 + sk.impact * 0.12 : 0);
+      const berm = Math.min(1, 0.45 + sk.skid * 0.6 + sk.carveLoad * 0.4);
+      for (const side of [-0.12, 0.12])
+        this.tracks.stamp(sk.pos.x + rx * (side - sweep / 2) + f.x * 0.12, sk.pos.z + rz * (side - sweep / 2) + f.z * 0.12, f.x, f.z, 1, width, sk.press, berm);
+    }
+    this.printed.copy(sk.pos); this.printedHeading = sk.heading;
   }
 
   /** Cristaux en l'air : fixes dans le monde, ils défilent et s'étirent avec la vitesse. */

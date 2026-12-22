@@ -2,6 +2,8 @@ import type { Loaded } from '../world/data';
 import { DIFF_COLOR } from '../world/pistes';
 import type { LiftRuntime } from '../world/lifts';
 
+export const RESTAURANT = 'Chalet de Roche Rousse';
+
 /** Plan des pistes : fond estompé du relief + pistes + remontées, rendu une fois dans un canvas. */
 export class PisteMap {
   readonly base: HTMLCanvasElement;
@@ -10,7 +12,13 @@ export class PisteMap {
 
   constructor(private L: Loaded, private lifts: LiftRuntime[]) {
     this.half = L.near.half;
-    const S = this.size, c = document.createElement('canvas'); c.width = c.height = S;
+    this.base = this.paint(this.size);
+  }
+
+  /** Dessine le fond : ombrage et arbres pour le plan, sol nu sans remontées pour la carte en relief. */
+  paint(S: number, relief = false) {
+    const { L, lifts } = this;
+    const c = document.createElement('canvas'); c.width = c.height = S;
     const g = c.getContext('2d')!;
     const img = g.createImageData(S, S);
     const hf = L.near, n = hf.n, step = (n - 1) / S;
@@ -18,7 +26,7 @@ export class PisteMap {
     for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
       const x = Math.min(n - 2, Math.floor(i * step)), z = Math.min(n - 2, Math.floor(j * step));
       const h = hf.data[z * n + x], hx = hf.data[z * n + x + 1] - h, hz = hf.data[(z + 1) * n + x] - h;
-      const shade = Math.max(0, Math.min(1, 0.72 + (hx * sx + hz * sz) * 0.08));
+      const shade = relief ? 0.93 : Math.max(0, Math.min(1, 0.72 + (hx * sx + hz * sz) * 0.08));
       const alt = Math.min(1, Math.max(0, (h - 1300) / 1600));
       const k = (j * S + i) * 4;
       img.data[k] = 205 * shade + 40 * alt; img.data[k + 1] = 218 * shade + 30 * alt; img.data[k + 2] = 235 * shade + 20;
@@ -29,9 +37,10 @@ export class PisteMap {
       }
     }
     g.putImageData(img, 0, 0);
+    g.scale(S / this.size, S / this.size);
     // forêts
     const t = L.trees; g.fillStyle = 'rgba(44,80,58,0.55)';
-    for (let i = 0; i < t.length; i += 6 * 2) { const [px, pz] = this.px(t[i], t[i + 2]); g.fillRect(px - 1.4, pz - 1.4, 2.8, 2.8); }
+    for (let i = 0; !relief && i < t.length; i += 6 * 2) { const [px, pz] = this.px(t[i], t[i + 2]); g.fillRect(px - 1.4, pz - 1.4, 2.8, 2.8); }
     // bâtiments
     g.fillStyle = 'rgba(90,70,60,0.9)';
     for (const b of L.world.buildings) {
@@ -47,6 +56,7 @@ export class PisteMap {
       g.beginPath(); p.pts.forEach(([x, z], k) => { const [px, pz] = this.px(x, z); if (k) g.lineTo(px, pz); else g.moveTo(px, pz); });
       if (p.area) g.fill(); else g.stroke();
     }
+    if (relief) return c;
     // remontées
     for (const l of lifts) {
       const pts = l.data.pts;
@@ -55,8 +65,19 @@ export class PisteMap {
       g.setLineDash([]);
       for (const [x, , z] of [pts[0], pts[pts.length - 1]]) { const [px, pz] = this.px(x, z); g.fillStyle = '#111'; g.fillRect(px - 4, pz - 4, 8, 8); }
     }
-    this.base = c;
+    // restaurant d'altitude
+    for (const p of L.world.pois) if (p.name === RESTAURANT) {
+      const [px, pz] = this.px(p.x, p.z);
+      g.fillStyle = '#ff5a1f'; g.strokeStyle = '#fff'; g.lineWidth = 3;
+      g.beginPath(); g.arc(px, pz, 10, 0, 7); g.fill(); g.stroke();
+      g.lineWidth = 2.2;
+      g.beginPath(); g.moveTo(px - 3.2, pz - 5); g.lineTo(px - 3.2, pz + 5);
+      g.moveTo(px - 5, pz - 5); g.lineTo(px - 5, pz - 1.5); g.lineTo(px - 1.4, pz - 1.5); g.lineTo(px - 1.4, pz - 5);
+      g.moveTo(px + 3.4, pz + 5); g.lineTo(px + 3.4, pz - 5); g.lineTo(px + 1.6, pz - 1); g.lineTo(px + 3.4, pz + 0.4); g.stroke();
+    }
+    return c;
   }
+
 
   px(x: number, z: number): [number, number] { return [(x + this.half) / (2 * this.half) * this.size, (z + this.half) / (2 * this.half) * this.size]; }
 

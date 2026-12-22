@@ -2,7 +2,15 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Loaded } from './data';
 
-const STRIDE = 6; // x, y, z, échelle, type (1 = mélèze), rotation
+const STRIDE = 6; // x, y, z, échelle, type, rotation
+
+/** Espèces : largeur et hauteur du modèle, part des instances proches, cône d'ombre. */
+const KINDS = [
+  { w: 7.4, h: 13.8, share: 0.62, shadow: 1, trunk: 0.35 },      // sapin
+  { w: 7.2, h: 17, share: 1, shadow: 1.1, trunk: 0.35 },         // mélèze
+  { w: 6.6, h: 9.6, share: 0.16, shadow: 0, trunk: 0.22 },       // feuillu nu
+  { w: 3, h: 2.5, share: 0.16, shadow: 0, trunk: 0 },            // buisson, traversé à ski
+];
 
 function rand(i: number) { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
 
@@ -18,37 +26,6 @@ function colorize(g: THREE.BufferGeometry, base: THREE.Color, snow: THREE.Color,
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return g;
-}
-
-/** Pin cembro / pin à crochets enneigé, 1 unité = 1 m, ~13 m de haut. */
-function pineGeometry(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const trunk = new THREE.CylinderGeometry(0.16, 0.3, 4, 6).translate(0, 2, 0);
-  parts.push(colorize(trunk, new THREE.Color(0.22, 0.15, 0.11), new THREE.Color(0.22, 0.15, 0.11), -2, 1));
-  const tiers = 6;
-  for (let t = 0; t < tiers; t++) {
-    const f = t / (tiers - 1);
-    const r = 2.9 * (1 - f) + 0.45;
-    const y = 2.2 + f * 9.2;
-    const h = 2.6 - f * 0.9;
-    const cone = new THREE.ConeGeometry(r, h, 16, 1, true);
-    const p = cone.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      if (p.getY(i) < 0) { // bord de l'étage : dentelé et tombant
-        const branch = i % 17 % 16;
-        const tip = branch % 2;
-        const k = 0.72 + tip * 0.33 + rand(branch * 7 + t) * 0.22;
-        p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); p.setY(i, p.getY(i) - tip * (0.24 + rand(branch + t * 13) * 0.5));
-      }
-    }
-    cone.computeVertexNormals();
-    cone.rotateY(t * 0.7).translate(0, y + h / 2, 0);
-    parts.push(colorize(cone, new THREE.Color(0.075, 0.13, 0.085), new THREE.Color(0.93, 0.95, 0.98), 0.05, t * 31));
-    // dessous de l'étage, sombre
-    const under = new THREE.CircleGeometry(r * 0.92, 8).rotateX(Math.PI / 2).rotateY(t * 0.7).translate(0, y + 0.05, 0);
-    parts.push(colorize(under, new THREE.Color(0.05, 0.08, 0.06), new THREE.Color(0.05, 0.08, 0.06), -2, t));
-  }
-  return mergeGeometries(parts.map(p => p.toNonIndexed()))!;
 }
 
 /** Mélèze en hiver : sans aiguilles, couronne de rameaux brun orangé, ~17 m. */
@@ -87,7 +64,6 @@ function twigTexture(): THREE.CanvasTexture {
 export class Forest {
   readonly group = new THREE.Group();
   private near: THREE.InstancedMesh[] = [];
-  private far: THREE.InstancedMesh;
   private lastX = 1e9; private lastZ = 1e9;
   private grid = new Map<number, number[]>();
   readonly count: number;
@@ -95,7 +71,7 @@ export class Forest {
   private shadowProxy: THREE.InstancedMesh;
   private farUniforms = { uCam: { value: new THREE.Vector3() }, uNearR: { value: 260 } };
 
-  constructor(private L: Loaded, renderer: THREE.WebGLRenderer, private quality: number) {
+  constructor(private L: Loaded, renderer: THREE.WebGLRenderer, quality: number, models: Map<string, THREE.BufferGeometry>) {
     const t = L.trees; this.count = t.length / STRIDE;
     this.nearRadius = quality > 1 ? 280 : quality > 0 ? 190 : 130;
     this.farUniforms.uNearR.value = this.nearRadius;
@@ -115,10 +91,11 @@ export class Forest {
       return mat;
     };
 
-    const pineMat = shade(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }));
+    const pineMat = shade(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide }));
+    const bareMat = shade(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
     const twig = twigTexture(); twig.repeat.set(3, 2);
     const larchMat = shade(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, alphaMap: twig, alphaTest: 0.45, side: THREE.DoubleSide, alphaToCoverage: true }));
-    const pine = pineGeometry(), larch = larchGeometry();
+    const pine = models.get('Sapin')!, larch = larchGeometry(), bare = models.get('Feuillu')!, bush = models.get('Buisson')!;
     // uv pour l'alphaMap du voile (le tronc et les branches gardent une uv pleine)
     for (const g of [larch]) {
       const p = g.attributes.position; const uv = new Float32Array(p.count * 2);
@@ -126,8 +103,9 @@ export class Forest {
       g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     }
     const maxNear = quality > 1 ? 14000 : quality > 0 ? 9000 : 5000;
-    for (const [g, m] of [[pine, pineMat], [larch, larchMat]] as const) {
-      const im = new THREE.InstancedMesh(g, m, maxNear);
+    const species = [[pine, pineMat], [larch, larchMat], [bare, bareMat], [bush, bareMat]] as const;
+    for (const [k, [g, m]] of species.entries()) {
+      const im = new THREE.InstancedMesh(g, m, Math.round(maxNear * KINDS[k].share));
       im.castShadow = false; im.receiveShadow = true; im.count = 0; im.frustumCulled = false;
       this.near.push(im); this.group.add(im);
     }
@@ -140,13 +118,13 @@ export class Forest {
     this.group.add(this.shadowProxy);
 
     // imposteurs : rendu des deux modèles dans un atlas
-    const atlas = this.bakeAtlas(renderer, [pine, larch], [pineMat, larchMat]);
+    const atlas = this.bakeAtlas(renderer, species.map(s => s[0]), species.map(s => s[1]));
     const quad = (u0: number) => {
       const a = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
       const b = a.clone().rotateY(Math.PI / 2);
       const g = mergeGeometries([a, b])!;
       const uv = g.attributes.uv as THREE.BufferAttribute;
-      for (let i = 0; i < uv.count; i++) uv.setX(i, u0 + uv.getX(i) * 0.5);
+      for (let i = 0; i < uv.count; i++) uv.setX(i, u0 + uv.getX(i) / KINDS.length);
       return g;
     };
     const farMat = new THREE.MeshBasicMaterial({ map: atlas, alphaTest: 0.5, side: THREE.DoubleSide, alphaToCoverage: true });
@@ -158,22 +136,25 @@ export class Forest {
           if (distance(ip.xz, uCam.xz) < uNearR) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
           vSun = texture(uLightT, (ip.xz + uHalf) / (2.0 * uHalf)).r;`);
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vSun;\nvoid main() {')
-        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(0.42, 1.0, vSun) * 1.45;');
+        // les rameaux fins gardent leur densité au loin malgré la réduction de texture
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          vec2 texel = vMapUv * vec2(textureSize(map, 0));
+          diffuseColor.a *= 1.0 + 0.4 * max(0.0, 0.5 * log2(max(dot(dFdx(texel), dFdx(texel)), dot(dFdy(texel), dFdy(texel)))));
+          diffuseColor.rgb *= mix(0.42, 1.0, vSun) * 1.45;`);
     };
     // un seul InstancedMesh par type
-    const counts = [0, 0];
-    for (let i = 0; i < this.count; i++) counts[t[i * STRIDE + 4] > 0.5 ? 1 : 0]++;
-    const farMeshes = [0, 1].map(k => {
-      const g = quad(k * 0.5);
+    const counts = KINDS.map(() => 0);
+    for (let i = 0; i < this.count; i++) counts[t[i * STRIDE + 4]]++;
+    const farMeshes = KINDS.map((_, k) => {
+      const g = quad(k / KINDS.length);
       const im = new THREE.InstancedMesh(g, farMat, counts[k]);
       im.frustumCulled = false; return im;
     });
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-    const ci = [0, 0];
+    const ci = KINDS.map(() => 0);
     for (let i = 0; i < this.count; i++) {
-      const k = t[i * STRIDE + 4] > 0.5 ? 1 : 0;
-      const sc = t[i * STRIDE + 3];
-      const hgt = k ? 17 : 13.5, wid = k ? 7.2 : 7.4;
+      const k = t[i * STRIDE + 4], sc = t[i * STRIDE + 3];
+      const { w: wid, h: hgt } = KINDS[k];
       p.set(t[i * STRIDE], t[i * STRIDE + 1] - 0.3, t[i * STRIDE + 2]);
       q.setFromAxisAngle(up, t[i * STRIDE + 5]);
       s.set(wid * sc, hgt * sc, wid * sc);
@@ -181,14 +162,13 @@ export class Forest {
       const cell = this.cellKey(p.x, p.z);
       let arr = this.grid.get(cell); if (!arr) this.grid.set(cell, arr = []); arr.push(i);
     }
-    this.far = farMeshes[0];
     for (const f of farMeshes) this.group.add(f);
   }
 
   private cellKey(x: number, z: number) { return (Math.floor((x + 6000) / 20) << 16) | Math.floor((z + 6000) / 20); }
 
   private bakeAtlas(renderer: THREE.WebGLRenderer, geos: THREE.BufferGeometry[], mats: THREE.Material[]): THREE.Texture {
-    const W = 1024, H = 1024;
+    const n = KINDS.length, W = 512 * n, H = 1024;
     const rt = new THREE.WebGLRenderTarget(W, H, { samples: 4, colorSpace: THREE.SRGBColorSpace });
     const scene = new THREE.Scene();
     scene.add(new THREE.HemisphereLight(0xcfe3ff, 0xffffff, 1.4));
@@ -197,14 +177,13 @@ export class Forest {
     renderer.setRenderTarget(rt);
     renderer.setClearColor(0x000000, 0); renderer.clear();
     const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -50, 50);
-    const sizes = [[7.4, 13.5], [7.2, 17]];
     geos.forEach((g, k) => {
       const mat = (mats[k] as THREE.MeshStandardMaterial).clone();
       mat.onBeforeCompile = () => { };
       const mesh = new THREE.Mesh(g, mat); scene.add(mesh);
-      const [w, h] = sizes[k];
+      const { w, h } = KINDS[k];
       cam.left = -w / 2; cam.right = w / 2; cam.top = h; cam.bottom = 0; cam.position.set(0, 0, 10); cam.updateProjectionMatrix();
-      renderer.setViewport(k * W / 2, 0, W / 2, H); renderer.setScissor(k * W / 2, 0, W / 2, H); renderer.setScissorTest(true);
+      renderer.setViewport(k * W / n, 0, W / n, H); renderer.setScissor(k * W / n, 0, W / n, H); renderer.setScissorTest(true);
       renderer.render(scene, cam);
       scene.remove(mesh);
     });
@@ -223,7 +202,7 @@ export class Forest {
     this.lastX = focus.x; this.lastZ = focus.z;
     const t = this.L.trees, R = this.nearRadius, R2 = R * R;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-    const c = [0, 0];
+    const c = KINDS.map(() => 0);
     let sp = 0;
     const cr = Math.ceil(R / 20);
     const cx0 = Math.floor((focus.x + 6000) / 20), cz0 = Math.floor((focus.z + 6000) / 20);
@@ -232,17 +211,17 @@ export class Forest {
       for (const i of arr) {
         const dx = t[i * STRIDE] - focus.x, dz = t[i * STRIDE + 2] - focus.z;
         if (dx * dx + dz * dz > R2) continue;
-        const k = t[i * STRIDE + 4] > 0.5 ? 1 : 0;
+        const k = t[i * STRIDE + 4];
         if (c[k] >= this.near[k].instanceMatrix.count) continue;
         const sc = t[i * STRIDE + 3];
         p.set(t[i * STRIDE], t[i * STRIDE + 1] - 0.3, t[i * STRIDE + 2]); q.setFromAxisAngle(up, t[i * STRIDE + 5]); s.setScalar(sc);
         this.near[k].setMatrixAt(c[k]++, m.compose(p, q, s));
-        if ((dx * dx + dz * dz) < 90 * 90 && sp < this.shadowProxy.instanceMatrix.count) {
-          s.setScalar(sc * (k ? 1.1 : 1)); this.shadowProxy.setMatrixAt(sp++, m.compose(p, q, s));
+        if (KINDS[k].shadow && (dx * dx + dz * dz) < 90 * 90 && sp < this.shadowProxy.instanceMatrix.count) {
+          s.setScalar(sc * KINDS[k].shadow); this.shadowProxy.setMatrixAt(sp++, m.compose(p, q, s));
         }
       }
     }
-    for (let k = 0; k < 2; k++) { this.near[k].count = c[k]; this.near[k].instanceMatrix.needsUpdate = true; }
+    for (let k = 0; k < KINDS.length; k++) { this.near[k].count = c[k]; this.near[k].instanceMatrix.needsUpdate = true; }
     this.shadowProxy.count = sp; this.shadowProxy.instanceMatrix.needsUpdate = true;
   }
 
@@ -255,7 +234,8 @@ export class Forest {
       const arr = this.grid.get((gx << 16) | gz); if (!arr) continue;
       for (const i of arr) {
         const tx = t[i * STRIDE], tz = t[i * STRIDE + 2];
-        const trunk = 0.35 * t[i * STRIDE + 3];
+        const trunk = KINDS[t[i * STRIDE + 4]].trunk * t[i * STRIDE + 3];
+        if (!trunk) continue;
         const d = Math.hypot(tx - x, tz - z);
         if (d < r + trunk && (!best || d < best.d)) best = { x: tx, z: tz, d, trunk };
       }

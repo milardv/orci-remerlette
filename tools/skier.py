@@ -166,12 +166,6 @@ loft("Spine", (0, 0.98, 0), [
 panel("Spine", (0, 1.52, -0.099), (0.356, 0.186, 0.225), red, 0.8)
 panel("Spine", (0, 1.558, 0.008), (0.234, 0.164, 0.232), ink, 0.85)
 panel("Spine", (0, 1.245, 0.159), (0.014, 0.565, 0.022), rubber)
-panel("Spine", (0, 1.272, -0.166), (0.311, 0.477, 0.158), rubber, 0.61)
-panel("Spine", (0, 1.27, -0.204), (0.296, 0.443, 0.128), slate)
-panel("Spine", (0, 1.236, -0.244), (0.246, 0.304, 0.084), blue)
-panel("Spine", (0, 1.36, -0.277), (0.209, 0.02, 0.02), ice)
-panel("Spine", (0, 1.153, -0.282), (0.197, 0.043, 0.022), ink)
-panel("Spine", (0, 1.153, -0.296), (0.055, 0.05, 0.019), amber)
 panel("Helmet", (0, 1.642, 0.019), (0.222, 0.224, 0.257), rubber, 0.88)
 loft("Helmet", (0, 1.7, 0), [
     (-0.06, 0.126, 0.145, -0.014, rubber), (-0.026, 0.145, 0.166, -0.005, ink),
@@ -187,8 +181,6 @@ for side, label in sides:
     panel("Helmet", (side * 0.046, 1.837, -0.009), (0.019, 0.016, 0.09), rubber)
     panel("Spine", (side * 0.131, 1.343, 0.127), (0.053, 0.395, 0.069), ink)
     panel("Spine", (side * 0.131, 1.29, 0.159), (0.061, 0.043, 0.019), amber)
-    panel("Spine", (side * 0.115, 1.272, -0.268), (0.021, 0.354, 0.019), ink)
-    panel("Spine", (side * 0.11, 1.39, -0.28), (0.033, 0.052, 0.012), amber)
     leg = side * 0.12
     arm = side * 0.235
     loft("Knee" + label, (leg, 0, 0), [
@@ -217,6 +209,17 @@ for side, label in sides:
     panel("Grip" + label, (arm - side * 0.05, 0.879, 0.04), (0.064, 0.091, 0.067), ink)
 finish("Suit")
 
+panel("Spine", (0, 1.272, -0.166), (0.311, 0.477, 0.158), rubber, 0.61)
+panel("Spine", (0, 1.27, -0.204), (0.296, 0.443, 0.128), slate)
+panel("Spine", (0, 1.236, -0.244), (0.246, 0.304, 0.084), blue)
+panel("Spine", (0, 1.36, -0.277), (0.209, 0.02, 0.02), ice)
+panel("Spine", (0, 1.153, -0.282), (0.197, 0.043, 0.022), ink)
+panel("Spine", (0, 1.153, -0.296), (0.055, 0.05, 0.019), amber)
+for side, label in sides:
+    panel("Spine", (side * 0.115, 1.272, -0.268), (0.021, 0.354, 0.019), ink)
+    panel("Spine", (side * 0.11, 1.39, -0.28), (0.033, 0.052, 0.012), amber)
+finish("Pack")
+
 for side, label in sides:
     joint = "Boot" + label
     leg = side * 0.12
@@ -226,6 +229,11 @@ for side, label in sides:
         panel(joint, (leg, height, 0), (0.15, 0.024, 0.205), amber)
     for forward in (-0.14, 0.221):
         panel(joint, (leg, 0.076, forward), (0.114, 0.102, 0.126), steel)
+finish("Boots")
+
+for side, label in sides:
+    joint = "Boot" + label
+    leg = side * 0.12
     start = len(vertices)
     for step in range(65):
         along = step / 32 - 1
@@ -242,7 +250,7 @@ for side, label in sides:
                 faces.append((first, first + 4, second + 4, second))
                 color = amber if step in (8, 9, 53, 54, 56) else ice if step in (10, 52) else blue
                 surfaces.append(color if edge == 1 else rubber if edge == 3 else steel)
-finish("Equipment")
+finish("Skis")
 
 for side, label in sides:
     loft("Grip" + label, (side * 0.235, 0.88, 0), [

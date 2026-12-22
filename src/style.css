@@ -82,7 +82,8 @@ kbd { font-family: var(--display); font-weight: 700; font-size: 13px; letter-spa
 .piste div { padding: var(--s2) var(--s4) var(--s2) var(--s3); }
 .piste b { display: block; font-family: var(--display); font-weight: 700; font-size: 24px; line-height: 1.05; letter-spacing: 0.01em; }
 .piste small { display: block; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-2); margin-top: 2px; }
-.mini { position: absolute; top: var(--s5); right: var(--s5); width: 230px; height: 230px; border-radius: 50%; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85), var(--shadow); }
+.mini { padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; transition: box-shadow 150ms ease-out; position: absolute; top: var(--s5); right: var(--s5); width: 230px; height: 230px; border-radius: 50%; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85), var(--shadow); }
+.mini:hover, .mini:focus-visible { outline: none; box-shadow: 0 0 0 5px var(--accent), var(--shadow); }
 .mini canvas { display: block; border-radius: 50%; }
 
 .speedo { position: absolute; left: var(--s5); bottom: var(--s5); background: var(--ink-80); border-radius: var(--r); padding: var(--s4) var(--s5) var(--s3); box-shadow: var(--shadow); }
@@ -160,16 +161,52 @@ kbd { font-family: var(--display); font-weight: 700; font-size: 13px; letter-spa
 
 /* ---------- pause et carte */
 .pause-box { display: flex; flex-direction: column; align-items: flex-start; min-width: 320px; }
-.map-wrap { width: min(94vw, 1200px); height: 90vh; display: flex; flex-direction: column; background: var(--ink); border-radius: var(--r); border: 1px solid var(--line); overflow: hidden; box-shadow: var(--shadow); }
-.map-head { display: flex; justify-content: space-between; align-items: baseline; padding: var(--s4) var(--s5) 0; }
-.map-head h2 { margin-bottom: var(--s3); }
-.map-head span { color: var(--text-2); font-size: 13px; }
-.map-view { flex: 1; position: relative; overflow: hidden; cursor: grab; }
-.map-view canvas { position: absolute; left: 0; top: 0; }
+.map-view { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none; }
+.map-view:active { cursor: grabbing; }
+#bigmap::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(180deg, rgba(8, 14, 22, 0.62) 0, rgba(8, 14, 22, 0) 190px), linear-gradient(0deg, rgba(8, 14, 22, 0.62) 0, rgba(8, 14, 22, 0) 130px); }
+.map-head { position: absolute; z-index: 2; left: var(--s6); top: var(--s5); pointer-events: none; }
+.map-head h2 { margin: 0; font-size: 44px; font-weight: 800; line-height: 1; }
+.map-head p { margin: var(--s2) 0 0; color: var(--text-2); }
+.map-close { position: absolute; z-index: 2; right: var(--s6); top: var(--s5); padding: var(--s2) var(--s4); background: var(--ink-80); border: 1px solid var(--line); border-radius: var(--r); font-family: var(--display); font-weight: 700; font-size: 18px; cursor: pointer; }
+.map-close:hover { border-color: var(--accent); }
+.map-foot { position: absolute; z-index: 2; left: var(--s6); right: var(--s6); bottom: var(--s5); display: flex; justify-content: space-between; align-items: end; gap: var(--s5); pointer-events: none; color: var(--text-2); font-size: 13px; }
+.map-legend { display: flex; gap: var(--s4); font-family: var(--display); font-weight: 600; font-size: 17px; color: var(--text); }
+.map-legend span::before { content: ''; display: inline-block; width: 20px; height: 5px; border-radius: 3px; background: var(--c); margin-right: var(--s2); vertical-align: 3px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35); }
+.tag { position: absolute; left: 0; top: 0; padding: 0 0 7px; border: 0; background: none; color: var(--text); white-space: nowrap; text-align: center; transition: opacity 160ms ease-out; pointer-events: none; }
+.tag b { display: block; font-family: var(--display); font-weight: 700; font-size: 16px; line-height: 1.15; }
+.tag small { display: none; font-size: 11px; opacity: 0.85; }
+.tag.off { opacity: 0; pointer-events: none !important; }
+button.tag { cursor: pointer; pointer-events: auto; }
+.tag.lift b { padding: 1px 8px 2px; background: var(--ink-80); border-radius: 4px; }
+.tag.lift:hover, .tag.lift.on { z-index: 3; }
+.tag.lift:hover b, .tag.lift.on b, .tag:focus-visible b { background: var(--accent); }
+.tag.peak { color: #14202e; text-shadow: 0 0 5px #fff, 0 0 5px #fff; }
+.tag.peak b::before { content: '▲ '; font-size: 10px; vertical-align: 2px; }
+.tag.peak small { display: block; font-variant-numeric: tabular-nums; }
+.tag.place b { font-size: 21px; font-weight: 800; text-transform: uppercase; text-shadow: 0 0 3px var(--ink), 0 0 12px var(--ink); }
+.tag.food { padding-bottom: 16px; z-index: 2; }
+.tag.food::after { content: ''; position: absolute; left: 50%; bottom: 7px; border: 9px solid transparent; border-top-color: var(--accent); border-bottom: 0; transform: translateX(-50%); }
+.tag.food b { padding: 6px 14px 0; background: var(--accent); border-radius: var(--r) var(--r) 0 0; font-size: 20px; color: #160a04; }
+.tag.food small { display: block; padding: 0 14px 7px; background: var(--accent); border-radius: 0 0 var(--r) var(--r); font-size: 12px; font-weight: 600; color: #160a04; opacity: 1; }
+.tag.food:hover b, .tag.food:hover small { background: #ff7a48; }
+.tag.me b { padding: 1px 9px 2px; background: #fff; color: var(--ink); border-radius: 999px; }
+
+/* ---------- à pied, au restaurant */
+.visit { position: absolute; left: var(--s5); bottom: var(--s5); display: grid; grid-template-columns: auto auto; align-items: center; gap: var(--s1) var(--s4); padding: var(--s3) var(--s5); background: var(--ink-80); border-radius: var(--r); box-shadow: var(--shadow); }
+.visit b { font-family: var(--display); font-weight: 700; font-size: 26px; line-height: 1; }
+.visit i { position: relative; width: 30px; height: 34px; border: 2px solid rgba(255, 255, 255, 0.85); border-top: 0; border-radius: 0 0 6px 6px; overflow: hidden; justify-self: end; }
+.visit u { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: #eda42f; border-top: 4px solid #fff6e2; }
+.visit.dry i { visibility: hidden; }
+.visit small { grid-column: 1 / -1; color: var(--text-2); font-size: 12px; line-height: 2; }
+#hud.walking > .speedo, #hud.walking > .piste, #hud.walking > #speedfx { display: none; }
 
 @media (max-width: 900px) {
   .spd b { font-size: 76px; }
   .mini { width: 160px; height: 160px; }
   .mini canvas { width: 160px; height: 160px; }
   .menu-col { padding: var(--s6); width: 100%; }
+}
+@media (max-width: 760px) {
+  .map-head h2 { font-size: 30px; }
+  .map-foot { flex-direction: column; align-items: start; gap: var(--s2); }
 }

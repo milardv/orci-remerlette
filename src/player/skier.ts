@@ -50,6 +50,9 @@ export class Skier {
     this.vel.set(0, 0, 0); this.heading = heading; this.edge = 0; this.airborne = false; this.fallen = 0;
   }
 
+  /** Tassement de la neige sous les skis : on flotte dans la poudreuse avec la vitesse. */
+  get press() { return 0.95 - 0.27 * this.powder * Math.min(1, this.speed / 14); }
+
   forward(out = new THREE.Vector3()) { return out.set(Math.sin(this.heading), 0, Math.cos(this.heading)); }
 
   update(dt: number, inp: SkiInput) {

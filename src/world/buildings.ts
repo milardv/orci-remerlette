@@ -28,6 +28,28 @@ function minRect(pts: [number, number][]) {
   return best;
 }
 
+/** Matelas de neige d'un toit à deux pans : bords ronds, débord, léger creux au vent. */
+function snowQuilt(L2: number, W2: number, h: number, seed: number) {
+  const thick = 0.5 + 0.25 * seed, out = 0.14, V = Math.max(2, Math.min(6, Math.round(L2 * 0.3)));
+  const pos: number[] = [], idx: number[] = [];
+  const round = (d: number) => Math.sqrt(1 - (1 - Math.min(1, d / 0.6)) ** 2);
+  const total = 2 * (L2 + out), along: number[] = [0, 0.1, 0.4];
+  for (let k = 1; k < V; k++) along.push(0.4 + (total - 0.8) * k / V);
+  along.push(total - 0.4, total - 0.1, total);
+  const across = [-1, -0.98, -0.9, -0.45, -0.1, 0.1, 0.45, 0.9, 0.98, 1];
+  for (const a of along) for (const u of across) {
+    const x = u * (W2 + out), e = round(Math.min(W2 + out - Math.abs(x), a, total - a));
+    const ridge = Math.sqrt(x * x + 0.5) - 0.5;
+    const wave = 0.1 * Math.sin(a * 0.9 + seed * 20) * Math.cos(x * 0.8 + seed * 9);
+    pos.push(x, h * (1 - (ridge * e + Math.abs(x) * (1 - e)) / W2) + e * (thick + wave) - (1 - e) * 0.06, a - L2 - out);
+  }
+  const n = across.length;
+  for (let i = 0; i < along.length - 1; i++) for (let j = 0; j < n - 1; j++) { const a = i * n + j; idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+
 function style(b: Building, area: number): number {
   if (b.light) return 3;                         // construction légère : bois brut
   if (b.roof > 0 && area < 260) return 0;        // chalet
@@ -36,19 +58,20 @@ function style(b: Building, area: number): number {
 }
 
 export class Buildings {
-  readonly mesh: THREE.Mesh;
+  readonly mesh = new THREE.Group();              // un maillage par secteur, écarté s'il est hors champ
   private grid = new Map<number, number[]>();
-  private polys: { pts: [number, number][]; minx: number; maxx: number; minz: number; maxz: number; top: number }[] = [];
+  private polys: { pts: [number, number][]; minx: number; maxx: number; minz: number; maxz: number; top: number; index: number }[] = [];
 
-  constructor(L: Loaded) {
-    const parts: THREE.BufferGeometry[] = [];
+  constructor(L: Loaded, detailed: Set<number>) {
+    const sectors = new Map<string, THREE.BufferGeometry[]>();
+    let parts: THREE.BufferGeometry[] = [];
     const terminals = L.world.lifts.filter(l => l.occupancy > 1).flatMap(l => {
       const a = l.pts[0], b = l.pts[l.pts.length - 1];
       const dir = new THREE.Vector2(b[0] - a[0], b[2] - a[2]).normalize();
       return [a, b].flatMap(([x, , z]) => [-3, 0, 3].map(offset =>
         new THREE.Vector2(x - offset * dir.y, z + offset * dir.x)));
     });
-    for (const b of L.world.buildings) {
+    for (const [index,b] of L.world.buildings.entries()) {
       let pts = b.pts.slice();
       // sens anti-horaire vu du dessus (x est, z sud)
       let s = 0; for (let i = 0; i < pts.length; i++) { const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length]; s += x0 * z1 - x1 * z0; }
@@ -67,6 +90,17 @@ export class Buildings {
       const mat = b.mat && /^\d\d$/.test(b.mat) ? +b.mat : 0;
       const shop = b.use === 'Commercial et services' ? 1 : 0;
       const info = [mat, shop, fh];
+      let minx = Infinity, maxx = -Infinity, minz = Infinity, maxz = -Infinity;
+      for (const [x, z] of pts) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); minz = Math.min(minz, z); maxz = Math.max(maxz, z); }
+      const id = this.polys.length;
+      this.polys.push({ pts, minx, maxx, minz, maxz, top: top + b.roof, index });
+      for (let gx = Math.floor(minx / 25); gx <= Math.floor(maxx / 25); gx++) for (let gz = Math.floor(minz / 25); gz <= Math.floor(maxz / 25); gz++) {
+        const k = ((gx + 1000) << 16) | (gz + 1000); let a = this.grid.get(k); if (!a) this.grid.set(k, a = []); a.push(id);
+      }
+      if (detailed.has(index)) continue;
+      const sector = Math.floor(minx / 700) + ',' + Math.floor(minz / 700);
+      if (!sectors.has(sector)) sectors.set(sector, []);
+      parts = sectors.get(sector)!;
       const pos: number[] = [], uvw: number[] = [], sty: number[] = [], inf: number[] = [];
       const add = (geo: THREE.BufferGeometry, styleId: number) => {
         const n = geo.attributes.position.count;
@@ -145,6 +179,9 @@ export class Buildings {
         roof.translate(r.cx, top - 0.25, r.cz);
         roof = roof.toNonIndexed();
         roof.deleteAttribute('uv');
+        const quilt = snowQuilt(L2, W2, h, (index * 0.618) % 1);
+        quilt.rotateY(-(r.a + (long ? 0 : Math.PI / 2)) + Math.PI / 2).translate(r.cx, top - 0.25, r.cz);
+        add(quilt, 10);
       } else {
         const contour = pts.map(([x, z]) => new THREE.Vector2(x, z));
         const tris = THREE.ShapeUtils.triangulateShape(contour, []);
@@ -153,18 +190,12 @@ export class Buildings {
         roof = new THREE.BufferGeometry();
         roof.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
         roof.computeVertexNormals();
+        const slab = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z))),
+          { depth: 0.25 + 0.2 * ((index * 0.618) % 1), bevelEnabled: true, bevelThickness: 0.24, bevelSize: 0.24, bevelOffset: -0.08, bevelSegments: 3 });
+        add(slab.rotateX(-Math.PI / 2).translate(0, top + 0.2, 0), 10);
       }
       add(roof, 9);
-
-      let minx = Infinity, maxx = -Infinity, minz = Infinity, maxz = -Infinity;
-      for (const [x, z] of pts) { minx = Math.min(minx, x); maxx = Math.max(maxx, x); minz = Math.min(minz, z); maxz = Math.max(maxz, z); }
-      const id = this.polys.length;
-      this.polys.push({ pts, minx, maxx, minz, maxz, top: top + b.roof });
-      for (let gx = Math.floor(minx / 25); gx <= Math.floor(maxx / 25); gx++) for (let gz = Math.floor(minz / 25); gz <= Math.floor(maxz / 25); gz++) {
-        const k = ((gx + 1000) << 16) | (gz + 1000); let a = this.grid.get(k); if (!a) this.grid.set(k, a = []); a.push(id);
-      }
     }
-    const g = mergeGeometries(parts, false)!;
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.85 });
     const half = L.near.half, lightTex = L.tex.light;
     mat.onBeforeCompile = (sh) => {
@@ -189,7 +220,10 @@ void main() {`)
           gRough = 0.85; gMetal = 0.0;
           vec3 col;
           float st = floor(vStyle + 0.5);
-          if (st > 8.0) {
+          if (st > 9.5) {
+            col = vec3(0.92, 0.945, 0.98) * (0.94 + 0.08 * noise(vWP.xz * 0.9 + vWP.y));
+            gRough = 0.8;
+          } else if (st > 8.0) {
             // toit enneigé, rive sombre
             float n = noise(vWP.xz * 0.7);
             col = vec3(0.93, 0.95, 0.98) * (0.95 + 0.05 * n);
@@ -252,16 +286,20 @@ void main() {`)
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gMetal;')
         .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= gSun; reflectedLight.directSpecular *= gSun;');
     };
-    this.mesh = new THREE.Mesh(g, mat);
-    this.mesh.castShadow = true; this.mesh.receiveShadow = true;
+    for (const list of sectors.values()) {
+      const mesh = new THREE.Mesh(mergeGeometries(list, false)!, mat);
+      mesh.castShadow = mesh.receiveShadow = true;
+      this.mesh.add(mesh);
+    }
   }
 
-  /** Repousse un point hors des bâtiments. Renvoie la normale de sortie si collision. */
-  collide(p: THREE.Vector3, r: number): THREE.Vector3 | null {
+  /** Repousse un point hors des bâtiments (sauf except, indice IGN). Renvoie la normale de sortie si collision. */
+  collide(p: THREE.Vector3, r: number, except = -1): THREE.Vector3 | null {
     const k = ((Math.floor(p.x / 25) + 1000) << 16) | (Math.floor(p.z / 25) + 1000);
     const ids = this.grid.get(k); if (!ids) return null;
     for (const id of ids) {
       const b = this.polys[id];
+      if (b.index === except) continue;
       if (p.x < b.minx - r || p.x > b.maxx + r || p.z < b.minz - r || p.z > b.maxz + r || p.y > b.top) continue;
       // point dans le polygone ?
       let inside = false; const pts = b.pts;

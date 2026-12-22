@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { Clouds } from './clouds';
 
 /** Ciel de février par grand beau, soleil, lumière d'ambiance et brume bleutée. */
 export class Atmosphere {
   readonly sun: THREE.DirectionalLight;
   readonly sky: Sky;
   readonly sunDir: THREE.Vector3;
+  readonly clouds: Clouds;
   private target = new THREE.Object3D();
 
-  constructor(scene: THREE.Scene, sunDir: [number, number, number], shadowSize: number) {
+  constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer, sunDir: [number, number, number], shadowSize: number) {
     this.sunDir = new THREE.Vector3(...sunDir).normalize();
     this.sky = new Sky();
     this.sky.scale.setScalar(200000);
@@ -17,9 +19,10 @@ export class Atmosphere {
     u.mieCoefficient.value = 0.0016;
     u.mieDirectionalG.value = 0.86;
     u.sunPosition.value.copy(this.sunDir);
-    // grand beau : quelques nuages d'altitude seulement
-    if (u.cloudCoverage) { u.cloudCoverage.value = 0.16; u.cloudDensity.value = 0.25; u.cloudScale.value = 0.00025; }
-    scene.add(this.sky);
+    // les nuages ont leur propre calque, plus détaillé
+    if (u.cloudCoverage) { u.cloudCoverage.value = 0; u.cloudDensity.value = 0; }
+    this.clouds = new Clouds(renderer, this.sunDir);
+    scene.add(this.sky, this.clouds.mesh);
 
     scene.add(new THREE.HemisphereLight(0xc0d9ff, 0xe2e6ef, 2.15));
 
@@ -49,6 +52,6 @@ export class Atmosphere {
     this.target.position.set(x, y, z);
     this.sun.position.set(x + this.sunDir.x * 400, y + this.sunDir.y * 400, z + this.sunDir.z * 400);
     this.sky.position.set(p.x, 0, p.z);
-    const u = this.sky.material.uniforms; if (u.time) u.time.value = performance.now() / 1000;
+    this.clouds.update(p, performance.now() / 1000);
   }
 }

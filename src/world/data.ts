@@ -52,7 +52,7 @@ export class HeightField {
 }
 
 export interface Loaded {
-  world: World; near: HeightField; far: HeightField; trees: Float32Array;
+  world: World; near: HeightField; far: HeightField; trees: Float32Array; rocks: Float32Array;
   tex: { splat: THREE.Texture; light: THREE.Texture; normal: THREE.Texture; ortho: THREE.Texture; orthoFar: THREE.Texture; farNormal: THREE.Texture };
 }
 
@@ -69,14 +69,17 @@ export async function loadWorld(onProgress: (f: number, label: string) => void):
     t.minFilter = THREE.LinearMipmapLinearFilter; res(t); step(f);
   }, undefined, rej));
   const world: World = await (await fetch(base + 'world.json')).json(); step('carte des pistes');
-  const [nearD, farD, trees, splat, light, normal, ortho, orthoFar, farNormal] = await Promise.all([
+  const [nearD, farD, forest, plants, rocks, splat, light, normal, ortho, orthoFar, farNormal] = await Promise.all([
     bin(world.near.file).then(d => { step('relief IGN'); return d; }),
     bin(world.far.file),
-    bin('trees.bin'),
+    bin('trees.bin'), bin('plants.bin'), bin('rocks.bin'),
     tex('splat.png'), tex('light.png'), tex('normal.png'), tex('ortho.jpg', true), tex('ortho-far.jpg', true), tex('far-normal.png'),
   ]);
+  // forêt relevée sur l'orthophoto, puis arbres et buissons ajoutés (tools/nature_place.py)
+  const trees = new Float32Array(forest.length + plants.length);
+  trees.set(forest); trees.set(plants, forest.length);
   return {
-    world, trees,
+    world, trees, rocks,
     near: new HeightField(nearD, world.near.n, world.near.size),
     far: new HeightField(farD, world.far.n, world.far.size),
     tex: { splat, light, normal, ortho, orthoFar, farNormal },

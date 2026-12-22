@@ -58,11 +58,31 @@ export interface LiftRuntime {
   mult: number;
   mesh?: THREE.InstancedMesh;
   mesh2?: THREE.InstancedMesh;
+  /** silhouettes lointaines des sièges et des cabines */
+  far?: THREE.InstancedMesh;
+  far2?: THREE.InstancedMesh;
   /** garde-corps des sièges, animés */
   bars?: THREE.InstancedMesh;
   /** abscisse d'embarquement sur la montée */
   sBoard: number;
   right: THREE.Vector3;
+}
+
+const FAR = 330;   // au-delà, sièges et cabines sont réduits à deux boîtes
+
+/** Silhouette d'un véhicule vu de loin : tige et caisse, à la teinte moyenne du modèle. */
+function silhouette(geo: THREE.BufferGeometry, share: number) {
+  geo.computeBoundingBox();
+  const { min, max } = geo.boundingBox!, body = (max.y - min.y) * share, color = geo.attributes.color;
+  const mean = [0, 1, 2].map(k => { let sum = 0; for (let i = 0; i < color.count; i++) sum += color.array[i * color.itemSize + k]; return sum / color.count / (color.normalized ? 255 : 1); });
+  const out = mergeGeometries([
+    new THREE.BoxGeometry((max.x - min.x) * 0.94, body, (max.z - min.z) * 0.7).translate((min.x + max.x) / 2, min.y + body / 2, (min.z + max.z) / 2),
+    new THREE.BoxGeometry(0.16, max.y - min.y - body, 0.16).translate(0, (max.y + min.y + body) / 2, 0),
+  ])!;
+  out.deleteAttribute('uv');
+  const n = out.attributes.position.count, data = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) data.set(mean, i * 3);
+  return out.setAttribute('color', new THREE.BufferAttribute(data, 3));
 }
 
 const BAR_PIVOT = new THREE.Vector3(0, -1.55, -0.2);
@@ -138,6 +158,7 @@ export class LiftSystem {
     const stationParts: THREE.BufferGeometry[] = [];
     const cablePts: number[] = [];
 
+    const distant = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
     for (const d of L.world.lifts) {
       const kind = liftKind(d.type);
       const label = LIFT_LABEL[d.type] ?? 'Remontée';
@@ -303,7 +324,9 @@ export class LiftSystem {
           rt.bars = new THREE.InstancedMesh(geometry('Bar' + 6), paint, carriers - nc);
         } else rt.mesh = new THREE.InstancedMesh(geometry('Platter'), paint, carriers);
         if (kind === 'chair') rt.bars = new THREE.InstancedMesh(geometry('Bar' + d.occupancy), paint, carriers);
-        for (const m of [rt.mesh, rt.mesh2, rt.bars]) if (m) { m.castShadow = false; m.frustumCulled = false; this.group.add(m); }
+        if (rt.bars) rt.far = new THREE.InstancedMesh(silhouette(rt.mesh.geometry, 0.36), distant, carriers);
+        if (rt.mesh2) rt.far2 = new THREE.InstancedMesh(silhouette(rt.mesh2.geometry, 0.62), distant, rt.mesh2.count);
+        for (const m of [rt.mesh, rt.mesh2, rt.bars, rt.far, rt.far2]) if (m) { m.castShadow = false; m.frustumCulled = false; this.group.add(m); }
       }
       if (kind === 'drag') rt.cable = cable;
       this.lifts.push(rt);
@@ -347,11 +370,13 @@ export class LiftSystem {
       if (!l.mesh) continue;
       const near = l.board.distanceTo(focus) < 3500 || l.exit.distanceTo(focus) < 3500;
       l.mesh.visible = near;
+      if (l.far) l.far.visible = near;
+      if (l.far2) l.far2.visible = near;
       if (l.mesh2) l.mesh2.visible = near;
       if (l.bars) l.bars.visible = near;
       if (!near) continue;
       const loop = l.up.length + l.down.length;
-      let i1 = 0, i2 = 0;
+      let i1 = 0, i2 = 0, f1 = 0, f2 = 0;
       for (let i = 0; i < l.carriers; i++) {
         const s = this.carrierS(l, i);
         this.carrierAt(l, s, this.tmp, this.dir);
@@ -366,7 +391,9 @@ export class LiftSystem {
         }
         this.m.compose(this.tmp, this.q, this.s);
         this.s.y = 1;
-        if (l.mesh2 && i % 3 === 0) l.mesh2.setMatrixAt(i1++, this.m);
+        if (l.far && this.tmp.distanceToSquared(focus) > FAR ** 2) {
+          if (l.far2 && i % 3 === 0) l.far2.setMatrixAt(f1++, this.m); else l.far.setMatrixAt(f2++, this.m);
+        } else if (l.mesh2 && i % 3 === 0) l.mesh2.setMatrixAt(i1++, this.m);
         else {
           if (l.bars) {
             // garde-corps levé en gare, baissé en ligne
@@ -382,6 +409,8 @@ export class LiftSystem {
       l.mesh.count = i2;
       if (l.bars) l.bars.count = i2;
       if (l.mesh2) l.mesh2.count = i1;
+      if (l.far) { l.far.count = f2; l.far.instanceMatrix.needsUpdate = true; }
+      if (l.far2) { l.far2.count = f1; l.far2.instanceMatrix.needsUpdate = true; }
       l.mesh.instanceMatrix.needsUpdate = true;
       if (l.mesh2) l.mesh2.instanceMatrix.needsUpdate = true;
       if (l.bars) l.bars.instanceMatrix.needsUpdate = true;
