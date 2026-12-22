@@ -31,9 +31,11 @@ import { SnowTracks } from './player/tracks';
 import type { Rest } from './player/gear';
 import { Visit, type Prompt } from './player/visit';
 import { Tow } from './player/tow';
-import { SPIN_IDS, STYLE_IDS, Tricks, trickName } from './player/tricks';
+import { Gesture } from './player/gesture';
+import { Tricks } from './player/tricks';
 import { Crew } from './ui/crew';
 import { Form, type Cue } from './player/form';
+import { Compass } from './ui/compass';
 import { TOUCH, TouchPad, type PadMode } from './ui/touch';
 import { installable } from './ui/install';
 import type { Local } from './net/friends';
@@ -72,7 +74,7 @@ class Game {
   snow!: SnowCover; tracks!: SnowTracks;
   crew!: Crew; private pad: TouchPad | null = null; private promptKey = ''; private partyFrom: State = 'menu';
   private lift = 0;               // hauteur des skis dans la couche de neige
-  private tricks = new Tricks();
+  private tricks = new Tricks(); private gesture = new Gesture(); private compass!: Compass;
   private form = new Form((x, z) => this.L.near.height(x, z) + this.snow.surface(x, z, 0));
   private still = 0;              // temps passé à l'arrêt, skis aux pieds
   private jumpReadout = 0;
@@ -202,6 +204,8 @@ class Game {
     this.crew.onVisit = f => this.join(f);
     this.map.mates = () => this.crew.marks;
     this.crew.focus = () => { this.input.clear(); this.pad?.release(); };
+    this.compass = new Compass(); this.compass.press = TOUCH ? 'Appui' : keyLabel(settings.bindings.jump[0]);
+    (TOUCH ? $('touch') : $('freestyle')).append(this.compass.el);
     if (TOUCH) {
       this.pad = new TouchPad(this.input, $('touch'));
       document.addEventListener('visibilitychange', () => { if (document.hidden) { if (this.state === 'play') this.setState('pause'); } else void this.pad!.awake(); });
@@ -294,7 +298,7 @@ class Game {
     if (this.mode === 'drone') this.stopDrone();
     this.slalom.reset(race);
     const parkStart = x === this.park.start.x && z === this.park.start.z;
-    this.tricks.reset();
+    this.tricks.reset(); this.gesture.reset();
     this.air = this.still = 0;
     this.jumpReadout = 0;
     if (this.ride) this.ride.lift.mult = 1;
@@ -402,6 +406,7 @@ class Game {
   applySettings() {
     $('flight-keys').innerHTML = `${kbd('forward')}${kbd('brake')} avancer / reculer · ${kbd('left')}${kbd('right')} tourner · ${kbd('jump')} monter · ${kbd('tuck')} descendre<br>Glisser pour regarder · ${kbd('fast')} accélérer · ${kbd('camera')} caméra · ${kbd('drone')} reprendre le ski`;
     this.audio.applyVolumes();
+    if (this.compass && !TOUCH) this.compass.press = keyLabel(settings.bindings.jump[0]);
     if (this.atmo) this.atmo.sun.castShadow = settings.shadows;
     if (!settings.adaptive || this.pixelScale > maxScale()) this.setScale(maxScale());
     $('ride-hint').innerHTML = `${kbd('fast')} accélérer · ${kbd('skip')} arriver en haut · glisser la souris : regarder autour`;
@@ -469,7 +474,7 @@ class Game {
       slider('Vitesse du regard', 'mouseSens', 0.2, 3, 0.05, pct);
       slider('Réactivité de la direction', 'steerSens', 0.5, 2, 0.05, pct);
       toggle('Manche à droite (gaucher)', 'touchSwap');
-      hint('Manche : gauche et droite pour virer, vers le haut pour pousser, à fond pour le schuss ou courir, vers le bas pour freiner. Glisse ailleurs sur l\'écran pour regarder, écarte deux doigts pour rapprocher la caméra. En l\'air, les boutons deviennent des figures : appuie pour les rotations, maintiens pour les autres.');
+      hint('Manche : gauche et droite pour virer, vers le haut pour pousser, à fond pour le schuss ou courir, vers le bas pour freiner. Glisse ailleurs sur l\'écran pour regarder, écarte deux doigts pour rapprocher la caméra. En l\'air, glisse le pouce droit vers une figure, laisse-le posé pour une pose, ou touche brièvement pour une figure automatique.');
     } else if (tab === 'keys') {
       slider('Réactivité de la direction', 'steerSens', 0.5, 2, 0.05, pct);
       const t = document.createElement('table'); t.className = 'keys';
@@ -502,7 +507,7 @@ class Game {
       const reset = document.createElement('button'); reset.className = 'link'; reset.textContent = 'Rétablir les touches par défaut';
       reset.onclick = () => { resetBindings(); this.buildOptions('keys'); };
       body.append(reset);
-      hint('Cliquer une touche puis appuyer sur la nouvelle ; Retour efface, Échap annule. Manette : stick gauche, gâchette droite (schuss), gauche (frein), A sauter, B remontée, X bâtons, stick droit caméra, croix bas chausser. En vol : X, B, Y et clic du stick droit pour les rotations, A et croix pour les figures tenues.');
+      hint('Cliquer une touche puis appuyer sur la nouvelle ; Retour efface, Échap annule. Manette : stick gauche, gâchette droite (schuss), gauche (frein), A sauter, B remontée, X bâtons, stick droit caméra, croix bas chausser. En vol : X, B, Y et clic du stick droit pour les rotations, A et croix pour les figures tenues. Au clavier, pendant un grand saut, les touches de direction lancent les rotations (deux ensemble : Cork 720) ; la touche de saut, tenue, fait une pose que les directions changent ; brève, elle laisse le jeu choisir.');
     } else {
       slider('Volume général', 'master', 0, 1, 0.05, pct);
       slider('Effets (glisse, vent, remontées)', 'sfx', 0, 1.5, 0.05, pct);
@@ -677,7 +682,8 @@ class Game {
 
   private freestyle(dt: number, wasFlying: boolean) {
     const sk = this.skier, tr = this.tricks, inPark = this.park.contains(sk.pos.x, sk.pos.z);
-    const landing = tr.update(dt, sk, this.input, wasFlying);
+    this.gesture.update(dt, sk, this.input, tr);
+    const landing = tr.update(dt, sk, this.input, this.gesture, wasFlying);
     if (tr.started) this.audio.play(tr.started === 'grab' ? 'ski-grab' : 'swing', tr.started === 'grab' ? 0.8 : 0.5, 0.95 + Math.random() * 0.2);
     if (wasFlying && !sk.airborne) this.jumpReadout = 3;
     if (landing) {
@@ -685,14 +691,13 @@ class Game {
       if (landing.score >= 800 && (inPark || this.crowd.nearest < 40)) this.audio.play('cheer', 0.55);
     }
     const hud = $('freestyle');
-    const show = sk.airborne || inPark;
+    const flying = this.gesture.open, show = flying || inPark || tr.label !== '';
     hud.classList.toggle('hidden', !show);
-    if (!show) { this.trickHud = ''; return; }
-    const list = (ids: readonly Action[]) => ids.map(id => `<span>${kbd(id)} ${trickName(id as 'spin')}</span>`).join('');
-    const html = tr.label ? `<b>${tr.label}</b>` : `<b>${fmt(tr.points)} pts</b><div>${list(SPIN_IDS)}</div><div>${list(STYLE_IDS)}</div>`;
-    if (html !== this.trickHud) hud.innerHTML = this.trickHud = html;
+    if (!show) return;
+    const text = tr.label || `${fmt(tr.points)} pts`, title = hud.firstElementChild!;
+    if (title.textContent !== text) title.textContent = text;
+    this.compass.update(tr.spin, tr.style, (this.gesture.style ?? tr.style) !== null, id => !flying || this.gesture.fits(id, sk, tr));
   }
-  private trickHud = '';
 
   updatePlay(dt: number) {
     const inp = this.input, sk = this.skier;
@@ -722,7 +727,8 @@ class Game {
     if (this.mode === 'ski') {
       const wasFallen = sk.fallen > 0;
       const wasFlying = sk.airborne;
-      sk.update(dt, inp);
+      const ski = this.gesture.steer(inp);
+      sk.update(dt, ski);
       this.freestyle(dt, wasFlying);
       const result = this.slalom.update(dt, sk.pos);
       if (result) this.audio.play(result === 'miss' ? 'click' : 'gate', 0.55);
@@ -761,7 +767,7 @@ class Game {
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
       const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(f.x, f.z));
       this.avatar.root.quaternion.copy(q.multiply(yaw));
-      this.form.update(this.t, dt, sk, inp, this.avatar.root, this.audio.lead);
+      this.form.update(this.t, dt, sk, this.gesture.steer(inp), this.avatar.root, this.audio.lead);
       for (const c of this.form.cues) this.sound(c);
       for (const tip of this.form.touched) this.fx.puff(tip, 5);
       this.tricks.apply(this.avatar.root);
@@ -821,7 +827,7 @@ class Game {
   private get padMode(): PadMode {
     if (this.mode === 'drone' || this.mode === 'walk') return this.mode;
     if (this.ride) return this.ride.phase === 'approach' ? 'wait' : this.ride.tow ? 'tow' : 'chair';
-    return this.skier.airborne && this.skier.airTime > 0.08 ? 'air' : 'ski';
+    return this.gesture.open ? 'air' : 'ski';
   }
 
   /** Déchausse sur place ; près du restaurant, les skis finissent plantés, ailleurs sur l'épaule. */

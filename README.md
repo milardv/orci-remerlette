@@ -57,7 +57,7 @@ Les navigateurs se parlent directement (WebRTC, `src/net/`), sans serveur de jeu
 
 ## Téléphone et tablette
 
-Manche flottant à gauche (vers le haut pour pousser, à fond pour le schuss ou courir, vers le bas pour freiner), boutons à droite selon la situation : saut et frein à ski, figures en l'air, lâcher sur un téléski, monter et descendre pour le drone. L'invite orange est elle-même un bouton. Glisser ailleurs tourne la caméra, écarter deux doigts la rapproche. Taille, opacité et côté du manche se règlent dans Options > Commandes (`src/ui/touch.ts`).
+Manche flottant à gauche (vers le haut pour pousser, à fond pour le schuss ou courir, vers le bas pour freiner), boutons à droite selon la situation : saut et frein à ski, boussole des figures en l'air, lâcher sur un téléski, monter et descendre pour le drone. L'invite orange est elle-même un bouton. Glisser ailleurs tourne la caméra, écarter deux doigts la rapproche. Taille, opacité et côté du manche se règlent dans Options > Commandes (`src/ui/touch.ts`).
 
 Le jeu s'installe sur l'écran d'accueil (menu > Installer ; sur iPhone, Partager > Sur l'écran d'accueil) et se lance alors en plein écran. Après une première visite il fonctionne sans réseau, sauf les parties entre amis : `src/sw.js` garde les fichiers, chacun demandé avec l'empreinte de son contenu (`vite.config.ts`). Icône : `tools/icon.svg`.
 
@@ -97,8 +97,19 @@ Autour du joueur, un maillage fin donne son relief à la couche de neige : bosse
 
 **Skier → Snowpark · Freestyle** : trois tremplins aménagés pour le jeu près du téléski Snowpark. Garde le cap entre les fanions pour décoller automatiquement. Plus de 300 grosses bosses (trait et fanions bleus) sont aussi posées au bord des pistes (`src/world/kickers.ts`). Les figures marchent aussi sur tous les autres sauts.
 
-- Rotations, à finir avant de toucher la neige : X 360°, B salto arrière, N salto avant, H Cork 720. Redemander une rotation en fin de tour l'enchaîne.
-- Figures tenues, à relâcher avant la réception : J mute grab, K aigle écarté, L daffy, U superman. Elles rapportent plus en les tenant longtemps et se combinent avec une rotation.
+Pendant un saut assez long (0,75 s estimées), la direction choisit la figure et n'oriente plus le skieur (`src/player/gesture.ts`) :
+
+| | Clavier | Doigt |
+|---|---|---|
+| Salto avant, salto arrière, 360° | ↑, ↓, ← ou → | glisser le pouce dans cette direction |
+| Cork 720 | deux flèches en diagonale | glisser en diagonale |
+| Mute grab | tenir Espace | laisser le pouce posé |
+| Superman, aigle écarté, daffy | Espace tenu et ↑, ↓, ← ou → | pouce posé puis glissé |
+| Figure automatique | Espace bref | appui bref |
+
+- Une direction donnée jusqu'à 0,25 s avant le décollage compte. La boussole (`src/ui/compass.ts`) grise les rotations qui n'ont plus le temps de finir : elles ne partent pas. Sur un saut court, une rotation tourne jusqu'à 30 % plus vite.
+- Les poses se relâchent seules avant la neige, rapportent plus en les tenant longtemps et se combinent avec une rotation. Redemander une rotation en fin de tour l'enchaîne.
+- Touches directes et manette : X 360°, B salto arrière, N salto avant, H Cork 720 ; à tenir : J mute grab, K aigle écarté, L daffy, U superman. Elles lancent la rotation même si le temps manque.
 
 Le score est la somme des points multipliée par le nombre de figures réussies à la réception (`src/player/tricks.ts`). R relance la descente.
 

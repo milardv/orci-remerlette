@@ -38,6 +38,7 @@ export class Skier {
   period = 0.85;               // durée d'une poussée sur les bâtons (s)
   slip = 0;                    // glissement latéral (m/s), > 0 vers la gauche des skis
   clearance = 0;               // hauteur au-dessus de la neige en vol
+  airLeft = 0;                 // temps de vol restant estimé (s)
   impact = 0;                  // force de la dernière réception (0..1)
   popped = 0;                  // impulsion de saut récente (animation)
   maxSpeed = 0; distance = 0; drop = 0;
@@ -50,7 +51,7 @@ export class Skier {
   place(x: number, z: number, heading: number) {
     this.pos.set(x, this.env.hf.height(x, z), z);
     this.stride = 0; this.polePhase = -1;
-    this.slip = this.skid = this.carveLoad = this.clearance = 0; this.stepping = false;
+    this.slip = this.skid = this.carveLoad = this.clearance = this.airLeft = 0; this.stepping = false;
     this.airTime = this.jumpCharge = this.landed = this.crashed = this.popped = this.speed = this.drop = 0;
     this.vel.set(0, 0, 0); this.heading = heading; this.edge = 0; this.airborne = false; this.fallen = 0;
   }
@@ -69,8 +70,24 @@ export class Skier {
     if (this.polePhase < 0) this.stamina = Math.min(1, this.stamina + dt * (this.speed < 1 ? 0.16 : 0.1));
     this.crashed = Math.max(0, this.crashed - dt);
     for (let i = 0; i < steps; i++) this.step(h, inp);
+    this.airLeft = this.airborne ? this.flightLeft() : 0;
     this.speed = this.vel.length();
     this.maxSpeed = Math.max(this.maxSpeed, this.speed);
+  }
+
+  /** Suit la trajectoire jusqu'à la neige. */
+  private flightLeft() {
+    const { hf } = this.env, h = 0.04, k = 0.5 * RHO * THREE.MathUtils.lerp(0.55, 0.26, this.tuckAmt) / MASS;
+    let { x, y, z } = this.pos, { x: u, y: v, z: w } = this.vel, above = y - hf.height(x, z);
+    for (let t = 0; t < 6; t += h) {
+      const drag = 1 - k * Math.hypot(u, v, w) * h;
+      v -= G * h; u *= drag; v *= drag; w *= drag;
+      x += u * h; y += v * h; z += w * h;
+      const d = y - hf.height(x, z);
+      if (d <= 0) return t + h * above / Math.max(1e-4, above - d);
+      above = d;
+    }
+    return 6;
   }
 
   private step(dt: number, inp: SkiInput) {

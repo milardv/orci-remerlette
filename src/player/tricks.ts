@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Input } from '../input';
+import type { Gesture } from './gesture';
 import type { Skier } from './skier';
 
 const { smoothstep, clamp } = THREE.MathUtils;
@@ -21,6 +22,10 @@ const STYLES = {
 export type Spin = keyof typeof SPINS;
 export type Style = keyof typeof STYLES;
 export const SPIN_IDS = Object.keys(SPINS) as Spin[], STYLE_IDS = Object.keys(STYLES) as Style[];
+/** Un saut court se tourne plus vite, jusqu'à 70 % de la durée normale. */
+const QUICK = 0.7, SPARE = 0.06;
+/** Temps de vol nécessaire pour finir une rotation (s). */
+export const airFor = (id: Spin) => SPINS[id].time * QUICK + SPARE;
 export const trickName = (id: Spin | Style) => (id in SPINS ? SPINS[id as Spin] : STYLES[id as Style]).name;
 
 const CORK = new THREE.Vector3(0.35, 0.8, -0.5).normalize(), HIPS = 0.85;
@@ -36,6 +41,7 @@ export class Tricks {
   readonly weight: Record<Style, number> = { grab: 0, eagle: 0, daffy: 0, superman: 0 };
   /** Figure commencée à cette image, pour le son. */
   started: Spin | Style | null = null;
+  private time = 1;           // durée de la rotation en cours (s)
   private queued: Spin | null = null;
   private held = 0;
   private combo: { name: string; points: number }[] = [];
@@ -56,24 +62,34 @@ export class Tricks {
     return parts.join(' · ');
   }
 
-  update(dt: number, sk: Skier, inp: Input, wasFlying: boolean): Landing | null {
+  /** Temps restant de la rotation en cours (s). */
+  get spinLeft() { return this.spin ? (1 - this.rotation) * this.time : 0; }
+  canTurnInto(id: Spin) { return id === 'cork' && this.spin !== null && this.spin !== 'cork' && this.rotation * this.time < 0.13; }
+  private begin(id: Spin, sk: Skier) { this.spin = this.started = id; this.time = clamp(sk.airLeft - SPARE, SPINS[id].time * QUICK, SPINS[id].time); }
+
+  update(dt: number, sk: Skier, inp: Input, gesture: Gesture, wasFlying: boolean): Landing | null {
     this.started = null;
     let result: Landing | null = null;
     if (sk.airborne) {
-      const asked = SPIN_IDS.find(id => inp.hit(id));
-      if (asked && !this.spin) { this.spin = this.started = asked; this.rotation = 0; }
+      const asked = gesture.spin ?? SPIN_IDS.find(id => inp.hit(id));
+      if (asked && this.canTurnInto(asked)) { const elapsed = this.rotation * this.time; this.begin(asked, sk); this.rotation = elapsed / this.time; }
+      else if (asked && !this.spin) { this.begin(asked, sk); this.rotation = 0; }
       else if (asked && this.rotation > 0.45) this.queued = asked;
       if (this.spin) {
         const s = SPINS[this.spin];
-        this.rotation += dt / s.time;
+        this.rotation += dt / this.time;
         if (this.rotation >= 1) {
           this.combo.push(s);
-          this.spin = this.queued; this.started ??= this.queued; this.queued = null; this.rotation = 0;
+          this.spin = null; this.rotation = 0;
+          if (this.queued) this.begin(this.queued, sk);
+          this.queued = null;
         }
       }
-      if (this.style && !inp.held(this.style)) this.release();
-      if (!this.style && sk.airTime > 0.1) {
-        const style = STYLE_IDS.find(id => inp.held(id));
+      // la pose se relâche d'elle-même avant la neige
+      const wanted = gesture.style ?? STYLE_IDS.find(id => inp.held(id));
+      if (this.style && (wanted !== this.style || sk.airLeft < 0.25)) this.release();
+      if (!this.style && sk.airTime > 0.1 && sk.airLeft > 0.35) {
+        const style = wanted;
         if (style) { this.style = this.started = style; this.held = 0; }
       }
       if (this.style) this.held += dt;

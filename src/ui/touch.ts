@@ -9,14 +9,6 @@ const ICON: Record<string, string> = {
   jump: svg('<path d="M12 16V4M6.5 9.5 12 4l5.5 5.5M4 20h16"/>'),
   brake: svg('<path d="m4 17 13-9M7 20l13-9M4 8l2 1M8 4l1 2M3 12.5h1.5"/>'),
   tuck: svg('<path d="m6 5 6 6 6-6M6 12l6 6 6-6"/>'),
-  flip: svg('<path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5M7 2.5v4.2h4.2"/>'),
-  front: svg('<path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5M17 2.5v4.2h-4.2"/>'),
-  spin: svg('<path d="M20 9.5C19 7.4 15.8 6 12 6c-4.6 0-8.3 2-8.3 4.7 0 2.6 3.7 4.7 8.3 4.7h2M11.5 12.5l3 2.9-3 2.9"/>'),
-  cork: svg('<path d="M7 3c8 1 11 3 10 5.5S7 11 7 14s8 3 10 6M14 21l3.5-.5.5-3.5"/>'),
-  grab: svg('<path d="M4 19 20 13M9 17V8a1.5 1.5 0 0 1 3 0v4a1.5 1.5 0 0 1 3 0v2.5"/>'),
-  eagle: svg('<path d="M12 6v7M12 13 5 20M12 13l7 7M4 7l8 2 8-2"/><circle cx="12" cy="3.5" r="1.5"/>'),
-  daffy: svg('<path d="M12 6v6M12 12l-7 2v5M12 12l6 3 3-3"/><circle cx="12" cy="3.5" r="1.5"/>'),
-  superman: svg('<path d="M3 9 14 12l7-2M14 12 4 15M4 15l-1 4"/><circle cx="20" cy="6" r="1.5"/>'),
   fast: svg('<path d="m4 6 7 6-7 6zM12 6l7 6-7 6z"/>'),
   skip: svg('<path d="m4 19 6-9 4 5 3-4 4 8zM12 7V2l5 2-5 2"/>'),
   drop: svg('<path d="M8 3v9M8 12l-3 3M8 12l4 2M15 8l5 5M20 8v5h-5"/>'),
@@ -34,14 +26,6 @@ const BUTTONS: Spec[] = [
   { action: 'jump', icon: 'jump', label: 'Saut', modes: ['ski', 'tow'], x: 72, y: 76, size: 96 },
   { action: 'brake', icon: 'brake', label: 'Frein', modes: ['ski', 'tow'], x: 170, y: 58, size: 72 },
   { action: 'tuck', icon: 'tuck', label: 'Schuss', modes: ['ski'], x: 136, y: 146, size: 72 },
-  { action: 'flip', icon: 'flip', label: 'Salto', modes: ['air'], x: 72, y: 76, size: 96 },
-  { action: 'front', icon: 'front', label: 'Avant', modes: ['air'], x: 172, y: 52 },
-  { action: 'spin', icon: 'spin', label: '360°', modes: ['air'], x: 160, y: 122 },
-  { action: 'cork', icon: 'cork', label: 'Cork', modes: ['air'], x: 106, y: 170 },
-  { action: 'grab', icon: 'grab', label: 'Grab', modes: ['air'], x: 38, y: 182 },
-  { action: 'eagle', icon: 'eagle', label: 'Aigle', modes: ['air'], x: 244, y: 52 },
-  { action: 'daffy', icon: 'daffy', label: 'Daffy', modes: ['air'], x: 230, y: 130 },
-  { action: 'superman', icon: 'superman', label: 'Superman', modes: ['air'], x: 178, y: 194 },
   { action: 'lift', icon: 'drop', label: 'Annuler', modes: ['wait'], x: 72, y: 76, size: 84 },
   { action: 'lift', icon: 'drop', label: 'Lâcher', modes: ['tow'], x: 136, y: 146, size: 72 },
   { action: 'fast', icon: 'fast', label: 'Accélérer', modes: ['chair'], x: 72, y: 76, size: 96 },
@@ -68,6 +52,7 @@ export class TouchPad {
 
   constructor(private input: Input, private root: HTMLElement) {
     document.body.classList.add('touch');
+    this.thumb();
     this.stick();
     const tools = document.createElement('div'); tools.className = 'tools'; root.append(tools);
     for (const s of TOOLS) tools.append(this.button(s));
@@ -131,7 +116,27 @@ export class TouchPad {
   }
   private dropStick = () => { };
 
-  release() { this.dropStick(); for (const b of this.buttons) this.free(b); }
+  /** En vol, tout l'écran hors du manche reçoit le geste des figures. */
+  private thumb() {
+    const zone = document.createElement('div'); zone.className = 'swipe-zone'; this.root.append(zone);
+    const s = this.input.thumb; let id = -1, cx = 0, cy = 0;
+    const start = (e: PointerEvent, steady: boolean) => {
+      id = e.pointerId; try { zone.setPointerCapture(id); } catch { /* pointeur déjà levé */ }
+      cx = e.clientX; cy = e.clientY; s.x = s.y = 0; s.on = true; s.steady = steady; s.count++;
+    };
+    zone.addEventListener('pointerdown', e => { if (id < 0) { e.preventDefault(); start(e, true); } });
+    zone.addEventListener('pointermove', e => {
+      // pouce resté sur un bouton de ski au décollage : il peut glisser sans se relever
+      if (id < 0 && e.buttons) start(e, false);
+      if (e.pointerId === id) { s.x = e.clientX - cx; s.y = e.clientY - cy; }
+    });
+    const end = () => { id = -1; s.on = false; };
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) zone.addEventListener(t, e => { if (e.pointerId === id) end(); });
+    this.dropThumb = end;
+  }
+  private dropThumb = () => { };
+
+  release() { this.dropStick(); this.dropThumb(); for (const b of this.buttons) this.free(b); }
 
   /** Montre les commandes utiles à la situation. */
   update(mode: PadMode, o: { drink: boolean; chat: boolean }) {

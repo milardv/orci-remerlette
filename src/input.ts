@@ -11,6 +11,8 @@ export class Input {
   orbiting = false;
   /** manche tactile, -1..1 (y vers le bas) */
   stick = { x: 0, y: 0, on: false };
+  /** pouce des figures : écart depuis le point d'appui (px), `steady` s'il s'est posé en vol, `count` appuis reçus */
+  thumb = { x: 0, y: 0, on: false, steady: true, count: 0 };
   flying = false;
   /** une touche est en cours de réaffectation : ne rien déclencher */
   capture: ((code: string) => void) | null = null;
@@ -53,6 +55,8 @@ export class Input {
   private codes(a: Action) { return settings.bindings[a].filter(Boolean); }
   down(a: Action) { return this.codes(a).some(c => this.keys.has(c)); }
   hit(a: Action) { return this.codes(a).some(c => this.pressed.has(c)); }
+  /** Appui au clavier ou au doigt, sans la manette. */
+  tap(a: Action) { return this.codes(a).some(c => this.pressed.has(c) && !this.padHeld.has(c)); }
   /** Touche ou bouton de manette tenu. */
   held(a: Action) { return this.codes(a).some(c => this.keys.has(c) || this.padHeld.has(c)); }
   hitCode(code: string) { return this.pressed.has(code); }

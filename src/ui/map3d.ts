@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import type { Friend } from '../net/friends';
-import type { Loaded } from '../world/data';
+import type { Loaded, Piste } from '../world/data';
 import type { LiftRuntime } from '../world/lifts';
 import type { Chalet } from '../world/chalet';
+import { DIFF_COLOR, DIFF_NAME } from '../world/pistes';
 import { RESTAURANT, type PisteMap } from './map';
 
 const RELIEF = 1.3;                       // relief légèrement accentué, comme sur un plan peint
@@ -22,6 +23,9 @@ export class Map3D {
   private goal = { x: 0, z: 0, dist: 5000, yaw: 0, pitch: 0.8 };
   private now = { ...this.goal };
   private hover: LiftRuntime | null = null;
+  private runs: { piste: Piste; key: string; at: THREE.Vector3[] }[] = [];
+  private run = ''; private glow = new THREE.Group(); private tip = document.createElement('div');
+  private mouse: { x: number; y: number } | null = null;
   private v = new THREE.Vector3(); private w = new THREE.Vector3();
   private tick = 0;
   private site: { x: number; z: number };
@@ -80,6 +84,13 @@ export class Map3D {
       const mid = pts[Math.floor(pts.length / 2)];
       this.label('lift', l.data.name, `${l.label} · ${Math.round(l.data.length)} m`, mid.clone().setY(mid.y + 30), drag ? 5 : 3, { lift: l }, drag ? 4200 : 9000);
     }
+    for (const piste of L.world.pistes) {
+      const at = piste.pts.map(([x, z]) => new THREE.Vector3(x, this.y(x, z) + 5, z));
+      if (piste.area) at.push(at[0]);
+      this.runs.push({ piste, key: piste.name ?? `#${piste.id}`, at });
+    }
+    scene.add(this.glow);
+    this.tip.className = 'tip off'; layer.append(this.tip);
     for (const k of L.world.peaks) if (Math.abs(k.x) < hf.half && Math.abs(k.z) < hf.half)
       this.label('peak', k.name, k.ele ? `${Math.round(k.ele).toLocaleString('fr-FR')} m` : '', this.v.set(k.x, this.y(k.x, k.z) + 40, k.z).clone(), 4, undefined, 14000);
     for (const k of L.world.places) if (Math.abs(k.x) < hf.half && Math.abs(k.z) < hf.half)
@@ -155,6 +166,52 @@ export class Map3D {
     for (const a of this.labels) if (a.go && 'lift' in a.go) a.el.classList.toggle('on', a.go.lift === l);
   }
 
+  /** Surligne la piste visée et affiche son nom près du pointeur. */
+  private setRun(run: { piste: Piste; key: string } | null) {
+    const key = run?.key ?? ''; if (key === this.run) return;
+    this.run = key;
+    for (const o of this.glow.children) (o as THREE.Mesh).geometry.dispose();
+    this.glow.clear();
+    if (!run) return;
+    const parts = this.runs.filter(r => r.key === key), paint = new THREE.MeshBasicMaterial({ color: 0xffd21f, fog: false });
+    for (const { at } of parts) {
+      const path = new THREE.CurvePath<THREE.Vector3>();
+      for (let i = 1; i < at.length; i++) if (at[i].distanceToSquared(at[i - 1]) > 1) path.add(new THREE.LineCurve3(at[i - 1], at[i]));
+      if (path.curves.length) this.glow.add(new THREE.Mesh(new THREE.TubeGeometry(path as unknown as THREE.Curve<THREE.Vector3>, at.length * 3, 13, 5), paint));
+    }
+    const { piste } = run, color = DIFF_NAME[piste.difficulty].toLowerCase();
+    if (piste.kind === 'connection') this.say('Liaison', `Piste ${color}`, piste.difficulty);
+    else this.say(piste.name ?? 'Piste sans nom', `Piste ${color}`, piste.difficulty);
+  }
+
+  private say(title: string, sub: string, difficulty = -1) {
+    const b = document.createElement('b'), small = document.createElement('small');
+    b.textContent = title; small.textContent = sub;
+    this.tip.replaceChildren(b, small);
+    this.tip.style.setProperty('--c', DIFF_COLOR[difficulty] ?? 'transparent');
+  }
+
+  /** Remontée ou piste sous le pointeur : la plus proche à l'écran, avec un léger avantage aux remontées. */
+  private aim(x: number, y: number, reach = 16) {
+    const lift = this.pick(x, y, reach), run = this.pickRun(x, y, reach);
+    return lift && (!run || lift.d < 8 || lift.d <= run.d) ? { lift: lift.lift, run: null } : { lift: null, run: run?.run ?? null };
+  }
+
+  private point(x: number, y: number, reach?: number) {
+    const { lift, run } = this.aim(x, y, reach);
+    this.setHover(lift); this.setRun(run);
+    // le nom d'une remontée est déjà écrit sur le plan, sauf quand la place manque
+    const hiddenLift = lift && this.labels.some(l => l.go && 'lift' in l.go && l.go.lift === lift && l.el.classList.contains('off')) ? lift : null;
+    if (hiddenLift) this.say(hiddenLift.data.name, `${hiddenLift.label} · ${Math.round(hiddenLift.data.length)} m`);
+    this.tip.classList.toggle('off', !run && !hiddenLift);
+    const r = this.view.getBoundingClientRect(), w = this.tip.offsetWidth, h = this.tip.offsetHeight, px = x - r.left, py = y - r.top;
+    const left = px + 18 + w > r.width - 8 ? px - 18 - w : px + 18;
+    this.tip.style.transform = `translate(${Math.max(8, left).toFixed(0)}px, ${clamp(py - h - 10, 8, r.height - h - 8).toFixed(0)}px)`;
+    this.view.style.cursor = lift ? 'pointer' : '';
+  }
+
+  private unpoint() { this.mouse = null; this.setRun(null); this.tip.classList.add('off'); }
+
   private bind() {
     const v = this.view;
     let drag: { x: number; y: number; moved: number; turn: boolean } | null = null;
@@ -162,6 +219,7 @@ export class Map3D {
     const fingers = new Map<number, { x: number; y: number }>();
     v.addEventListener('pointerdown', e => {
       if ((e.target as HTMLElement).closest('button')) return;
+      this.unpoint();
       fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (fingers.size > 1) { v.setPointerCapture(e.pointerId); if (drag) drag.moved = 99; return; }
       drag = { x: e.clientX, y: e.clientY, moved: 0, turn: e.button === 2 || e.shiftKey }; v.setPointerCapture(e.pointerId);
@@ -179,7 +237,11 @@ export class Map3D {
         return;
       }
       if (finger) { finger.x = e.clientX; finger.y = e.clientY; }
-      if (!drag) { this.setHover(this.pick(e.clientX, e.clientY)); v.style.cursor = this.hover ? 'pointer' : ''; return; }
+      if (!drag) {
+        if ((e.target as HTMLElement).closest('button')) this.unpoint();
+        else if (e.pointerType !== 'touch') this.mouse = { x: e.clientX, y: e.clientY };
+        return;
+      }
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y, g = this.goal;
       drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
       if (drag.turn) { g.yaw -= dx * 0.005; g.pitch = clamp(g.pitch + dy * 0.004, 0.16, 1.5); return; }
@@ -192,17 +254,23 @@ export class Map3D {
       fingers.delete(e.pointerId);
       const rest = [...fingers.values()][0];
       if (rest) { drag = { x: rest.x, y: rest.y, moved: 99, turn: false }; return; }
-      if (drag && drag.moved < 5 && !drag.turn) { const l = this.pick(e.clientX, e.clientY); if (l) this.onGo({ lift: l }); }
+      if (drag && drag.moved < 5 && !drag.turn) {
+        // au doigt, toucher une piste affiche son nom
+        const touch = e.pointerType === 'touch', { lift } = this.aim(e.clientX, e.clientY, touch ? 24 : 16);
+        if (lift) this.onGo({ lift }); else this.point(e.clientX, e.clientY, touch ? 24 : 16);
+      }
       drag = null;
+      if (e.pointerType !== 'touch') this.mouse = { x: e.clientX, y: e.clientY };
     });
     v.addEventListener('pointercancel', e => { fingers.delete(e.pointerId); drag = null; });
+    v.addEventListener('pointerleave', () => { if (!drag) { this.unpoint(); this.setHover(null); } });
     v.addEventListener('wheel', e => { e.preventDefault(); this.goal.dist = clamp(this.goal.dist * Math.exp(e.deltaY * 0.0011), 420, 13000); }, { passive: false });
   }
 
   /** Remontée la plus proche du pointeur, à l'écran. */
-  private pick(cx: number, cy: number) {
+  private pick(cx: number, cy: number, reach: number) {
     const r = this.view.getBoundingClientRect(), a = this.v, b = this.w;
-    let best: LiftRuntime | null = null, bd = 16;
+    let best: LiftRuntime | null = null, bd = reach;
     const put = (v: THREE.Vector3, [x, y, z]: number[]) => { v.set(x, Math.max(this.y(x, z) + 9, y * RELIEF), z).project(this.camera); v.x = (v.x + 1) / 2 * r.width + r.left; v.y = (1 - v.y) / 2 * r.height + r.top; };
     for (const l of this.lifts) for (let i = 1; i < l.data.pts.length; i++) {
       put(a, l.data.pts[i - 1]); put(b, l.data.pts[i]);
@@ -210,7 +278,37 @@ export class Map3D {
       const d = Math.hypot(cx - a.x - dx * t, cy - a.y - dy * t);
       if (d < bd) { bd = d; best = l; }
     }
-    return best;
+    return best && { lift: best as LiftRuntime, d: bd };
+  }
+
+  /** Piste la plus proche du pointeur, à l'écran, si le relief ne la cache pas. */
+  private pickRun(cx: number, cy: number, reach: number) {
+    const r = this.view.getBoundingClientRect(), a = this.v, b = this.w, eye = this.camera.position, found: { run: Map3D['runs'][number]; d: number; at: THREE.Vector3 }[] = [];
+    const put = (v: THREE.Vector3, p: THREE.Vector3) => { v.copy(p).project(this.camera); v.x = (v.x + 1) / 2 * r.width + r.left; v.y = (1 - v.y) / 2 * r.height + r.top; };
+    for (const run of this.runs) {
+      let bd = reach, at: THREE.Vector3 | null = null, inside = false;
+      put(b, run.at[0]);
+      for (let i = 1; i < run.at.length; i++) {
+        a.copy(b); put(b, run.at[i]);
+        if (a.z > 1 || b.z > 1) continue;
+        const dx = b.x - a.x, dy = b.y - a.y, t = clamp(((cx - a.x) * dx + (cy - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+        const d = Math.hypot(cx - a.x - dx * t, cy - a.y - dy * t);
+        if (d < bd) { bd = d; at = run.at[i - 1].clone().lerp(run.at[i], t); }
+        if (run.piste.area && a.y > cy !== b.y > cy && cx < a.x + (cy - a.y) / dy * dx) inside = !inside;
+      }
+      if (inside) { bd = Math.min(bd, 10); at ??= run.at[0]; }
+      if (at) found.push({ run, d: bd, at });
+    }
+    return found.sort((p, q) => p.d - q.d).find(({ at }) => this.clear(at, eye)) ?? null;
+  }
+
+  /** Le relief laisse-t-il voir ce point ? */
+  private clear(at: THREE.Vector3, eye: THREE.Vector3) {
+    for (let i = 1; i < 20; i++) {
+      const q = this.w.lerpVectors(at, eye, i / 20);
+      if (Math.abs(q.x) < 4990 && Math.abs(q.z) < 4990 && this.y(q.x, q.z) > q.y + 12) return false;
+    }
+    return true;
   }
 
   /** Ouverture : on part au-dessus du joueur et on recule vers la vue d'ensemble. */
@@ -223,6 +321,7 @@ export class Map3D {
     // cadrage par défaut : le joueur et le cœur du domaine, vus du sud
     this.goal = { x: lerp(p.x, 700, 0.55), z: lerp(p.z, -650, 0.55), dist: 5600, yaw: 0, pitch: 0.74 };
     for (const l of this.labels) l.w = 0;
+    this.unpoint(); this.setHover(null);
   }
 
   update(dt: number, width: number, height: number) {
@@ -236,6 +335,7 @@ export class Map3D {
     if (cam.aspect !== width / height) { cam.aspect = width / height; cam.updateProjectionMatrix(); }
     cam.updateMatrixWorld();
     this.place(width, height);
+    if (this.mouse && this.tick % 3 === 0) this.point(this.mouse.x, this.mouse.y);
   }
 
   /** Place les étiquettes, masque celles cachées par le relief ou qui se chevauchent. */
@@ -246,13 +346,7 @@ export class Map3D {
     for (const l of this.labels.sort((a, b) => a.rank - b.rank)) {
       if (!l.w) { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; }
       const d = eye.distanceTo(l.at), p = this.v.copy(l.at).project(this.camera);
-      if (check) {
-        l.hidden = false;
-        for (let i = 1; i < 20 && !l.hidden; i++) {
-          const q = this.w.lerpVectors(l.at, eye, i / 20);
-          if (Math.abs(q.x) < 4990 && Math.abs(q.z) < 4990 && this.y(q.x, q.z) > q.y + 12) l.hidden = true;
-        }
-      }
+      if (check) l.hidden = !this.clear(l.at, eye);
       const x = (p.x + 1) / 2 * width, y = (1 - p.y) / 2 * height, below = l === this.meLabel;
       const box = below ? [x - l.w / 2 - 4, y, x + l.w / 2 + 4, y + l.h + 4] : [x - l.w / 2 - 4, y - l.h - 4, x + l.w / 2 + 4, y];
       const show = d < l.far && !(l.hidden && l.rank > 0) && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05 && Math.abs(p.z) <= 1
