@@ -3,10 +3,15 @@ import * as THREE from 'three';
 const orig = THREE.BufferGeometry.prototype.toNonIndexed;
 THREE.BufferGeometry.prototype.toNonIndexed = function (this: THREE.BufferGeometry) { return this.index ? orig.call(this) : this; };
 
+// données et sons demandés avec leur empreinte : gardés en cache, jamais périmés
+const versioned = (url: string) => { const v = __VERSIONS__[url.replace(/^\.\//, '')]; return v ? `${url}?v=${v}` : url; };
+THREE.DefaultLoadingManager.setURLModifier(versioned);
+
 // gros fichiers du jeu : lus en entier, puis redemandés si la connexion est coupée en route
 const request = window.fetch.bind(window);
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(input instanceof Request ? input.url : input, location.href);
+  if (typeof input === 'string') input = versioned(input);
   if (url.origin !== location.origin || !/\/(data|audio)\//.test(url.pathname)) return request(input, init);
   for (let tries = 0; ; tries++) {
     try {

@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "Orcières Merlette 1850 — Ski",
+  "short_name": "Orcières Ski",
+  "description": "Ski en 3D sur le domaine d'Orcières Merlette, seul ou avec des potes.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#0c1520",
+  "theme_color": "#0c1520",
+  "categories": ["games", "sports"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

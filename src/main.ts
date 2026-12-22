@@ -33,7 +33,8 @@ import { Visit, type Prompt } from './player/visit';
 import { Tow } from './player/tow';
 import { SPIN_IDS, STYLE_IDS, Tricks, trickName } from './player/tricks';
 import { Crew } from './ui/crew';
-import { touchPad } from './ui/touch';
+import { TOUCH, TouchPad, type PadMode } from './ui/touch';
+import { installable } from './ui/install';
 import type { Local } from './net/friends';
 import { PisteMap } from './ui/map';
 import { Map3D } from './ui/map3d';
@@ -45,7 +46,9 @@ const fmt = (n: number, d = 0) => n.toLocaleString('fr-FR', { minimumFractionDig
 const Q = settings.quality;
 const UP = THREE.Object3D.DEFAULT_UP;
 const kbd = (a: Action) => `<kbd>${keyLabel(settings.bindings[a][0])}</kbd>`;
-const maxScale = () => Math.min(devicePixelRatio, Q === 2 ? 1.5 : Q === 1 ? 1 : 0.75) * settings.renderScale;
+// petit écran très dense : on peut viser plus fin qu'un moniteur
+const SHARP = TOUCH ? [1.25, 1.6, 2] : [0.75, 1, 1.5];
+const maxScale = () => Math.min(devicePixelRatio, SHARP[Q]) * settings.renderScale;
 
 type State = 'loading' | 'menu' | 'play' | 'pause' | 'map' | 'options' | 'party';
 type Mode = 'ski' | 'lift' | 'drone' | 'walk';
@@ -66,7 +69,7 @@ class Game {
   park!: Snowpark; kickers!: Kickers;
   town!: THREE.Group; chalet!: Chalet; visit!: Visit; rocks!: Rocks; relief: Map3D | null = null;
   snow!: SnowCover; tracks!: SnowTracks;
-  crew!: Crew; private partyFrom: State = 'menu';
+  crew!: Crew; private pad: TouchPad | null = null; private promptKey = ''; private partyFrom: State = 'menu';
   private lift = 0;               // hauteur des skis dans la couche de neige
   private tricks = new Tricks();
   private still = 0;              // temps passé à l'arrêt, skis aux pieds
@@ -196,7 +199,13 @@ class Game {
     this.crew.onClose = () => this.setState(this.partyFrom);
     this.crew.onVisit = f => this.join(f);
     this.map.mates = () => this.crew.marks;
-    touchPad(this.input, $('touch'));
+    this.crew.focus = () => { this.input.clear(); this.pad?.release(); };
+    if (TOUCH) {
+      this.pad = new TouchPad(this.input, $('touch'));
+      document.addEventListener('visibilitychange', () => { if (document.hidden) { if (this.state === 'play') this.setState('pause'); } else void this.pad!.awake(); });
+    }
+    this.bindPrompt();
+    installable($<HTMLButtonElement>('install'), $('install-how'));
     this.buildStarts();
     this.bindUI();
     $('loading').classList.add('hidden');
@@ -453,6 +462,13 @@ class Game {
       toggle('Inverser l\'axe vertical', 'invertY');
       toggle('Recentrage automatique', 'camAutoCenter');
       hint(`Glisser avec la souris (ou stick droit) pour tourner autour du skieur, molette pour la distance, ${keyLabel(settings.bindings.camReset[0])} pour recentrer, ${keyLabel(settings.bindings.camera[0])} pour changer de vue.`);
+    } else if (tab === 'keys' && TOUCH) {
+      slider('Taille des boutons', 'touchSize', 0.8, 1.3, 0.05, pct);
+      slider('Opacité des boutons', 'touchOpacity', 0.3, 1, 0.05, pct);
+      slider('Vitesse du regard', 'mouseSens', 0.2, 3, 0.05, pct);
+      slider('Réactivité de la direction', 'steerSens', 0.5, 2, 0.05, pct);
+      toggle('Manche à droite (gaucher)', 'touchSwap');
+      hint('Manche : gauche et droite pour virer, vers le haut pour pousser, à fond pour le schuss ou courir, vers le bas pour freiner. Glisse ailleurs sur l\'écran pour regarder, écarte deux doigts pour rapprocher la caméra. En l\'air, les boutons deviennent des figures : appuie pour les rotations, maintiens pour les autres.');
     } else if (tab === 'keys') {
       slider('Réactivité de la direction', 'steerSens', 0.5, 2, 0.05, pct);
       const t = document.createElement('table'); t.className = 'keys';
@@ -496,9 +512,12 @@ class Game {
 
   setState(s: State) {
     if (s === 'menu' && this.mode === 'drone') this.stopDrone();
+    if (s !== 'play') { this.pad?.release(); this.crew?.hush(); }
+    else if (this.state === 'menu' || this.state === 'party' || this.state === 'pause') void this.pad?.immerse();
     this.state = s;
     $('menu').classList.toggle('hidden', s !== 'menu');
     $('hud').classList.toggle('hidden', s !== 'play');
+    $('crew').onclick = TOUCH ? () => this.openParty() : null;
     $('pause').classList.toggle('hidden', s !== 'pause');
     $('bigmap').classList.toggle('hidden', s !== 'map');
     $('options').classList.toggle('hidden', s !== 'options');
@@ -577,7 +596,12 @@ class Game {
     this.crew.update(dt, this.here, this.tracks);
     this.lifts.update(this.camera.position, ride ? { lift: ride.lift, idx: ride.idx, hook: ride.tow?.hook, bar: ride.tow ? undefined : ride.bar }
       : this.loosePole && { lift: this.loosePole.lift, idx: this.loosePole.idx, hook: this.loosePole.hook });
-    if (this.state === 'play') this.crew.label(this.camera, this.here);
+    if (this.state === 'play') {
+      this.crew.label(this.camera, this.here, this.mode === 'drone' ? null : this.avatar.root.position);
+      this.crew.talk(dt);
+      this.pad?.update(this.padMode, { drink: this.visit.level > 0, chat: this.crew.party.status === 'on' });
+      if (inp.hit('chat')) this.crew.write();
+    }
     const focus = this.state === 'menu' ? this.camLook : this.here;
     if (this.state !== 'menu') this.tracks.update(focus);
     this.terrain.update(this.camera, focus, Q > 0 && this.state !== 'menu');
@@ -708,16 +732,12 @@ class Game {
       if (wasFallen && sk.fallen <= 0) sk.heading = this.downhillHeading(sk.pos.x, sk.pos.z, sk.heading + Math.PI / 2);
       // remontée à proximité ?
       const lift = sk.speed < 7 && sk.fallen <= 0 ? this.lifts.nearestBoarding(sk.pos) : null;
-      const pr = $('prompt');
       if (lift) {
-        pr.classList.remove('hidden');
-        pr.innerHTML = `${kbd('lift')}<b></b><small></small>`;
-        pr.querySelector('b')!.textContent = `${lift.label} ${lift.data.name}`;
-        pr.querySelector('small')!.textContent = `${fmt(lift.data.length)} m · +${fmt(lift.data.rise)} m · ${Math.ceil(lift.up.length / lift.data.speed / 60)} min`;
+        this.showPrompt({ title: `${lift.label} ${lift.data.name}`, sub: `${fmt(lift.data.length)} m · +${fmt(lift.data.rise)} m · ${Math.ceil(lift.up.length / lift.data.speed / 60)} min` });
         if (inp.hit('lift')) this.board(lift);
       } else if (this.still > 0.3 && this.visit.near(sk.pos)) this.showPrompt({ title: 'Déchausser les skis', sub: 'Restaurant de Rocherousse', key: 'skis' });
       else if (this.still > 2.5) this.showPrompt({ title: 'Déchausser les skis', sub: '', key: 'skis' });
-      else pr.classList.add('hidden');
+      else this.showPrompt(null);
       this.still = sk.speed < 1.2 && !sk.airborne && sk.fallen <= 0 && !this.slalom.active ? this.still + dt : 0;
       if (this.mode === 'ski' && !sk.airborne && (inp.hit('skis') || (!lift && this.still > 0.3 && inp.hit('lift')))) this.takeOffSkis();
     } else if (this.ride) {
@@ -769,11 +789,35 @@ class Game {
   showPrompt(p: Prompt | null) {
     const el = $('prompt'); el.classList.toggle('hidden', !p);
     if (!p) return;
-    el.innerHTML = `${p.title ? kbd(p.key ?? 'lift') : ''}<b></b>${p.sub ? '<small></small>' : ''}${p.alt ? `${kbd(p.alt.key)}<b></b>` : ''}`;
-    const titles = el.querySelectorAll('b');
-    titles[0].textContent = p.title;
-    if (p.sub) el.querySelector('small')!.textContent = p.sub;
-    if (p.alt) titles[1].textContent = p.alt.title;
+    // inchangée : on garde les boutons en place, un doigt est peut-être dessus
+    const key = JSON.stringify(p); if (key === this.promptKey) return;
+    this.promptKey = key;
+    const part = (action: Action, title: string, sub: string) => {
+      const b = document.createElement('button'); b.type = 'button'; b.dataset.action = action;
+      b.innerHTML = kbd(action);
+      const t = document.createElement('b'); t.textContent = title; b.append(t);
+      if (sub) { const s = document.createElement('small'); s.textContent = sub; b.append(s); }
+      return b;
+    };
+    el.replaceChildren(...[p.title ? part(p.key ?? 'lift', p.title, p.sub) : '', p.alt ? part(p.alt.key, p.alt.title, '') : ''].filter(Boolean));
+  }
+
+  /** Au doigt, l'invite est elle-même le bouton. */
+  private bindPrompt() {
+    const el = $('prompt'); let held: Action | null = null;
+    el.addEventListener('pointerdown', e => {
+      const b = (e.target as HTMLElement).closest('button'); if (!b) return;
+      e.preventDefault(); navigator.vibrate?.(8);
+      held = b.dataset.action as Action; this.input.touch(held, true);
+    });
+    const end = () => { if (held) this.input.touch(held, false); held = null; };
+    addEventListener('pointerup', end); addEventListener('pointercancel', end);
+  }
+
+  private get padMode(): PadMode {
+    if (this.mode === 'drone' || this.mode === 'walk') return this.mode;
+    if (this.ride) return this.ride.phase === 'approach' ? 'wait' : this.ride.tow ? 'tow' : 'chair';
+    return this.skier.airborne && this.skier.airTime > 0.08 ? 'air' : 'ski';
   }
 
   /** Déchausse sur place ; près du restaurant, les skis finissent plantés, ailleurs sur l'épaule. */
@@ -1038,7 +1082,7 @@ class Game {
     tow.release(); this.loosePole = tow;
     const out = dir.clone().setY(0).normalize().applyAxisAngle(UP, top ? -0.45 : -tow.turn - 0.35);
     this.leaveLift(p.clone(), out, Math.max(top ? 2.5 : 1.2, Math.min(tow.v, l.data.speed)), top);
-    if (!top) this.toast(kept ? 'Perche lâchée' : 'La perche t\'a échappé', `${keyLabel(settings.bindings.lift[0])} en bas pour la reprendre`);
+    if (!top) this.toast(kept ? 'Perche lâchée' : 'La perche t\'a échappé', TOUCH ? 'Retourne en bas pour la reprendre' : `${keyLabel(settings.bindings.lift[0])} en bas pour la reprendre`);
   }
 
   /** Garde-corps du siège : c'est au joueur de le baisser, puis de le relever avant l'arrivée. */

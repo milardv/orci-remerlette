@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import qrcode from 'qrcode-generator';
-import { Party, cleanName, validCode, MAX_PLAYERS } from '../net/party';
+import { Party, cleanName, cleanText, validCode, MAX_PLAYERS, type Player } from '../net/party';
 import { ACTIVITY, COLORS, Friend, pack, type Local } from '../net/friends';
 import type { LiftRuntime, LiftSystem } from '../world/lifts';
 import type { SnowTracks } from '../player/tracks';
@@ -9,6 +9,10 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const PERIOD = 1 / 14;
 const el = (tag: string, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const away = (d: number) => d < 15 ? 'tout près' : d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} km`;
+
+const QUICK = ['On se rejoint ?', 'Télésiège !', 'Attends-moi', 'Regarde ça !', 'On va boire une bière ?', 'Par ici', 'Trop bien', 'Bien joué !'];
+interface Bubble { root: HTMLElement; left: number; typing: boolean; }
+const bubble = (): Bubble => ({ root: el('p', 'bubble'), left: 0, typing: false });
 
 export interface Mark { x: number; z: number; heading: number; color: string; name: string; }
 
@@ -19,10 +23,15 @@ export class Crew {
   /** Demande de rejoindre un ami sur le domaine. */
   onVisit: (f: Friend) => void = () => { };
   onClose: () => void = () => { };
+  /** On commence à écrire : les touches de jeu sont relâchées. */
+  focus: () => void = () => { };
   notify: (title: string, sub: string) => void = () => { };
   private invited = '';
   private clock = 0; private listClock = 0;
-  private tags = new Map<Friend, { root: HTMLElement; far: HTMLElement }>();
+  private tags = new Map<Friend, { root: HTMLElement; far: HTMLElement; bubble: Bubble }>();
+  private mine = { root: el('div', 'mate me off'), bubble: bubble() };
+  private log: { row: HTMLElement; left: number }[] = [];
+  private typed = ''; private typeTimer = 0;
   private v = new THREE.Vector3();
   private rows = new Map<string, HTMLElement>();
 
@@ -40,6 +49,8 @@ export class Crew {
       if (!f) this.friends.set(p.uid, f = new Friend(p, this.scene));
       f.player = p; f.receive(d);
     };
+    party.onSay = (p, text, done) => this.hear(p, text, done);
+    this.bindChat();
     try { name.value = localStorage.getItem('om.name') ?? ''; } catch { /* stockage refusé */ }
     this.invited = Crew.codeFrom(location.hash);
     $('party-form').onsubmit = e => {
@@ -60,6 +71,68 @@ export class Crew {
     $('party-done').onclick = $('party-close').onclick = () => this.onClose();
     addEventListener('hashchange', () => { const c = Crew.codeFrom(location.hash); if (c && c !== party.code) location.reload(); });
     this.render();
+  }
+
+  // ------------------------------------------------------------ messages
+  private bindChat() {
+    const form = $<HTMLFormElement>('chat'), field = $<HTMLInputElement>('chat-text');
+    this.mine.root.style.setProperty('--c', COLORS[0]); this.mine.root.append(this.mine.bubble.root); $('mates').append(this.mine.root);
+    // les potes voient le texte s'écrire
+    field.oninput = () => {
+      this.show(this.mine.bubble, field.value, false);
+      if (!this.typeTimer) this.typeTimer = window.setTimeout(() => { this.typeTimer = 0; if (!form.hidden && field.value !== this.typed) this.party.say(this.typed = field.value, false); }, 110);
+    };
+    field.onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.hush(); } };
+    form.onsubmit = e => { e.preventDefault(); const text = cleanText(field.value).trim(); if (text) this.tell(text); else this.hush(); };
+    $('chat-close').onclick = () => this.hush();
+    for (const text of QUICK) { const b = el('button', '', text) as HTMLButtonElement; b.type = 'button'; b.onclick = () => this.tell(text); $('chat-quick').append(b); }
+  }
+
+  /** Ouvre la ligne de message. */
+  write() {
+    if (this.party.status !== 'on') { this.notify('Personne à qui parler', 'Crée une partie avec des potes'); return; }
+    this.focus();
+    const field = $<HTMLInputElement>('chat-text'); field.value = this.typed = '';
+    $('chat').hidden = false; field.focus();
+  }
+
+  private tell(text: string) {
+    this.party.say(text, true); this.show(this.mine.bubble, text, true); this.note(this.party.me, text);
+    this.typed = ''; $<HTMLInputElement>('chat-text').value = ''; this.hush();
+  }
+
+  /** Ferme la ligne ; un message abandonné disparaît chez les autres. */
+  hush() {
+    const form = $('chat'); if (form.hidden) return;
+    form.hidden = true; $('chat-text').blur();
+    if (this.typed) { this.party.say('', false); this.typed = ''; }
+    if (this.mine.bubble.typing) this.show(this.mine.bubble, '', false);
+  }
+
+  private hear(p: Player, text: string, done: boolean) {
+    const f = this.friends.get(p.uid);
+    if (f) this.show(this.tag(f).bubble, text, done);
+    if (done && text.trim()) this.note(p, text);
+  }
+
+  private show(b: Bubble, text: string, done: boolean) {
+    b.root.textContent = text; b.typing = !done && !!text;
+    b.root.classList.toggle('typing', b.typing);
+    b.left = !text ? 0 : done ? 4 + text.length * 0.07 : 12;
+    b.root.classList.toggle('show', !!text);
+  }
+
+  private note(p: Player, text: string) {
+    const row = el('div'); row.style.setProperty('--c', COLORS[Math.max(0, p.color)]); row.append(el('b', '', p.name), ` ${text}`);
+    $('chat-log').append(row); this.log.push({ row, left: 14 });
+    if (this.log.length > 5) this.log.shift()!.row.remove();
+  }
+
+  /** Efface les bulles et les lignes anciennes. */
+  talk(dt: number) {
+    for (const b of [this.mine.bubble, ...[...this.tags.values()].map(t => t.bubble)]) if (b.left > 0 && (b.left -= dt) <= 0) this.show(b, '', false);
+    for (const l of this.log) l.left -= dt;
+    while (this.log.length && this.log[0].left <= 0) this.log.shift()!.row.remove();
   }
 
   /** Arrivée par un lien d'invitation. */
@@ -158,15 +231,29 @@ export class Crew {
     if ((this.listClock -= dt) <= 0) { this.listClock = 0.5; if (this.party.status !== 'off') this.list(focus); }
   }
 
-  /** Noms au-dessus des skieurs. */
-  label(camera: THREE.PerspectiveCamera, focus: THREE.Vector3) {
+  private tag(f: Friend) {
+    let t = this.tags.get(f);
+    if (!t) {
+      const root = el('div', 'mate off'), far = el('small'), b = bubble(); root.style.setProperty('--c', COLORS[f.player.color]);
+      root.append(b.root, el('b', '', f.player.name), far); $('mates').append(root);
+      this.tags.set(f, t = { root, far, bubble: b });
+    }
+    return t;
+  }
+
+  /** Noms et bulles au-dessus des skieurs ; `me` : le sien, tant qu'il est visible. */
+  label(camera: THREE.PerspectiveCamera, focus: THREE.Vector3, me: THREE.Vector3 | null = null) {
+    const own = this.mine.root, talking = this.mine.bubble.left > 0 && me;
+    own.classList.toggle('off', !talking);
+    if (talking) {
+      const v = this.v.copy(me); v.y += 2.05; v.project(camera);
+      // en vue casque, la bulle reste en haut de l'écran
+      const seen = v.z >= 0 && v.z <= 1 && Math.abs(v.x) < 0.9 && Math.abs(v.y) < 0.8;
+      own.style.setProperty('--c', COLORS[Math.max(0, this.party.me.color)]);
+      own.style.transform = `translate(${((seen ? v.x + 1 : 1) / 2 * innerWidth).toFixed(1)}px, ${((seen ? 1 - v.y : 0.6) / 2 * innerHeight).toFixed(1)}px) translate(-50%, -100%)`;
+    }
     for (const f of this.friends.values()) {
-      let t = this.tags.get(f);
-      if (!t) {
-        const root = el('div', 'mate'), far = el('small'); root.style.setProperty('--c', COLORS[f.player.color]);
-        root.append(el('b', '', f.player.name), far); $('mates').append(root);
-        this.tags.set(f, t = { root, far });
-      }
+      const t = this.tag(f);
       const d = f.pos.distanceTo(focus), v = this.v.copy(f.pos); v.y += 2.15 + Math.min(6, d * 0.004);
       v.project(camera);
       const show = f.present && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && v.z >= 0 && v.z <= 1;

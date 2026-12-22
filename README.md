@@ -51,7 +51,15 @@ Commandes (modifiables dans Options) : gauche/droite ou Q/D = virer, Maj = schus
 
 **Avec des potes** (menu ou pause) crée une partie et affiche son lien et son QR code ; ouvrir le lien fait entrer dans la partie (10 joueurs au plus). Chacun voit les autres skier, marcher, boire un verre ou prendre les remontées ; on peut partager un télésiège. Les amis apparaissent sur la mini-carte et la carte 3D, où un clic sur leur nom les rejoint.
 
-Les navigateurs se parlent directement (WebRTC, `src/net/`), sans serveur de jeu ; l'annuaire public de PeerJS sert seulement à se trouver. Si le joueur qui a créé la partie s'en va, un autre prend le relais sur le même lien. Certains réseaux d'entreprise bloquent ces échanges. Sur téléphone et tablette, des boutons s'affichent à l'écran.
+Les navigateurs se parlent directement (WebRTC, `src/net/`), sans serveur de jeu ; l'annuaire public de PeerJS sert seulement à se trouver. Si le joueur qui a créé la partie s'en va, un autre prend le relais sur le même lien. Certains réseaux d'entreprise bloquent ces échanges.
+
+**Messages** : Y (ou la bulle en haut de l'écran sur téléphone) ouvre une ligne de texte. Une bulle au-dessus du skieur montre aux autres ce qui s'écrit, lettre après lettre, puis reste quelques secondes ; des phrases toutes prêtes évitent de taper en skiant.
+
+## Téléphone et tablette
+
+Manche flottant à gauche (vers le haut pour pousser, à fond pour le schuss ou courir, vers le bas pour freiner), boutons à droite selon la situation : saut et frein à ski, figures en l'air, lâcher sur un téléski, monter et descendre pour le drone. L'invite orange est elle-même un bouton. Glisser ailleurs tourne la caméra, écarter deux doigts la rapproche. Taille, opacité et côté du manche se règlent dans Options > Commandes (`src/ui/touch.ts`).
+
+Le jeu s'installe sur l'écran d'accueil (menu > Installer ; sur iPhone, Partager > Sur l'écran d'accueil) et se lance alors en plein écran. Après une première visite il fonctionne sans réseau, sauf les parties entre amis : `src/sw.js` garde les fichiers, chacun demandé avec l'empreinte de son contenu (`vite.config.ts`). Icône : `tools/icon.svg`.
 
 Drone : sur les skis au sol, appuyer sur G pour décoller et à nouveau sur G pour reprendre le ski au même endroit. Flèches haut/bas pour avancer/reculer, gauche/droite pour tourner, Espace/Maj pour monter/descendre, F pour accélérer. Glisser la souris pour orienter la caméra, molette pour l'incliner, C pour alterner vue embarquée et poursuite. M affiche le drone et le skieur sur le plan.
 

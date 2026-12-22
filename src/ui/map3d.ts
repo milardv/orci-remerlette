@@ -159,11 +159,26 @@ export class Map3D {
     const v = this.view;
     let drag: { x: number; y: number; moved: number; turn: boolean } | null = null;
     v.addEventListener('contextmenu', e => e.preventDefault());
+    const fingers = new Map<number, { x: number; y: number }>();
     v.addEventListener('pointerdown', e => {
       if ((e.target as HTMLElement).closest('button')) return;
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (fingers.size > 1) { v.setPointerCapture(e.pointerId); if (drag) drag.moved = 99; return; }
       drag = { x: e.clientX, y: e.clientY, moved: 0, turn: e.button === 2 || e.shiftKey }; v.setPointerCapture(e.pointerId);
     });
     v.addEventListener('pointermove', e => {
+      const finger = fingers.get(e.pointerId);
+      if (finger && fingers.size === 2) {
+        // deux doigts : écarter pour zoomer, tourner pour pivoter, monter ou descendre pour incliner
+        const other = [...fingers.values()].find(f => f !== finger)!, g = this.goal;
+        const span = () => Math.max(20, Math.hypot(finger.x - other.x, finger.y - other.y)), turn = () => Math.atan2(finger.y - other.y, finger.x - other.x);
+        const d = span(), a = turn(), dy = e.clientY - finger.y;
+        finger.x = e.clientX; finger.y = e.clientY;
+        let da = turn() - a; da = Math.atan2(Math.sin(da), Math.cos(da));
+        g.dist = clamp(g.dist * d / span(), 420, 13000); g.yaw += da; g.pitch = clamp(g.pitch + dy * 0.0015, 0.16, 1.5);
+        return;
+      }
+      if (finger) { finger.x = e.clientX; finger.y = e.clientY; }
       if (!drag) { this.setHover(this.pick(e.clientX, e.clientY)); v.style.cursor = this.hover ? 'pointer' : ''; return; }
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y, g = this.goal;
       drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
@@ -174,10 +189,13 @@ export class Map3D {
       g.z = clamp(g.z + dx * k * s - f * c, -lim, lim);
     });
     v.addEventListener('pointerup', e => {
+      fingers.delete(e.pointerId);
+      const rest = [...fingers.values()][0];
+      if (rest) { drag = { x: rest.x, y: rest.y, moved: 99, turn: false }; return; }
       if (drag && drag.moved < 5 && !drag.turn) { const l = this.pick(e.clientX, e.clientY); if (l) this.onGo({ lift: l }); }
       drag = null;
     });
-    v.addEventListener('pointercancel', () => { drag = null; });
+    v.addEventListener('pointercancel', e => { fingers.delete(e.pointerId); drag = null; });
     v.addEventListener('wheel', e => { e.preventDefault(); this.goal.dist = clamp(this.goal.dist * Math.exp(e.deltaY * 0.0011), 420, 13000); }, { passive: false });
   }
 

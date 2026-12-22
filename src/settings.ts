@@ -1,5 +1,5 @@
 /** Réglages persistants (graphismes, caméra, commandes, sons). */
-export type Action = 'left' | 'right' | 'forward' | 'brake' | 'tuck' | 'jump' | 'lift' | 'fast' | 'skip' | 'camera' | 'camReset' | 'map' | 'respawn' | 'drone' | 'skis' | 'spin' | 'flip' | 'front' | 'cork' | 'grab' | 'eagle' | 'daffy' | 'superman';
+export type Action = 'left' | 'right' | 'forward' | 'brake' | 'tuck' | 'jump' | 'lift' | 'fast' | 'skip' | 'camera' | 'camReset' | 'map' | 'respawn' | 'drone' | 'skis' | 'spin' | 'flip' | 'front' | 'cork' | 'grab' | 'eagle' | 'daffy' | 'superman' | 'chat';
 
 export const ACTIONS: { id: Action; label: string }[] = [
   { id: 'left', label: 'Virer à gauche' },
@@ -24,6 +24,7 @@ export const ACTIONS: { id: Action; label: string }[] = [
   { id: 'drone', label: 'Sortir / ranger le drone' },
   { id: 'camReset', label: 'Recentrer la caméra' },
   { id: 'map', label: 'Carte 3D' },
+  { id: 'chat', label: 'Discuter avec les potes' },
   { id: 'respawn', label: 'Revenir au départ' },
 ];
 
@@ -34,7 +35,7 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'],
   tuck: ['ShiftLeft', 'ShiftRight'], forward: ['ArrowUp', 'KeyW'], brake: ['ArrowDown', 'KeyS'],
   jump: ['Space', ''], lift: ['KeyE', 'Enter'], fast: ['KeyF', ''], skip: ['Tab', ''],
-  camera: ['KeyC', ''], camReset: ['KeyV', ''], map: ['KeyM', ''], respawn: ['KeyR', ''],
+  chat: ['KeyY', ''], camera: ['KeyC', ''], camReset: ['KeyV', ''], map: ['KeyM', ''], respawn: ['KeyR', ''],
 };
 
 export interface Settings {
@@ -51,12 +52,15 @@ export interface Settings {
   steerSens: number;      // vitesse de montée de la commande clavier
   speedFx: number;        // intensité des effets de vitesse
   master: number; sfx: number; ambience: number; music: number;
+  touchSize: number; touchOpacity: number; touchSwap: boolean;   // boutons à l'écran
   bindings: Record<Action, string[]>;
 }
 
+// un téléphone part sur les réglages légers
 const DEFAULTS: Settings = {
-  quality: 1, renderScale: 1, adaptive: true, shadows: true, pisteHelpers: true, fov: 62, camDistance: 1, camAutoCenter: true, mouseSens: 1, invertY: false, steerSens: 1, speedFx: 1,
+  quality: matchMedia('(pointer: coarse)').matches ? 0 : 1, renderScale: 1, adaptive: true, shadows: true, pisteHelpers: true, fov: 62, camDistance: 1, camAutoCenter: true, mouseSens: 1, invertY: false, steerSens: 1, speedFx: 1,
   master: 0.8, sfx: 1, ambience: 0.7, music: 0.5,
+  touchSize: 1, touchOpacity: 0.75, touchSwap: false,
   bindings: DEFAULT_BINDINGS,
 };
 

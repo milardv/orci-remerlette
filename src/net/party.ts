@@ -1,6 +1,7 @@
 import type { DataConnection, Peer } from 'peerjs';
 
-const PREFIX = 'orcieres-ski-', VERSION = 1, LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
+const PREFIX = 'orcieres-ski-', VERSION = 2, LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
+export const MAX_TEXT = 140;
 export const MAX_PLAYERS = 10;
 const SILENCE = 45000;             // sans nouvelles, un joueur est considéré comme parti (ms)
 
@@ -8,11 +9,12 @@ export interface Player { uid: string; id: number; name: string; color: number; 
 export type Status = 'off' | 'connecting' | 'on' | 'failed';
 type Outcome = 'ok' | 'absent' | 'taken' | 'refused' | 'failed';
 interface Hello { t: 'hi'; v: number; uid: string; name: string; color: number; }
-interface Link { conn: DataConnection; player: Player | null; seen: number; }
+interface Link { conn: DataConnection; player: Player | null; seen: number; words: number; spoke: number; }
 
 const pause = (ms: number) => new Promise<void>(next => setTimeout(next, ms));
 const random = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), v => LETTERS[v % LETTERS.length]).join('');
 export const cleanName = (v: unknown) => String(v ?? '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 16) || 'Skieur';
+export const cleanText = (v: unknown) => String(v ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, c => c.includes('\u200d') ? '\u200d' : ' ').slice(0, MAX_TEXT);
 export const validCode = (v: string) => /^[a-z0-9]{6,12}$/.test(v);
 
 /**
@@ -30,6 +32,8 @@ export class Party {
   onArrival: (p: Player) => void = () => { };
   onLeave: (p: Player) => void = () => { };
   onFrame: (p: Player, data: DataView) => void = () => { };
+  /** Message en cours d'écriture, puis terminé. */
+  onSay: (p: Player, text: string, done: boolean) => void = () => { };
   onLifts: (s: number[]) => void = () => { };
   /** Position des remontées, envoyée par celui qui relaie. */
   lifts: () => number[] = () => [];
@@ -56,6 +60,13 @@ export class Party {
     data[0] = this.me.id;
     for (const l of this.links) if (l.player) this.push(l, data.buffer.slice(0, data.byteLength));
   }
+
+  /** Ce qu'on est en train d'écrire, lettre après lettre. */
+  say(text: string, done: boolean) {
+    if (this.status !== 'on') return;
+    this.tell({ t: 'say', uid: this.me.uid, x: cleanText(text), d: done });
+  }
+  private heard(p: Player | undefined, m: Record<string, unknown>) { if (p) this.onSay(p, cleanText(m.x), m.d === true); }
 
   private set(s: Status, error = '') { this.status = s; this.error = error; this.onChange(); }
 
@@ -115,7 +126,7 @@ export class Party {
       peer.on('open', () => {
         if (this.links.size) return;
         const conn = peer.connect(PREFIX + code, { serialization: 'raw', reliable: true });
-        const link: Link = { conn, player: { uid: '', id: 0, name: '', color: 0 }, seen: performance.now() };
+        const link: Link = { conn, player: { uid: '', id: 0, name: '', color: 0 }, seen: performance.now(), words: 0, spoke: 0 };
         this.links.add(link);
         conn.on('open', () => this.push(link, JSON.stringify({ t: 'hi', v: VERSION, uid: this.me.uid, name: this.me.name, color: this.me.color } satisfies Hello)));
         conn.on('data', raw => {
@@ -133,6 +144,7 @@ export class Party {
             end('ok');
           } else if (m.t === 'join') this.roster([m.p]).forEach(p => this.add(p));
           else if (m.t === 'bye') { const p = this.players.get(String(m.uid)); if (p) this.remove(p); }
+          else if (m.t === 'say') this.heard(this.players.get(String(m.uid)), m);
           else if (m.t === 'lifts' && Array.isArray(m.s)) this.onLifts(m.s.map(Number));
         });
         const lost = () => { if (this.peer === peer && this.status === 'on') void this.recover(); };
@@ -151,7 +163,7 @@ export class Party {
 
   /** Nouveau venu, côté relais. */
   private welcome(conn: DataConnection) {
-    const link: Link = { conn, player: null, seen: performance.now() };
+    const link: Link = { conn, player: null, seen: performance.now(), words: 0, spoke: 0 };
     this.links.add(link);
     const gone = () => {
       if (!this.links.delete(link) || !link.player) return;
@@ -169,6 +181,16 @@ export class Party {
         return;
       }
       const m = this.parse(raw);
+      if (m?.t === 'say' && link.player) {
+        // au plus une dizaine d'envois par seconde et par joueur
+        const now = performance.now(); link.words = Math.max(0, link.words - (now - link.spoke) / 100); link.spoke = now;
+        if (link.words > 12) return;
+        link.words++;
+        const s = JSON.stringify({ t: 'say', uid: link.player.uid, x: cleanText(m.x), d: m.d === true });
+        for (const l of this.links) if (l !== link && l.player) this.push(l, s);
+        this.heard(link.player, m);
+        return;
+      }
       if (m?.t !== 'hi' || link.player) return;
       const refuse = (why: string) => { this.push(link, JSON.stringify({ t: 'no', why })); setTimeout(() => conn.close(), 600); };
       if (m.v !== VERSION) { refuse('version'); return; }

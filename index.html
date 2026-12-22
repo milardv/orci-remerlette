@@ -2,7 +2,15 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content" />
+  <meta name="theme-color" content="#0c1520" />
+  <meta name="description" content="Ski en 3D sur le domaine d'Orcières Merlette, seul ou avec des potes." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Orcières Ski" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/apple-180.png" />
   <title>Orcières Merlette 1850 — Ski</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><path d='M4 54 26 14l12 20 8-10 14 30Z' fill='%23fff' stroke='%23163a63' stroke-width='4'/></svg>" />
 </head>
@@ -30,6 +38,8 @@
         <button data-action="options">Options</button>
         <button data-action="credits">Sources</button>
       </nav>
+      <p class="turn-hint">Tourne ton téléphone : le jeu est plus confortable à l'horizontale.</p>
+      <div class="install"><button id="install" type="button" hidden>Installer sur l'écran d'accueil</button><p id="install-how" hidden>Dans Safari : bouton Partager, puis « Sur l'écran d'accueil ».</p></div>
       <div class="menu-foot">Domaine 1 850 – 2 650 m · <span id="stat-pistes"></span> pistes · <span id="stat-lifts"></span> remontées</div>
     </div>
     <div class="menu-panel hidden" id="panel-play">
@@ -66,6 +76,11 @@
     <div id="crew" class="crew hidden"></div>
     <div id="mates"></div>
     <div id="touch"></div>
+    <div id="chat-log" class="chat-log" aria-live="polite"></div>
+    <form id="chat" class="chat" autocomplete="off" hidden>
+      <div class="chat-line"><input id="chat-text" type="text" maxlength="140" placeholder="Écris à tes potes" aria-label="Message" enterkeyhint="send" /><button type="submit">Envoyer</button><button id="chat-close" type="button" aria-label="Fermer">×</button></div>
+      <div id="chat-quick" class="chat-quick"></div>
+    </form>
     <div id="toast" class="toast"></div>
     <div id="banner" class="banner"><i></i><div><b></b><small></small></div></div>
     <div id="cam-label" class="cam-label"></div>
@@ -134,7 +149,7 @@
     <button id="map-close" class="map-close">Fermer <kbd>M</kbd></button>
     <div class="map-foot">
       <div id="map-legend" class="map-legend"></div>
-      <span>Glisser : se déplacer · Clic droit ou Maj : tourner · Molette : zoomer</span>
+      <span class="by-mouse">Glisser : se déplacer · Clic droit ou Maj : tourner · Molette : zoomer</span><span class="by-touch">Glisser : se déplacer · Deux doigts : zoomer, tourner, incliner</span>
     </div>
   </div>
 

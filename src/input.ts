@@ -9,6 +9,9 @@ export class Input {
   /** déplacement de caméra demandé depuis la dernière trame (radians) */
   orbitX = 0; orbitY = 0; zoom = 0;
   orbiting = false;
+  /** manche tactile, -1..1 (y vers le bas) */
+  stick = { x: 0, y: 0, on: false };
+  flying = false;
   /** une touche est en cours de réaffectation : ne rien déclencher */
   capture: ((code: string) => void) | null = null;
 
@@ -23,14 +26,24 @@ export class Input {
     addEventListener('keyup', e => this.keys.delete(e.code));
     addEventListener('blur', () => { this.keys.clear(); this.pressed.clear(); });
     // orbite : glisser avec le bouton gauche ou droit, molette pour la distance
-    let drag = false;
-    canvas.addEventListener('pointerdown', e => { drag = true; this.orbiting = true; canvas.setPointerCapture(e.pointerId); });
-    canvas.addEventListener('pointerup', e => { drag = false; this.orbiting = false; canvas.releasePointerCapture(e.pointerId); });
+    // au doigt : un doigt regarde, deux doigts écartés rapprochent la caméra
+    const drags = new Map<number, { x: number; y: number }>();
+    let spread = 0;
+    canvas.addEventListener('pointerdown', e => { drags.set(e.pointerId, { x: e.clientX, y: e.clientY }); spread = 0; this.orbiting = true; canvas.setPointerCapture(e.pointerId); });
+    const lift = (e: PointerEvent) => { drags.delete(e.pointerId); spread = 0; this.orbiting = drags.size > 0; };
+    canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
     canvas.addEventListener('pointermove', e => {
-      if (!drag) return;
-      const k = 0.005 * settings.mouseSens;
-      this.orbitX -= e.movementX * k;
-      this.orbitY += e.movementY * k * (settings.invertY ? -1 : 1);
+      const p = drags.get(e.pointerId); if (!p) return;
+      const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+      if (drags.size > 1) {
+        const [a, b] = [...drags.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (!spread) spread = d;
+        if (Math.abs(d - spread) > 22) { this.zoom += d < spread ? 1 : -1; spread = d; }
+        return;
+      }
+      const k = (e.pointerType === 'touch' ? 0.0075 : 0.005) * settings.mouseSens;
+      this.orbitX -= dx * k;
+      this.orbitY += dy * k * (settings.invertY ? -1 : 1);
     });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     canvas.addEventListener('wheel', e => { this.zoom += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
@@ -51,6 +64,15 @@ export class Input {
     this.push = this.down('forward');
     this.jumpHeld = this.down('jump');
     this.fast = this.down('fast');
+    const { stick } = this;
+    if (stick.on) {
+      const ax = Math.abs(stick.x) < 0.12 ? 0 : (Math.abs(stick.x) - 0.12) / 0.88;
+      target = Math.sign(stick.x) * ax ** 1.35;
+      // à fond vers le haut : schuss à ski, course à pied
+      this.push ||= stick.y < -0.4;
+      this.tuck ||= stick.y < -0.8 && !this.flying;
+      this.brake ||= stick.y > 0.55;
+    }
     const pad = navigator.getGamepads?.()[0];
     if (pad) {
       const dz = (v: number) => Math.abs(v) < 0.14 ? 0 : Math.sign(v) * (Math.abs(v) - 0.14) / 0.86;
@@ -84,6 +106,9 @@ export class Input {
     if (!code) return;
     if (on) { this.keys.add(code); this.pressed.add(code); } else this.keys.delete(code);
   }
+
+  /** Oublie les touches tenues, avant d'écrire un message par exemple. */
+  clear() { this.keys.clear(); this.pressed.clear(); }
 
   endFrame() { this.pressed.clear(); this.orbitX = 0; this.orbitY = 0; this.zoom = 0; }
 }
