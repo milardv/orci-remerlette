@@ -10,16 +10,24 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
   await self.clients.claim();
 })()));
 
-// une fois le jeu lancé, complète le cache fichier par fichier
+// une fois le jeu lancé, complète le cache fichier par fichier ; répond le nombre de fichiers manquants (-1 : stockage plein)
+let filling = null;
+const fill = async () => {
+  const cache = await caches.open(CACHE);
+  let missing = 0;
+  for (const f of FILES) {
+    if (f.endsWith('.woff') || await cache.match(root + f)) continue;
+    try { await cache.add(new Request(root + f, { signal: AbortSignal.timeout(120000) })); } catch (err) {
+      if (err.name === 'QuotaExceededError') return -1;
+      missing++;
+    }
+  }
+  return missing;
+};
 self.addEventListener('message', e => {
   if (e.data !== 'garder') return;
-  e.waitUntil((async () => {
-    const cache = await caches.open(CACHE);
-    for (const f of FILES) {
-      if (f.endsWith('.woff') || await cache.match(root + f)) continue;
-      try { await cache.add(root + f); } catch { return; /* réseau coupé ou stockage plein : la prochaine fois */ }
-    }
-  })());
+  filling ??= fill().finally(() => { filling = null; });
+  e.waitUntil(filling.then(n => e.ports[0]?.postMessage(n)));
 });
 
 self.addEventListener('fetch', e => {
