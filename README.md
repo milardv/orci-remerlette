@@ -32,7 +32,26 @@ npm run dev          # http://localhost:5188
 
 Version optimisée : `npm run build` puis `npm run preview` (http://localhost:5189).
 
-Commandes (modifiables dans Options) : gauche/droite ou Q/D = virer, Maj = schuss (œuf), haut ou Z = pousser sur les bâtons, bas ou S = freiner, Espace = saut (maintenir pour sauter plus haut), E = prendre la remontée (attendre le siège ou la perche au portillon), F maintenu = accélérer la remontée, Tab = arriver en haut, C = caméra, souris glissée = tourner autour du skieur, molette = distance, V = recentrer, M ou clic sur la mini-carte = carte 3D (glisser pour se déplacer, clic droit pour tourner, molette pour zoomer, clic sur une remontée ou sur le restaurant pour s'y rendre), R = dernier départ, Échap = pause et options (graphismes, caméra, commandes, sons). Manette prise en charge.
+Commandes (modifiables dans Options) : gauche/droite ou Q/D = virer, Maj = schuss (œuf), haut ou Z = pousser sur les bâtons, bas ou S = freiner, Espace = saut (maintenir pour sauter plus haut), E = prendre la remontée, lâcher la perche, baisser ou relever la barre du siège, T = chausser ou déchausser à l'arrêt, F maintenu = accélérer la remontée, Tab = arriver en haut, C = caméra, souris glissée = tourner autour du skieur, molette = distance, V = recentrer, M ou clic sur la mini-carte = carte 3D (glisser pour se déplacer, clic droit pour tourner, molette pour zoomer, clic sur une remontée ou sur le restaurant pour s'y rendre), R = dernier départ, Échap = pause et options (graphismes, caméra, commandes, sons). Manette prise en charge.
+
+## Chausser et déchausser
+
+**Skier → Front de neige** démarre à pied au bas des pistes, skis sur l'épaule. T les pose dans la neige et chausse un pied après l'autre ; T à l'arrêt déchausse et les remet sur l'épaule. Espace plante les skis ou les reprend, F accélère le geste. Les autres départs se font skis aux pieds.
+
+`src/player/gear.ts` pilote les skis hors des pieds. La déchausse rejoue la chausse à l'envers ; les bruits sont calés sur les instants `CLICK` et `STEP`.
+
+## Drone
+
+## Remontées
+
+- **Téléski** : le skieur attrape la perche de la main droite et garde ses deux bâtons dans la gauche. Gauche/droite pour se déplacer sur la trace, Espace pour un petit saut, E pour lâcher. Freiner trop longtemps fait échapper la perche. Les skis marquent la neige (`src/player/tow.ts`).
+- **Télésiège** : E baisse la barre après l'embarquement, E la relève avant l'arrivée. Barre encore baissée au quai : la ligne s'arrête jusqu'à ce qu'elle soit relevée.
+
+## Entre amis
+
+**Avec des potes** (menu ou pause) crée une partie et affiche son lien et son QR code ; ouvrir le lien fait entrer dans la partie (10 joueurs au plus). Chacun voit les autres skier, marcher, boire un verre ou prendre les remontées ; on peut partager un télésiège. Les amis apparaissent sur la mini-carte et la carte 3D, où un clic sur leur nom les rejoint.
+
+Les navigateurs se parlent directement (WebRTC, `src/net/`), sans serveur de jeu ; l'annuaire public de PeerJS sert seulement à se trouver. Si le joueur qui a créé la partie s'en va, un autre prend le relais sur le même lien. Certains réseaux d'entreprise bloquent ces échanges. Sur téléphone et tablette, des boutons s'affichent à l'écran.
 
 Drone : sur les skis au sol, appuyer sur G pour décoller et à nouveau sur G pour reprendre le ski au même endroit. Flèches haut/bas pour avancer/reculer, gauche/droite pour tourner, Espace/Maj pour monter/descendre, F pour accélérer. Glisser la souris pour orienter la caméra, molette pour l'incliner, C pour alterner vue embarquée et poursuite. M affiche le drone et le skieur sur le plan.
 
@@ -44,7 +63,7 @@ Chaque push sur `main` construit le jeu et le publie sur GitHub Pages (`.github/
 
 ## Restaurant de Rocherousse
 
-Accès : **Skier → Restaurant de Rocherousse**, la carte 3D, ou à skis. À l'arrêt près du chalet, E déchausse et les skis restent plantés sur place. À pied : flèches pour marcher, Maj pour courir, E pour commander au bar, s'asseoir sur un transat libre, se lever ou rechausser près des skis, Espace pour boire une gorgée, C pour la vue subjective.
+Accès : **Skier → Restaurant de Rocherousse**, la carte 3D, ou à skis. À l'arrêt près du chalet, T déchausse et les skis restent plantés sur place. Skis sur l'épaule, on ne monte pas sur la terrasse : les planter avant. À pied : flèches pour marcher, Maj pour courir, E pour commander au bar, s'asseoir sur un transat libre, se lever, T pour rechausser près des skis, Espace pour boire une gorgée, C pour la vue subjective.
 
 L'extérieur (pignons, cheminée, terrasse, transats) suit des photos publiques du restaurant. L'intérieur est une interprétation, faute de photo. `blender -b --factory-startup --python-exit-code 1 -P tools/rocherousse.py` remplace `tools/rocherousse.blend` et `public/data/rocherousse.glb`. `src/world/chalet.ts` affiche le chalet et aplanit le terrain, `src/player/visit.ts` gère le joueur à pied.
 
@@ -62,7 +81,12 @@ Autour du joueur, un maillage fin donne son relief à la couche de neige : bosse
 
 ## Station et slalom
 
-**Skier → Snowpark · Freestyle** : trois tremplins aménagés pour le jeu près du téléski Snowpark. Garde le cap entre les fanions pour décoller automatiquement. En vol, X déclenche un 360° et B un salto arrière. Enchaîne les figures si le temps de vol le permet : le score est multiplié par le nombre de figures réussies à la réception. R relance la descente.
+**Skier → Snowpark · Freestyle** : trois tremplins aménagés pour le jeu près du téléski Snowpark. Garde le cap entre les fanions pour décoller automatiquement. Plus de 300 grosses bosses (trait et fanions bleus) sont aussi posées au bord des pistes (`src/world/kickers.ts`). Les figures marchent aussi sur tous les autres sauts.
+
+- Rotations, à finir avant de toucher la neige : X 360°, B salto arrière, N salto avant, H Cork 720. Redemander une rotation en fin de tour l'enchaîne.
+- Figures tenues, à relâcher avant la réception : J mute grab, K aigle écarté, L daffy, U superman. Elles rapportent plus en les tenant longtemps et se combinent avec une rotation.
+
+Le score est la somme des points multipliée par le nombre de figures réussies à la réception (`src/player/tricks.ts`). R relance la descente.
 
 Les skieurs et les groupes de cours suivent les tracés des pistes. Les passagers partagent les sièges avec le joueur. Ces personnages sont visuels, sans collision.
 
@@ -72,7 +96,7 @@ Dans **Skier → Slalom · Le Goulet**, passer entre les deux fanions de chaque 
 
 - `tools/fetch.py` : télécharge dans `raw/` le MNT LiDAR HD IGN (10 km au pas de 2,44 m), le RGE ALTI (64 km au pas de 125 m), les orthophotos IGN, OSM (pistes, remontées, forêts, lieux) et les bâtiments BD TOPO.
 - `tools/build.py` : produit `public/data/` (lissage du MNT à 2,2 m hors piste et 5,5 m sur piste, masques damé/forêt/rocher/route, ombre portée du soleil de février et occlusion du ciel précalculées, environ 98 000 arbres, `world.json`).
-- `tools/sounds.py` : génère `public/audio/` avec l'API ElevenLabs (clé `ELEVENLABS_API_KEY`), sans régénérer les fichiers existants.
+- `tools/sounds.py` : génère `public/audio/` avec l'API ElevenLabs (clé `ELEVENLABS_API_KEY`), sans régénérer les fichiers existants. `ffmpeg` cale l'attaque et le niveau des bruits courts.
 
 ```bash
 uv venv .venv && uv pip install -p .venv numpy pillow scipy
@@ -85,3 +109,7 @@ uv venv .venv && uv pip install -p .venv numpy pillow scipy
 - Sièges, gares et pylônes modélisés de façon générique ; tracés et longueurs réels.
 - Le relief IGN servi en WMS est un peu lissé ; les petites ruptures de pente (bosses, murs) ne sont pas toutes présentes.
 - Pas encore de dameuses ni de jeu à plusieurs.
+
+## Relief
+
+`tools/build.py` écrit `tools/near.f32` (67 Mo, hors du site) ; `tools/relief.py` en tire `public/data/near.relief` (11 Mo, précision de 5 mm). Un téléchargement coupé est repris automatiquement.

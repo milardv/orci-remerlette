@@ -95,7 +95,7 @@ export class SnowCover {
   private half: number;
   readonly uniforms: Record<string, THREE.IUniform>;
 
-  constructor(L: Loaded, clear: (x: number, z: number) => boolean) {
+  constructor(L: Loaded, clear: (x: number, z: number) => number) {
     const hf = L.near, size = hf.size;
     this.half = hf.half;
     const map = this.map, step = size / M;
@@ -154,7 +154,10 @@ export class SnowCover {
         - Math.max(0, slope - 0.7) * 0.5 + (patch(u, v) - 0.5) * 0.3 + (wide(u, v) - 0.5) * 0.2 + (small(u, v) - 0.5) * 0.3;
       map[k * 4] = clamp(depth, 0, 1) * 255;
       map[k * 4 + 1] = clamp(edge[k] / (EDGE * 2) + 0.5, 0, 1) * 255;
-      map[k * 4 + 2] = clear(world(ix), world(iz)) ? 0 : 255;
+      const bare = clear(world(ix), world(iz));
+      map[k * 4 + 2] = 255 * (1 - bare);
+      // bit réservé : relief à ombrer d'après le terrain modifié
+      if (bare > 0) map[k * 4 + 3] |= 8;
     }
 
     // neige tassée autour des gares, sur les lignes de téléski et au pied des bâtiments

@@ -227,8 +227,6 @@ for side, label in sides:
     panel(joint, (leg, 0.2, 0), (0.145, 0.19, 0.19), blue)
     for height in (0.167, 0.224):
         panel(joint, (leg, height, 0), (0.15, 0.024, 0.205), amber)
-    for forward in (-0.14, 0.221):
-        panel(joint, (leg, 0.076, forward), (0.114, 0.102, 0.126), steel)
 finish("Boots")
 
 for side, label in sides:
@@ -250,6 +248,12 @@ for side, label in sides:
                 faces.append((first, first + 4, second + 4, second))
                 color = amber if step in (8, 9, 53, 54, 56) else ice if step in (10, 52) else blue
                 surfaces.append(color if edge == 1 else rubber if edge == 3 else steel)
+    for forward, height in ((-0.155, 0.088), (0.236, 0.072)):
+        panel(joint, (leg, 0.028 + height / 2, forward), (0.084, height, 0.1), steel)
+    panel(joint, (leg, 0.044, 0.04), (0.076, 0.032, 0.34), rubber)
+    panel(joint, (leg, 0.124, -0.19), (0.05, 0.026, 0.085), amber)
+    for edge in (-1, 1):
+        panel(joint, (leg + edge * 0.069, 0.05, -0.17), (0.013, 0.022, 0.2), steel)
 finish("Skis")
 
 for side, label in sides:

@@ -10,7 +10,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.preferences.filepaths.save_version = 0
 data = root/'public/data'
 world = json.loads((data/'world.json').read_text())
-terrain = np.fromfile(data/'near.f32', dtype='<f4').reshape((4097,4097))
+terrain = np.fromfile(root/'tools/near.f32', dtype='<f4').reshape((4097,4097))
 def altitude(x,z):
     return float(terrain[round(z*.4096+2048),round(x*.4096+2048)])
 

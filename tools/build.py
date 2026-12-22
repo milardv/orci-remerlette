@@ -333,7 +333,7 @@ Image.open(os.path.join(RAW, "ortho-near.jpg")).resize((TEX, TEX), Image.LANCZOS
 Image.open(os.path.join(RAW, "ortho-far.jpg")).resize((1024, 1024), Image.LANCZOS).save(os.path.join(OUT, "ortho-far.jpg"), quality=88)
 
 # relief : float32 brut
-h.astype("<f4").tofile(os.path.join(OUT, "near.f32"))
+h.astype("<f4").tofile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "near.f32"))  # puis tools/relief.py
 # lointain : on remplace la zone proche par la grille fine ré-échantillonnée pour des raccords propres
 fg = np.linspace(-FAR_SIZE / 2, FAR_SIZE / 2, FAR_N)
 FX, FZ = np.meshgrid(fg, fg)
@@ -373,7 +373,7 @@ for e in osm_w:
 
 world = {
     "origin": {"lat": LAT0, "lon": LON0, "mLat": M_LAT, "mLon": M_LON},
-    "near": {"size": NEAR_SIZE, "n": N, "file": "near.f32"},
+    "near": {"size": NEAR_SIZE, "n": N, "file": "near.relief"},
     "far": {"size": FAR_SIZE, "n": FAR_N, "file": "far.f32"},
     "sun": [round(float(v), 4) for v in SUN],
     "pistes": pistes, "lifts": lifts, "buildings": buildings, "peaks": peaks, "places": places, "pois": pois,

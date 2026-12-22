@@ -84,11 +84,21 @@ export class Effects {
     this.life[i] = 0.6 + Math.random() * 0.6;
   }
 
+  /** Petite bouffée de neige au ras du sol. */
+  puff(p: THREE.Vector3, count: number) {
+    const at = new THREE.Vector3(), v = new THREE.Vector3();
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * 6.28, along = Math.random();
+      at.set(p.x + Math.cos(a) * 0.25 * along, p.y + 0.04, p.z + Math.sin(a) * 0.25 * along);
+      this.emit(at, v.set(Math.cos(a) * (0.4 + Math.random()), 0.5 + Math.random() * 0.9, Math.sin(a) * (0.4 + Math.random())));
+    }
+  }
+
   update(dt: number, sk: Skier, active: boolean) {
     // gerbes
     const burst = active && sk.landed > 0 && !this.landing;
     this.landing = sk.landed > 0;
-    if (burst || (active && !sk.airborne && sk.fallen <= 0 && sk.speed > 3)) {
+    if (burst || (active && !sk.airborne && sk.fallen <= 0 && sk.speed > (sk.skid > 0.2 ? 1 : 2.4))) {
       const f = sk.forward(this.tmp);
       const side = this.side.set(f.z, 0, -f.x);   // droite
       this.spray += (sk.speed * (2.5 + sk.powder * 12) + sk.skid * 280 + sk.carveLoad * 130) * dt;

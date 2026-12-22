@@ -67,10 +67,13 @@ kbd { font-family: var(--display); font-weight: 700; font-size: 13px; letter-spa
 /* ---------- HUD */
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; font-variant-numeric: tabular-nums; }
 #freestyle { position: absolute; bottom: var(--s5); right: var(--s5); padding: 10px 16px; background: var(--ink-80); border-bottom: 3px solid #35caff; border-radius: var(--r); font: 600 20px var(--display); }
+#freestyle b { display: block; font-weight: 700; }
+#freestyle div { display: flex; gap: var(--s4); margin-top: var(--s2); font: 400 12px var(--body, inherit); color: var(--text-2); }
+#freestyle span { white-space: nowrap; }
 #slalom:not(.hidden) + #freestyle { bottom: 86px; }
 #slalom { position: absolute; bottom: var(--s5); right: var(--s5); padding: 10px 16px; background: var(--ink-80); border-bottom: 3px solid var(--accent); border-radius: var(--r); font: 600 21px var(--display); }
 @media (max-width: 640px) { #slalom { bottom: 165px; font-size: 16px; } }
-#hud:not(.flying) #flight, #hud.flying > :not(#flight, .mini) { display: none; }
+#hud:not(.flying) #flight, #hud.flying > :not(#flight, .mini, #mates, #crew) { display: none; }
 #flight { position: absolute; bottom: var(--s5); left: var(--s5); max-width: calc(100vw - 2 * var(--s5)); padding: 14px 18px; border-left: 4px solid var(--accent); background: var(--ink-80); border-radius: var(--r); }
 #flight-mode { font: 700 22px var(--display); letter-spacing: .04em; }
 #flight-data { margin: 6px 0 10px; }
@@ -190,6 +193,88 @@ button.tag { cursor: pointer; pointer-events: auto; }
 .tag.food small { display: block; padding: 0 14px 7px; background: var(--accent); border-radius: 0 0 var(--r) var(--r); font-size: 12px; font-weight: 600; color: #160a04; opacity: 1; }
 .tag.food:hover b, .tag.food:hover small { background: #ff7a48; }
 .tag.me b { padding: 1px 9px 2px; background: #fff; color: var(--ink); border-radius: 999px; }
+
+/* ---------- entre amis */
+[hidden] { display: none !important; }
+.retry { align-self: flex-start; margin-top: var(--s4); padding: var(--s2) var(--s5); background: var(--accent); border: 0; border-radius: 4px; font: 700 18px var(--display); cursor: pointer; }
+.party-box { width: min(620px, 94vw); max-height: 92vh; overflow: auto; padding: var(--s5) var(--s6) var(--s6); background: var(--ink); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
+.party-head { display: flex; justify-content: space-between; align-items: start; }
+.party-head h2 { margin: 0 0 var(--s4); font: 700 32px/1.1 var(--display); text-transform: uppercase; }
+#party-close { padding: 0 var(--s2); border: 0; background: none; color: var(--text-2); font-size: 28px; line-height: 1; cursor: pointer; }
+.party-box p { margin: 0 0 var(--s4); color: var(--text-2); line-height: 1.5; }
+#party-form { display: grid; justify-items: start; }
+#party-form label { margin-bottom: var(--s2); font-weight: 600; }
+.party-box input { width: 100%; padding: var(--s3); background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); border-radius: 4px; color: var(--text); font: 400 16px var(--body); }
+#party-go, #party-done, #party-copy, #party-share { padding: var(--s3) var(--s5); border: 0; border-radius: 4px; font: 700 20px var(--display); letter-spacing: 0.02em; cursor: pointer; }
+#party-go, #party-done { background: var(--accent); }
+#party-go { margin-top: var(--s4); }
+#party-copy, #party-share { padding: var(--s2) var(--s4); background: rgba(255, 255, 255, 0.12); font-size: 17px; }
+#party-copy:hover, #party-share:hover { background: rgba(255, 255, 255, 0.2); }
+#party-error:not(:empty) { margin: var(--s4) 0 0; color: #ff9b78; }
+.party-invite { display: grid; grid-template-columns: 200px 1fr; gap: var(--s5); align-items: center; }
+#party-qr { width: 200px; height: 200px; border-radius: var(--r); image-rendering: pixelated; }
+#party-link { font-size: 13px; text-overflow: ellipsis; }
+.party-send { display: flex; gap: var(--s2); margin-top: var(--s3); }
+.party-box #party-local { margin-top: var(--s3); }
+.party-box h3 { margin: var(--s5) 0 var(--s2); font: 700 20px var(--display); }
+#party-list { margin: 0; padding: 0; list-style: none; }
+#party-list li { display: grid; grid-template-columns: 14px auto 1fr auto; align-items: center; gap: var(--s3); min-height: 42px; border-top: 1px solid var(--line); }
+#party-list i, .crew i { width: 12px; height: 12px; border-radius: 50%; background: var(--c); }
+#party-list b { font: 700 19px var(--display); }
+#party-list small { color: var(--text-2); }
+#party-list .link { padding: 0; }
+.party-foot { display: flex; justify-content: space-between; align-items: center; margin-top: var(--s5); }
+.party-foot .link { padding: 0; }
+.crew { position: absolute; top: calc(var(--s5) + 246px); right: var(--s5); width: 230px; padding: var(--s2) var(--s3); background: var(--ink-80); border-radius: var(--r); }
+.crew > small { color: var(--text-2); }
+.crew div { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; column-gap: var(--s2); padding: 3px 0; }
+.crew b { overflow: hidden; font: 700 18px/1.2 var(--display); text-overflow: ellipsis; white-space: nowrap; }
+.crew span { font: 600 16px var(--display); }
+.crew div small { grid-column: 2 / -1; overflow: hidden; color: var(--text-2); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.mate { position: absolute; left: 0; top: 0; padding-bottom: 8px; text-align: center; white-space: nowrap; }
+.mate::after { content: ''; position: absolute; left: 50%; bottom: 0; border: 7px solid transparent; border-top-color: var(--c); border-bottom: 0; transform: translateX(-50%); }
+.mate b { padding: 1px 9px 2px; background: var(--c); border-radius: 999px; color: var(--ink); font: 700 17px var(--display); }
+.mate small { margin-left: 5px; font: 600 14px var(--display); text-shadow: 0 0 3px var(--ink), 0 0 6px var(--ink); }
+.mate.off { visibility: hidden; }
+.tag.mate { position: absolute; padding-bottom: 9px; z-index: 4; }
+.tag.mate b { background: var(--c); color: var(--ink); }
+@media (max-width: 560px) { .party-box { padding: var(--s4); } .party-invite { grid-template-columns: 1fr; justify-items: center; } }
+
+/* ---------- écran tactile */
+#gl { touch-action: none; }
+#touch { display: none; }
+.touch #touch { display: block; }
+.pad { position: absolute; display: flex; gap: 10px; bottom: 14px; }
+.pad.left { left: 14px; }
+.pad.right { right: 14px; flex-wrap: wrap-reverse; justify-content: end; width: 230px; }
+.pad.mid { top: 14px; bottom: auto; left: 50%; gap: 6px; transform: translateX(-50%); }
+.pad button { min-width: 70px; height: 70px; padding: 0 8px; border: 1px solid var(--line); border-radius: 16px; background: var(--ink-60); font: 700 17px var(--display); touch-action: none; user-select: none; pointer-events: auto; }
+.pad.left button { width: 84px; height: 84px; font-size: 26px; }
+.pad.mid button { min-width: 0; height: 42px; padding: 0 12px; border-radius: 10px; }
+.pad .big { width: 100px; }
+.pad .on { background: var(--accent); }
+.touch .speedo { left: 50%; bottom: 14px; transform: translateX(-50%) scale(0.6); transform-origin: bottom center; }
+.touch .piste, .touch .ride { top: 66px; }
+.touch #freestyle, .touch .cam-label, .touch .banner, .touch .visit { display: none; }
+.touch .prompt { bottom: 118px; }
+.touch .toast { font-size: 30px; }
+@media (max-width: 700px) {
+  .touch #menu { flex-direction: column; overflow: auto; background: rgba(8, 14, 22, 0.6); }
+  .touch .menu-col { gap: var(--s5); padding: var(--s5); }
+  .touch .menu-panel { width: auto; max-height: none; margin: 0 var(--s4) var(--s5); padding: var(--s4); overflow: visible; align-self: stretch; }
+  .touch .pad.mid { top: 160px; left: auto; right: 14px; flex-direction: column; transform: none; }
+  .touch .pad.right { width: 160px; }
+  .touch .pad.left button { width: 70px; }
+  .touch .speedo { bottom: 170px; left: 0; transform: scale(0.6); transform-origin: bottom left; }
+  .touch .prompt { bottom: 250px; }
+}
+.touch .mini { width: 130px; height: 130px; }
+.touch .mini canvas { width: 130px; height: 130px; }
+.touch .crew { top: 170px; width: 170px; }
+@media (max-width: 700px) {
+  .touch .crew { top: 130px; right: auto; left: 14px; }
+  .touch #slalom { right: auto; left: 14px; bottom: 255px; }
+}
 
 /* ---------- à pied, au restaurant */
 .visit { position: absolute; left: var(--s5); bottom: var(--s5); display: grid; grid-template-columns: auto auto; align-items: center; gap: var(--s1) var(--s4); padding: var(--s3) var(--s5); background: var(--ink-80); border-radius: var(--r); box-shadow: var(--shadow); }

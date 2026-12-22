@@ -81,6 +81,9 @@ export class PisteMap {
 
   px(x: number, z: number): [number, number] { return [(x + this.half) / (2 * this.half) * this.size, (z + this.half) / (2 * this.half) * this.size]; }
 
+  /** Amis à placer sur la mini-carte. */
+  mates: () => { x: number; z: number; heading: number; color: string; name: string }[] = () => [];
+
   /** Mini-carte tournée selon le cap du joueur. */
   drawMini(ctx: CanvasRenderingContext2D, x: number, z: number, heading: number, zoomM = 700, hl?: { pts: [number, number][]; color: string }) {
     const W = ctx.canvas.width, H = ctx.canvas.height;
@@ -104,6 +107,18 @@ export class PisteMap {
       ctx.strokeStyle = hl.color; ctx.lineWidth = 5 / scale; ctx.stroke();
     }
     ctx.restore();
+    // amis : à leur place, ou ramenés au bord dans leur direction
+    const turn = Math.PI + heading, unit = scale * this.size / (2 * this.half), reach = W / 2 - 15;
+    for (const m of this.mates()) {
+      const dx = (m.x - x) * unit, dz = (m.z - z) * unit, d = Math.hypot(dx, dz), k = d > reach ? reach / d : 1;
+      ctx.save();
+      ctx.translate(W / 2 + (dx * Math.cos(turn) - dz * Math.sin(turn)) * k, H / 2 + (dx * Math.sin(turn) + dz * Math.cos(turn)) * k);
+      ctx.fillStyle = m.color; ctx.strokeStyle = '#0c1520'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, k < 1 ? 9 : 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#0c1520'; ctx.font = '700 14px "Barlow Condensed"'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(m.name[0].toUpperCase(), 0, 1);
+      ctx.restore();
+    }
     // flèche du joueur
     ctx.save(); ctx.translate(W / 2, H / 2);
     ctx.fillStyle = '#ff5a1f'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;

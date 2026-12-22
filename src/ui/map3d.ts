@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Friend } from '../net/friends';
 import type { Loaded } from '../world/data';
 import type { LiftRuntime } from '../world/lifts';
 import type { Chalet } from '../world/chalet';
@@ -7,7 +8,7 @@ import { RESTAURANT, type PisteMap } from './map';
 const RELIEF = 1.3;                       // relief légèrement accentué, comme sur un plan peint
 const { clamp, lerp } = THREE.MathUtils;
 
-export type Destination = { lift: LiftRuntime } | { restaurant: true };
+export type Destination = { lift: LiftRuntime } | { restaurant: true } | { friend: Friend };
 interface Label { el: HTMLElement; at: THREE.Vector3; rank: number; go?: Destination; w: number; h: number; hidden: boolean; far: number; }
 
 /** Carte du domaine en relief, plein écran : glisser pour se déplacer, clic droit pour tourner, molette pour zoomer. */
@@ -95,6 +96,25 @@ export class Map3D {
     this.meLabel = this.label('me', 'Vous êtes ici', '', new THREE.Vector3(), 0, undefined, 60000);
     this.drone = this.label('me', 'Drone', '', new THREE.Vector3(), 0, undefined, 60000);
     this.bind();
+  }
+
+  private pins = new Map<string, { label: Label; pin: THREE.Mesh; friend: Friend }>();
+  /** Amis sur le domaine : une épingle et une étiquette qui les suivent, à cliquer pour les rejoindre. */
+  mates(list: { id: string; friend: Friend; x: number; z: number; color: string; name: string }[]) {
+    for (const [id, p] of this.pins) if (!list.some(m => m.id === id && m.friend === p.friend)) {
+      p.label.el.remove(); this.labels.splice(this.labels.indexOf(p.label), 1); p.pin.removeFromParent(); this.pins.delete(id);
+    }
+    for (const m of list) {
+      let p = this.pins.get(m.id);
+      if (!p) {
+        const label = this.label('mate', m.name, '', new THREE.Vector3(), 0, { friend: m.friend }, 60000);
+        label.el.style.setProperty('--c', m.color);
+        const pin = new THREE.Mesh(new THREE.ConeGeometry(16, 60, 12).rotateX(Math.PI).translate(0, 30, 0), new THREE.MeshStandardMaterial({ color: m.color, emissive: m.color, emissiveIntensity: 0.25, roughness: 0.6 }));
+        this.scene.add(pin); this.pins.set(m.id, p = { label, pin, friend: m.friend });
+      }
+      p.pin.position.set(m.x, this.y(m.x, m.z) + 4, m.z);
+      p.label.at.copy(p.pin.position).y += 66;
+    }
   }
 
   private y(x: number, z: number) { return this.L.near.smooth(x, z) * RELIEF; }

@@ -51,6 +51,21 @@ export class HeightField {
   inside(x: number, z: number, margin = 0) { return Math.abs(x) < this.half - margin && Math.abs(z) < this.half - margin; }
 }
 
+/** Relief compressé par tools/relief.py : centimètres, écarts entre voisins, octets séparés. */
+async function unpackRelief(file: ArrayBuffer, n: number) {
+  const raw = new Uint8Array(await new Response(new Blob([file]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  const count = n * n;
+  if (raw.length !== 4 + 2 * count) throw new Error('relief incomplet');
+  const base = new DataView(raw.buffer).getFloat32(0, true), out = new Float32Array(count), row = new Int32Array(n);
+  for (let j = 0, k = 0; j < n; j++) for (let i = 0, sum = 0; i < n; i++, k++) {
+    const z = raw[4 + k] | raw[4 + count + k] << 8;
+    row[i] += (z >> 1) ^ -(z & 1);
+    sum += row[i];
+    out[k] = base + sum / 100;
+  }
+  return out;
+}
+
 export interface Loaded {
   world: World; near: HeightField; far: HeightField; trees: Float32Array; rocks: Float32Array;
   tex: { splat: THREE.Texture; light: THREE.Texture; normal: THREE.Texture; ortho: THREE.Texture; orthoFar: THREE.Texture; farNormal: THREE.Texture };
@@ -62,15 +77,18 @@ export async function loadWorld(onProgress: (f: number, label: string) => void):
   const step = (label: string) => onProgress(++done / total, label);
   const bin = async (f: string) => { const r = await fetch(base + f); const b = await r.arrayBuffer(); return new Float32Array(b); };
   const loader = new THREE.TextureLoader();
-  const tex = (f: string, color = false) => new Promise<THREE.Texture>((res, rej) => loader.load(base + f, t => {
+  const tex = (f: string, color = false, tries = 0) => new Promise<THREE.Texture>((res, rej) => loader.load(base + f, t => {
     t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     t.flipY = false;
     t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 4; t.generateMipmaps = true;
     t.minFilter = THREE.LinearMipmapLinearFilter; res(t); step(f);
-  }, undefined, rej));
+  }, undefined, () => {
+    if (tries >= 4) rej(new Error(`${f} n'a pas pu être chargé. Vérifie ta connexion.`));
+    else setTimeout(() => tex(f, color, tries + 1).then(res, rej), 600 * 2 ** tries);
+  }));
   const world: World = await (await fetch(base + 'world.json')).json(); step('carte des pistes');
   const [nearD, farD, forest, plants, rocks, splat, light, normal, ortho, orthoFar, farNormal] = await Promise.all([
-    bin(world.near.file).then(d => { step('relief IGN'); return d; }),
+    fetch(base + world.near.file).then(r => r.arrayBuffer()).then(b => unpackRelief(b, world.near.n)).then(d => { step('relief IGN'); return d; }),
     bin(world.far.file),
     bin('trees.bin'), bin('plants.bin'), bin('rocks.bin'),
     tex('splat.png'), tex('light.png'), tex('normal.png'), tex('ortho.jpg', true), tex('ortho-far.jpg', true), tex('far-normal.png'),

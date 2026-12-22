@@ -66,7 +66,14 @@ export interface LiftRuntime {
   /** abscisse d'embarquement sur la montée */
   sBoard: number;
   right: THREE.Vector3;
+  /** abscisses des pylônes */
+  masts: number[];
+  /** décalage à rattraper sur la partie commune (m) */
+  late: number;
 }
+
+/** Véhicule du joueur : bas de la perche tenu, garde-corps manœuvré à la main (0 levé, 1 baissé). */
+export interface Rider { lift: LiftRuntime; idx: number; hook?: THREE.Vector3; bar?: number; }
 
 const FAR = 330;   // au-delà, sièges et cabines sont réduits à deux boîtes
 
@@ -85,7 +92,16 @@ function silhouette(geo: THREE.BufferGeometry, share: number) {
   return out.setAttribute('color', new THREE.BufferAttribute(data, 3));
 }
 
-const BAR_PIVOT = new THREE.Vector3(0, -1.55, -0.2);
+/** Véhicule occupé par un autre joueur : `idx` = -1 s'il ne correspond à aucun des nôtres. */
+export interface Guest { lift: LiftRuntime; idx: number; s: number; slot: number; waiting: boolean; hook?: THREE.Vector3; bar?: number; }
+const SPARE = 10;
+
+const BAR_PIVOT = new THREE.Vector3(0, -1.55, -0.2), BAR_UP = -1.5;
+/** Barre transversale du garde-corps, à saisir, dans le repère du siège. */
+export function barHandle(x: number, down: number, out: THREE.Vector3) {
+  const a = BAR_UP * (1 - down), y = -0.21, z = 0.67;
+  return out.set(x, y * Math.cos(a) - z * Math.sin(a), y * Math.sin(a) + z * Math.cos(a)).add(BAR_PIVOT);
+}
 
 function stationSign(name: string) {
   const canvas = document.createElement('canvas');
@@ -112,6 +128,8 @@ export class LiftSystem {
   private q = new THREE.Quaternion(); private s = new THREE.Vector3(1, 1, 1);
   private mb = new THREE.Matrix4(); private mr = new THREE.Matrix4();
   time = 0;
+  /** Autres joueurs présents sur les remontées. */
+  guests: Guest[] = [];
 
   private wheels: { mesh: THREE.Mesh; lift: LiftRuntime; radius: number }[] = [];
 
@@ -312,19 +330,23 @@ export class LiftSystem {
       const spacing = kind === 'chair' ? (d.speed > 3 ? 36 : 14) : kind === 'gondola' ? 40 : kind === 'drag' ? 13 : 1e9;
       const loop = up.length + down.length;
       const carriers = kind === 'carpet' ? 0 : Math.floor(loop / spacing);
-      const rt: LiftRuntime = { data: d, kind, label, up, down, board, exit, exitDir, spacing: loop / Math.max(1, carriers), carriers, phase: Math.random() * 100, clock: 0, mult: 1, sBoard: kind === 'drag' ? 2.5 : 6, right };
+      const rt: LiftRuntime = { data: d, kind, label, up, down, board, exit, exitDir, spacing: loop / Math.max(1, carriers), carriers, phase: Math.random() * 100, clock: 0, mult: 1, sBoard: kind === 'drag' ? 2.5 : 6, right, masts: [], late: 0 };
+      if (kind === 'drag') for (const node of nodes.slice(1, -1)) {
+        let best = 0; up.pts.forEach((p, i) => { if (Math.hypot(p.x - node.x, p.z - node.z) < Math.hypot(up.pts[best].x - node.x, up.pts[best].z - node.z)) best = i; });
+        rt.masts.push(up.cum[best]);
+      }
       for (const mesh of wheels) this.wheels.push({ mesh, lift: rt, radius });
       if (carriers > 0) {
-        if (kind === 'chair') rt.mesh = new THREE.InstancedMesh(geometry('Chair' + d.occupancy), paint, carriers);
+        if (kind === 'chair') rt.mesh = new THREE.InstancedMesh(geometry('Chair' + d.occupancy), paint, carriers + SPARE);
         else if (kind === 'gondola') {
           // Télémix : alternance cabines / sièges
           const nc = Math.ceil(carriers / 3);
           rt.mesh2 = new THREE.InstancedMesh(geometry('Cabin'), paint, nc);
-          rt.mesh = new THREE.InstancedMesh(geometry('Chair' + 6), paint, carriers - nc);
-          rt.bars = new THREE.InstancedMesh(geometry('Bar' + 6), paint, carriers - nc);
-        } else rt.mesh = new THREE.InstancedMesh(geometry('Platter'), paint, carriers);
-        if (kind === 'chair') rt.bars = new THREE.InstancedMesh(geometry('Bar' + d.occupancy), paint, carriers);
-        if (rt.bars) rt.far = new THREE.InstancedMesh(silhouette(rt.mesh.geometry, 0.36), distant, carriers);
+          rt.mesh = new THREE.InstancedMesh(geometry('Chair' + 6), paint, carriers - nc + SPARE);
+          rt.bars = new THREE.InstancedMesh(geometry('Bar' + 6), paint, carriers - nc + SPARE);
+        } else rt.mesh = new THREE.InstancedMesh(geometry('Platter'), paint, carriers + SPARE);
+        if (kind === 'chair') rt.bars = new THREE.InstancedMesh(geometry('Bar' + d.occupancy), paint, carriers + SPARE);
+        if (rt.bars) rt.far = new THREE.InstancedMesh(silhouette(rt.mesh.geometry, 0.36), distant, carriers + SPARE);
         if (rt.mesh2) rt.far2 = new THREE.InstancedMesh(silhouette(rt.mesh2.geometry, 0.62), distant, rt.mesh2.count);
         for (const m of [rt.mesh, rt.mesh2, rt.bars, rt.far, rt.far2]) if (m) { m.castShadow = false; m.frustumCulled = false; this.group.add(m); }
       }
@@ -357,12 +379,17 @@ export class LiftSystem {
     return l.down.at(s - l.up.length, out, dir);
   }
 
-  advance(dt: number) {
+  advance(dt: number, busy?: LiftRuntime) {
     this.time += dt;
-    for (const lift of this.lifts) lift.clock += dt * lift.mult;
+    for (const lift of this.lifts) {
+      lift.clock += dt * lift.mult;
+      if (!lift.late || lift === busy) continue;
+      const d = Math.abs(lift.late) < 0.02 ? lift.late : lift.late * Math.min(1, dt * 1.5);
+      lift.phase += d; lift.late -= d;
+    }
   }
 
-  update(focus: THREE.Vector3, rider: { lift: LiftRuntime; idx: number; pos: THREE.Vector3 } | null) {
+  update(focus: THREE.Vector3, rider: Rider | null) {
     for (const { mesh, lift, radius } of this.wheels) {
       mesh.rotation.y = (lift.phase + lift.clock * lift.data.speed) / radius;
     }
@@ -377,29 +404,33 @@ export class LiftSystem {
       if (!near) continue;
       const loop = l.up.length + l.down.length;
       let i1 = 0, i2 = 0, f1 = 0, f2 = 0;
-      for (let i = 0; i < l.carriers; i++) {
-        const s = this.carrierS(l, i);
+      const guests = this.guests.filter(g => g.lift === l && !g.waiting), extra = guests.filter(g => g.idx < 0);
+      for (let i = 0; i < l.carriers + extra.length; i++) {
+        const own = rider?.lift === l && rider.idx === i;
+        const guest = i < l.carriers ? guests.find(g => g.idx === i) : extra[i - l.carriers];
+        const s = i < l.carriers ? this.carrierS(l, i) : guest!.s;
+        if (i < l.carriers && !own && extra.some(g => this.gap(l, g.s, s) < 3.2)) continue;
+        const hold: Rider | Guest | null | undefined = own ? rider : guest, cabin = i < l.carriers && i % 3 === 0;
         this.carrierAt(l, s, this.tmp, this.dir);
         if (this.tmp.distanceToSquared(focus) > 1050 ** 2) continue;
         const yaw = Math.atan2(this.dir.x, this.dir.z);
         this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
-        if (l.kind === 'drag' && rider?.lift === l && rider.idx === i) {
-          this.dir.copy(rider.pos).sub(this.tmp);
-          this.dir.y += 0.81;
+        if (hold?.hook) {
+          this.dir.copy(hold.hook).sub(this.tmp);
           this.s.y = this.dir.length() / 3.92;
           this.q.setFromUnitVectors(DOWN, this.dir.normalize());
         }
         this.m.compose(this.tmp, this.q, this.s);
         this.s.y = 1;
         if (l.far && this.tmp.distanceToSquared(focus) > FAR ** 2) {
-          if (l.far2 && i % 3 === 0) l.far2.setMatrixAt(f1++, this.m); else l.far.setMatrixAt(f2++, this.m);
-        } else if (l.mesh2 && i % 3 === 0) l.mesh2.setMatrixAt(i1++, this.m);
+          if (l.far2 && cabin) l.far2.setMatrixAt(f1++, this.m); else l.far.setMatrixAt(f2++, this.m);
+        } else if (l.mesh2 && cabin) l.mesh2.setMatrixAt(i1++, this.m);
         else {
           if (l.bars) {
             // garde-corps levé en gare, baissé en ligne
             const sm = ((s % loop) + loop) % loop;
             const dSt = sm < l.up.length ? Math.min(sm, l.up.length - sm) : Math.min(sm - l.up.length, loop - sm) - Math.PI * (l.mesh2 ? 3 : l.data.occupancy >= 6 ? 3.2 : 2.6);
-            const ang = -1.75 * (1 - THREE.MathUtils.smoothstep(dSt, 10, 22));
+            const ang = BAR_UP * (1 - (hold?.bar !== undefined ? hold.bar : THREE.MathUtils.smoothstep(dSt, 10, 22)));
             this.mb.copy(this.m).multiply(this.mr.makeTranslation(BAR_PIVOT.x, BAR_PIVOT.y, BAR_PIVOT.z)).multiply(this.mr.makeRotationX(ang));
             l.bars.setMatrixAt(i2, this.mb);
           }
@@ -417,15 +448,41 @@ export class LiftSystem {
     }
   }
 
+  /** Écart entre deux abscisses de la boucle. */
+  gap(l: LiftRuntime, a: number, b: number) { const loop = this.loopLen(l), d = (((a - b) % loop) + loop) % loop; return Math.min(d, loop - d); }
+  /** Siège ou perche le plus proche d'une abscisse. */
+  closest(l: LiftRuntime, s: number) {
+    let idx = -1, gap = Infinity;
+    for (let i = 0; i < l.carriers; i++) {
+      if (l.mesh2 && i % 3 === 0) continue;
+      const d = this.gap(l, this.carrierS(l, i), s);
+      if (d < gap) { gap = d; idx = i; }
+    }
+    return { idx, gap };
+  }
+
+  /** Abscisses à partager pour que les sièges soient aux mêmes endroits chez tous. */
+  get marks() { return this.lifts.map(l => Math.round(this.carrierS(l, 0) % this.loopLen(l) * 100) / 100); }
+  /** Rattrape en douceur le décalage avec les abscisses reçues, sauf sur la remontée empruntée. */
+  follow(marks: number[]) {
+    this.lifts.forEach((l, i) => {
+      if (!l.carriers || !Number.isFinite(marks[i])) return;
+      const period = l.spacing * (l.mesh2 && l.carriers % 3 === 0 ? 3 : 1);
+      const d = (((marks[i] - this.carrierS(l, 0)) % period) + period) % period;
+      l.late = d > period / 2 ? d - period : d;
+    });
+  }
+
   /** Abscisse (non bornée) du véhicule n° i sur la boucle. */
   carrierS(l: LiftRuntime, i: number) { return l.phase + l.clock * l.data.speed + i * l.spacing; }
   loopLen(l: LiftRuntime) { return l.up.length + l.down.length; }
   /** Prochain siège (ou perche) qui passera à l'embarquement dans au moins minT secondes. */
-  nextCarrier(l: LiftRuntime, minT: number): { idx: number; t: number } {
+  nextCarrier(l: LiftRuntime, minT: number, avoid?: (i: number) => boolean): { idx: number; t: number } {
     const loop = this.loopLen(l);
     let best = { idx: 0, t: Infinity };
     for (let i = 0; i < l.carriers; i++) {
       if (l.mesh2 && i % 3 === 0) continue;            // Télémix : cabines ignorées, on prend un siège
+      if (avoid?.(i)) continue;
       const sm = ((this.carrierS(l, i) % loop) + loop) % loop;
       const t = (((l.sBoard - sm) % loop) + loop) % loop / l.data.speed;
       if (t >= minT && t < best.t) best = { idx: i, t };

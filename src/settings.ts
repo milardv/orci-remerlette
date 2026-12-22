@@ -1,5 +1,5 @@
 /** Réglages persistants (graphismes, caméra, commandes, sons). */
-export type Action = 'left' | 'right' | 'forward' | 'brake' | 'tuck' | 'jump' | 'lift' | 'fast' | 'skip' | 'camera' | 'camReset' | 'map' | 'respawn' | 'drone' | 'spin' | 'flip';
+export type Action = 'left' | 'right' | 'forward' | 'brake' | 'tuck' | 'jump' | 'lift' | 'fast' | 'skip' | 'camera' | 'camReset' | 'map' | 'respawn' | 'drone' | 'skis' | 'spin' | 'flip' | 'front' | 'cork' | 'grab' | 'eagle' | 'daffy' | 'superman';
 
 export const ACTIONS: { id: Action; label: string }[] = [
   { id: 'left', label: 'Virer à gauche' },
@@ -7,9 +7,16 @@ export const ACTIONS: { id: Action; label: string }[] = [
   { id: 'tuck', label: 'Schuss, courir à pied' },
   { id: 'forward', label: 'Pas alternatif / bâtons' },
   { id: 'brake', label: 'Freiner' },
-  { id: 'jump', label: 'Sauter, boire' },
+  { id: 'jump', label: 'Sauter, boire, planter les skis' },
   { id: 'spin', label: '360° en vol' },
   { id: 'flip', label: 'Salto arrière en vol' },
+  { id: 'front', label: 'Salto avant en vol' },
+  { id: 'cork', label: 'Cork 720 en vol' },
+  { id: 'grab', label: 'Mute grab en vol (tenir)' },
+  { id: 'eagle', label: 'Aigle écarté en vol (tenir)' },
+  { id: 'daffy', label: 'Daffy en vol (tenir)' },
+  { id: 'superman', label: 'Superman en vol (tenir)' },
+  { id: 'skis', label: 'Chausser / déchausser les skis' },
   { id: 'lift', label: 'Remontée, action à pied' },
   { id: 'fast', label: 'Accélérer la remontée' },
   { id: 'skip', label: 'Arriver en haut' },
@@ -22,7 +29,8 @@ export const ACTIONS: { id: Action; label: string }[] = [
 
 export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   drone: ['KeyG', ''],
-  spin: ['KeyX', ''], flip: ['KeyB', ''],
+  spin: ['KeyX', ''], flip: ['KeyB', ''], front: ['KeyN', ''], cork: ['KeyH', ''],
+  grab: ['KeyJ', ''], eagle: ['KeyK', ''], daffy: ['KeyL', ''], superman: ['KeyU', ''], skis: ['KeyT', ''],
   left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'],
   tuck: ['ShiftLeft', 'ShiftRight'], forward: ['ArrowUp', 'KeyW'], brake: ['ArrowDown', 'KeyS'],
   jump: ['Space', ''], lift: ['KeyE', 'Enter'], fast: ['KeyF', ''], skip: ['Tab', ''],

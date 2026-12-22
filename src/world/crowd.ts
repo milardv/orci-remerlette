@@ -132,7 +132,7 @@ export class Crowd {
       const loop = this.lifts.loopLen(lift);
       const seats = lift.mesh2 ? 6 : lift.data.occupancy;
       for (let index = 0; index < lift.carriers; index++) {
-        if ((lift.mesh2 && index % 3 === 0) || index % 5 === 4) continue;
+        if ((lift.mesh2 && index % 3 === 0) || index % 5 === 4 || this.lifts.guests.some(g => g.lift === lift && this.lifts.gap(lift, g.s, this.lifts.carrierS(lift, index)) < 4)) continue;
         const along = THREE.MathUtils.euclideanModulo(this.lifts.carrierS(lift, index), loop);
         const remaining = lift.up.length - along;
         if (remaining < 0) continue;

@@ -4,7 +4,7 @@ import type { HeightField } from '../world/data';
 export interface SkiInput { steer: number; tuck: boolean; brake: boolean; jumpHeld: boolean; push: boolean; }
 
 export interface SkiEnv {
-  takeoff?(previousX: number, position: THREE.Vector3, velocity: THREE.Vector3): boolean;
+  takeoff?(from: THREE.Vector3, position: THREE.Vector3, velocity: THREE.Vector3): boolean;
   hf: HeightField;
   groomed(x: number, z: number): number;           // 0 hors piste (poudreuse) .. 1 damé
   obstacle(p: THREE.Vector3, r: number): THREE.Vector3 | null; // normale de sortie si collision
@@ -39,7 +39,7 @@ export class Skier {
   maxSpeed = 0; distance = 0; drop = 0;
 
   private s = new THREE.Vector3(); private l = new THREE.Vector3(); private gt = new THREE.Vector3();
-  private a = new THREE.Vector3(); private tmp = new THREE.Vector3();
+  private a = new THREE.Vector3(); private tmp = new THREE.Vector3(); private from = new THREE.Vector3();
 
   constructor(private env: SkiEnv) {}
 
@@ -232,11 +232,11 @@ export class Skier {
       v.addScaledVector(n, pop * 0.8).y += pop * 0.2;
       this.airborne = true; this.airTime = 0; this.drop = 0; this.popped = 0.3; this.polePhase = -1;
     }
-    const previousX = p.x;
+    const from = this.from.copy(p);
     p.addScaledVector(v, dt);
     this.distance += v.length() * dt;
 
-    if (!this.airborne && this.env.takeoff?.(previousX, p, v)) {
+    if (!this.airborne && this.env.takeoff?.(from, p, v)) {
       p.y = Math.max(p.y, hf.height(p.x, p.z) + 0.03);
       this.airborne = true; this.airTime = this.drop = this.jumpCharge = 0;
       this.popped = 0.3; this.polePhase = -1;

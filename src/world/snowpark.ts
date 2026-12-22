@@ -53,7 +53,7 @@ export class Snowpark {
     return x > 1620 && x < 1870 && Math.abs(z - this.start.z) < 12;
   }
 
-  takeoff(previousX: number, position: THREE.Vector3, velocity: THREE.Vector3) {
+  takeoff({ x: previousX }: THREE.Vector3, position: THREE.Vector3, velocity: THREE.Vector3) {
     if (velocity.x > -5 || Math.abs(position.z - this.start.z) > 7.3) return false;
     for (const lip of this.lips) {
       if (previousX > lip.x && position.x <= lip.x) {

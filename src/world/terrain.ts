@@ -181,8 +181,19 @@ ${NOISE_GLSL}
 ${SNOW_GLSL}
 ${LAYER_GLSL}
 uniform vec3 uGlow; uniform vec3 uTint[6];
-uniform sampler2D uSnowNormal;
+uniform sampler2D uSnowNormal, uHeight; uniform float uCell;
 uniform vec4 uMarkers;
+// pente lissée du relief, pour les bosses absentes de la texture de normales
+vec3 reliefNormal(vec2 p) {
+  vec2 g = (p + uHalf) / uCell, f = fract(g); ivec2 i = ivec2(g);
+  vec2 s = vec2(0.0);
+  for (int z = 0; z < 2; z++) for (int x = 0; x < 2; x++) {
+    ivec2 k = i + ivec2(x, z);
+    vec2 d = vec2(texelFetch(uHeight, k + ivec2(1, 0), 0).r - texelFetch(uHeight, k - ivec2(1, 0), 0).r, texelFetch(uHeight, k + ivec2(0, 1), 0).r - texelFetch(uHeight, k - ivec2(0, 1), 0).r);
+    s += d * mix(1.0 - f.x, f.x, float(x)) * mix(1.0 - f.y, f.y, float(z));
+  }
+  return normalize(vec3(-s.x, 2.0 * uCell, -s.y));
+}
 vec3 gWN; vec4 gBorder; float gSunVis; float gAO; vec4 gSp;
 void main() {`)
         .replace('#include <map_fragment>', `
@@ -199,6 +210,8 @@ void main() {`)
             * (1.0 - smoothstep(uMarkers.x + 54.0, uMarkers.x + 60.0, vWP.x))
             * (1.0 - smoothstep(11.0, 15.0, lateral));
           wn = normalize(mix(wn, faceNormal, park));
+          int code = int(texelFetch(uSnowMap, ivec2(tuv * vec2(textureSize(uSnowMap, 0))), 0).a * 255.0 + 0.5);
+          if ((code & 8) != 0 && park <= 0.0) wn = reliefNormal(vWP.xz);
           vec3 gFlat = wn;
           gSp.r = max(gSp.r, park);
           // micro-relief de la neige, s'estompe au loin
@@ -272,7 +285,7 @@ void main() {`)
           rough = mix(rough, 0.42, pressed * 0.6);
           // liseré lumineux du bord de piste, posé sur la neige
           float across = -edge / 2.8;
-          int tint = int(texelFetch(uSnowMap, ivec2(tuv * vec2(textureSize(uSnowMap, 0))), 0).a * 255.0 / 32.0 + 0.5);
+          int tint = code >> 5;
           gBorder = vec4(0.0);
           if (uGlow.z > 0.0 && tint > 0 && across > -0.03 && across < 1.0) {
             float line = (pow(1.0 - max(across, 0.0), 2.2) * 0.32 + 0.42 * smoothstep(0.2, 0.1, across)) * smoothstep(-0.03, 0.09, across);

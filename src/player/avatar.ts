@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 
 export interface Pose {
   crouch: number;      // 0 debout .. 1 recroquevillé
@@ -10,18 +11,34 @@ export interface Pose {
   air?: number;        // 0..1 en vol : bras écartés pour l'équilibre
   spin?: number;
   flip?: number;
+  grab?: number;       // figures tenues, 0..1
+  eagle?: number;
+  daffy?: number;
+  superman?: number;
   stride?: number;
   sit?: number;
   pilot?: boolean;
   gait?: number;       // marche : phase du pas (rad)
   pace?: number;       // marche : amplitude 0..1
   hold?: number;       // 0..1 un verre dans la main droite
+  twist?: number;      // rotation du buste par rapport aux skis (rad)
+  look?: number;       // 0..1 regard par-dessus l'épaule droite
+  rise?: number;       // assis : 0..1 se redresse pour attraper la barre
+  rest?: number;       // assis : 0..1 skis posés sur le repose-pieds
+  dodge?: number;      // assis : 0..1 jambes repliées sous le siège
   sip?: number;        // 0..1 main portée à la bouche
   mode: 'ski' | 'chair' | 'drag' | 'fallen' | 'walk' | 'lounge';
   t: number;
 }
 
-const THIGH = 0.46, SHIN = 0.46;
+export interface Stance {
+  hip: THREE.Vector3; fwd: number; twist: number; side: number;
+  feet: { p: THREE.Vector3; q: THREE.Quaternion }[];   // droite puis gauche, repère du skieur
+}
+export interface Loose { skis: THREE.Group[]; poles: THREE.Group[]; }
+
+const THIGH = 0.46, SHIN = 0.46, ARM = 0.3;
+const X = new THREE.Vector3(1, 0, 0);
 
 export class Avatar {
   readonly body = new THREE.Group();
@@ -38,8 +55,28 @@ export class Avatar {
 
   static async load() {
     const model = await new GLTFLoader().loadAsync('data/skier.glb');
+    Avatar.model = clone(model.scene) as THREE.Group;
     return new Avatar(model.scene);
   }
+
+  private static model: THREE.Group;
+  /** Autre skieur, veste à sa couleur. */
+  static another(color: THREE.Color) {
+    const root = clone(Avatar.model) as THREE.Group, own = new Map<THREE.Material, THREE.Material>();
+    root.traverse(o => {
+      if (!(o instanceof THREE.SkinnedMesh)) return;
+      const material = o.material as THREE.MeshStandardMaterial;
+      if (!own.has(material)) { const m = material.clone(); if (m.name === 'Vermillon') m.color.copy(color); own.set(material, m); }
+      o.material = own.get(material)!;
+    });
+    return new Avatar(root);
+  }
+
+  /** Articulations, dans un ordre fixe ; celles de `moving` changent aussi de place. */
+  get joints() { return [this.bank, this.pelvis, this.torso, this.head, ...this.arms.flatMap(a => [a.sh, a.el, a.pole]), ...this.legs.flatMap(l => [l.hip, l.knee, l.foot])]; }
+  get moving() { return [this.pelvis, ...this.legs.flatMap(l => [l.hip, l.foot])]; }
+  get worn() { return { skis: this.skis.visible, poles: this.poles.visible }; }
+  set worn(v: { skis: boolean; poles: boolean }) { this.skis.visible = v.skis; this.poles.visible = v.poles; }
 
   private constructor(readonly root: THREE.Group) {
     const node = (name: string) => {
@@ -75,8 +112,92 @@ export class Avatar {
     });
   }
 
-  /** Skis aux pieds et sac au dos, ou laissés dehors. */
-  set equipped(on: boolean) { this.skis.visible = this.pack.visible = on; }
+  /** Skis aux pieds ; sinon ils sont portés, posés ou plantés à part. */
+  set equipped(on: boolean) { this.skis.visible = this.held = on; }
+  private held = true;
+  /** Un bâton par gant ; sinon ils sont tenus à part. */
+  set poled(on: boolean) { this.held = on; }
+  /** Point entre les cuisses, où se loge la rondelle du téléski. */
+  seat(out: THREE.Vector3) { this.pelvis.updateWorldMatrix(true, false); return this.pelvis.localToWorld(out.set(0, -0.2, -0.03)); }
+
+  /** Copies rigides des skis et des bâtons (droite puis gauche), dans le repère de la chaussure ou du gant. */
+  loose(): Loose {
+    this.root.updateMatrixWorld(true);
+    const split = (source: THREE.Object3D, bones: string[]) => bones.map(name => {
+      const group = new THREE.Group(); group.matrixAutoUpdate = false;
+      source.traverse(o => {
+        if (!(o instanceof THREE.SkinnedMesh)) return;
+        const bone = o.skeleton.bones.findIndex(b => b.name === name), g = (o.geometry as THREE.BufferGeometry).toNonIndexed();
+        const skin = g.attributes.skinIndex, keep: number[] = [];
+        for (let i = 0; i < skin.count; i++) if (skin.getX(i) === bone) keep.push(i);
+        if (!keep.length) return;
+        const geo = new THREE.BufferGeometry();
+        for (const key of ['position', 'normal', 'uv']) {
+          const from = g.attributes[key]; if (!from) continue;
+          const data = new Float32Array(keep.length * from.itemSize);
+          keep.forEach((v, i) => { for (let c = 0; c < from.itemSize; c++) data[i * from.itemSize + c] = from.getComponent(v, c); });
+          geo.setAttribute(key, new THREE.BufferAttribute(data, from.itemSize));
+        }
+        geo.applyMatrix4(o.bindMatrix).applyMatrix4(o.skeleton.boneInverses[bone]);
+        const mesh = new THREE.Mesh(geo, o.material); mesh.castShadow = true; mesh.frustumCulled = false;
+        group.add(mesh);
+      });
+      return group;
+    });
+    return { skis: split(this.skis, ['BootRight', 'BootLeft']), poles: split(this.poles, ['GripRight', 'GripLeft']) };
+  }
+
+  /** Jambes et buste imposés (chausse et déchausse), par-dessus la pose en cours. */
+  stance(o: Stance) {
+    this.bank.rotation.set(0, 0, 0);
+    this.pelvis.position.copy(o.hip);
+    this.legs.forEach((leg, i) => {
+      const { p, q } = o.feet[i];
+      leg.foot.position.copy(p); leg.foot.quaternion.copy(q);
+      const ankle = this.v.set(0, 0.1, 0).applyQuaternion(q).add(p);
+      leg.hip.position.set(o.hip.x + leg.x, o.hip.y, o.hip.z);
+      this.bend(leg, ankle.x - leg.hip.position.x, o.hip.y - ankle.y, ankle.z - o.hip.z);
+    });
+    this.torso.rotation.set(o.fwd, o.twist, o.side, 'YXZ');
+    this.head.rotation.set(-o.fwd * 0.35, 0, -o.side * 0.5);
+  }
+
+  private bend(leg: { hip: THREE.Bone; knee: THREE.Bone }, dx: number, down: number, dz: number) {
+    const dy = Math.hypot(dx, down), d = Math.min(THIGH + SHIN - 0.001, Math.max(0.16, Math.hypot(dy, dz)));
+    const a = Math.acos((THIGH * THIGH + d * d - SHIN * SHIN) / (2 * THIGH * d));
+    leg.hip.rotation.set(-(Math.atan2(dz, dy) + a), 0, Math.atan2(dx, down), 'ZXY');
+    leg.knee.rotation.set(Math.PI - Math.acos((THIGH * THIGH + SHIN * SHIN - d * d) / (2 * THIGH * SHIN)), 0, 0);
+  }
+
+  private v = new THREE.Vector3(); private w = new THREE.Vector3(); private n = new THREE.Vector3(); private h = new THREE.Vector3();
+  private m0 = new THREE.Matrix4(); private m1 = new THREE.Matrix4(); private q0 = new THREE.Quaternion();
+
+  /** Amène une main (0 droite, 1 gauche) vers un point du monde. `hint` : direction du coude, repère du buste. */
+  reach(i: number, target: THREE.Vector3, weight = 1, hint?: THREE.Vector3) {
+    if (weight <= 0.001) return;
+    const { sh, el } = this.arms[i], side = i === 0 ? -1 : 1;
+    this.torso.updateWorldMatrix(true, false);
+    const to = this.torso.worldToLocal(this.v.copy(target)).sub(sh.position);
+    const d = THREE.MathUtils.clamp(to.length(), 0.12, 2 * ARM - 0.004), flex = Math.PI - Math.acos(1 - d * d / (2 * ARM * ARM));
+    to.normalize();
+    const basis = (m: THREE.Matrix4, u: THREE.Vector3, e: THREE.Vector3) => {
+      e.addScaledVector(u, -e.dot(u)).normalize();
+      return m.makeBasis(u, e, this.n.crossVectors(u, e));
+    };
+    // bras plié au repos (coude vers le bas), puis tourné pour viser la cible
+    this.w.set(0, -1 - Math.cos(flex), Math.sin(flex)).normalize();
+    basis(this.m0, this.w, this.h.set(0, -1, 0.0001));
+    const rest = this.m0.transpose();
+    basis(this.m1, to, hint ? this.h.copy(hint) : this.h.set(side * 0.35, -0.7, -0.6));
+    this.q0.setFromRotationMatrix(this.m1.multiply(rest));
+    sh.quaternion.slerp(this.q0, weight);
+    el.quaternion.slerp(this.q0.setFromAxisAngle(X, -flex), weight);
+  }
+
+  /** Repère du monde d'un gant (0 droite, 1 gauche). */
+  grip(i: number) { this.arms[i].pole.updateWorldMatrix(true, false); return this.arms[i].pole.matrixWorld; }
+  /** Repère du monde du buste (origine aux hanches). */
+  get chest() { this.torso.updateWorldMatrix(true, false); return this.torso.matrixWorld; }
 
   /** Assombrit le personnage dans une pièce. */
   shade(k: number) { for (const [m, c] of this.tints) m.color.copy(c).multiplyScalar(k); }
@@ -103,20 +224,23 @@ export class Avatar {
     // flexion du buste pendant la poussée
     const push = dp >= 0 ? Math.sin(Math.PI * THREE.MathUtils.clamp((dp - 0.28) / 0.55, 0, 1)) : 0;
     const spin = p.spin ?? 0, flip = p.flip ?? 0;
-    const gathered = Math.max(spin * 0.7, flip);
-    const c = ski ? THREE.MathUtils.clamp(p.crouch * (1 - tuck) + tuck * 0.9 + push * 0.2 + gathered * 0.43, 0, 1) : 0;
+    const grab = p.grab ?? 0, eagle = p.eagle ?? 0, daffy = p.daffy ?? 0, superman = p.superman ?? 0;
+    const open = Math.max(eagle, daffy, superman);
+    const gathered = Math.max(spin * 0.7, flip) * (1 - open);
+    let c = ski ? THREE.MathUtils.clamp(p.crouch * (1 - tuck) + tuck * 0.9 + push * 0.2 + gathered * 0.43, 0, 1) : 0;
+    c = THREE.MathUtils.lerp(c * (1 - open), 0.34, grab);
     this.root.visible = true;
     this.body.visible = true;
     // jambes : hanche au-dessus des pieds, genoux vers l'avant
     const stride = ski ? p.stride ?? 0 : 0;
-    const sit = p.mode === 'chair' ? p.sit ?? 1 : 0;
+    const sit = p.mode === 'chair' ? p.sit ?? 1 : 0, rise = (p.rise ?? 0) * sit, rest = (p.rest ?? 0) * sit, dodge = (p.dodge ?? 0) * sit;
     const flex = p.mode === 'chair' ? 0.35 : p.mode === 'drag' ? p.crouch : walk ? 0.03 + 0.07 * pace * (1 + Math.cos(gait * 2)) / 2 : c;
-    const hipH = lounge ? 0.42 : THREE.MathUtils.lerp(0.98 - flex * 0.44 - 0.035 * stride ** 2, 0.61, sit);
+    const hipH = lounge ? 0.42 : THREE.MathUtils.lerp(0.98 - flex * 0.44 - 0.035 * stride ** 2, 0.61, sit) + 0.13 * rise;
     const hipZ = lounge ? 0.04 : walk ? 0 : THREE.MathUtils.lerp(-0.05 - flex * 0.16, 0.085, sit);
     // inclinaison vers l'intérieur du virage (le +x local est à gauche du skieur vu de dos)
     const bank = ski || p.mode === 'drag' ? p.lean * (1 - (p.air ?? 0)) : 0;
     const stagger = stride * 0.24 - bank * 0.095 + spin * 0.23;
-    const skiLift = 0.16 * flip + 0.09 * spin;
+    const skiLift = (0.16 * flip + 0.09 * spin) * (1 - Math.max(open, grab)) + 0.4 * grab + 0.2 * eagle + 0.2 * daffy + 0.05 * superman + 0.035 * rest - 0.1 * dodge;
     this.bank.rotation.set(0, 0, bank * 0.72);
     this.pelvis.position.set(0, hipH, hipZ);
     for (const leg of this.legs) {
@@ -124,24 +248,20 @@ export class Avatar {
       const phase = gait + (leg.x > 0 ? Math.PI : 0);
       const raise = pace * 0.13 * Math.max(0, Math.cos(phase));
       const footY = 0.1 + skiLift + raise;
-      leg.foot.rotation.set(lounge ? -0.28 : -flip * 0.21 + pace * 0.24 * Math.max(0, Math.cos(phase - 0.9)), -Math.sign(leg.x) * spin * 0.22, bank * 0.8);
+      const s = Math.sign(leg.x), stretch = leg.x * (3.5 * eagle - 0.25 * grab);
+      const pitch = (lounge ? -0.28 : -flip * 0.21 + pace * 0.24 * Math.max(0, Math.cos(phase - 0.9))) - s * daffy * 0.95 + superman * 0.55 - grab * 0.12 + dodge * 0.35;
+      leg.foot.rotation.set(pitch, s * (0.4 * eagle - spin * 0.22 * (1 - grab) - 0.2 * grab), bank * 0.8 + s * 0.5 * eagle);
       const angle = this.bank.rotation.z;
-      const dx = leg.x * (Math.cos(angle) - 1) + footY * Math.sin(angle);
-      const down = hipH + leg.x * Math.sin(angle) - footY * Math.cos(angle);
-      const advance = lounge ? 0.83 : Math.sign(leg.x) * stagger + THIGH * sit + pace * 0.32 * Math.sin(phase);
-      const dy = Math.hypot(dx, down), dz = advance - hipZ;
-      const d = Math.min(THIGH + SHIN - 0.001, Math.hypot(dy, dz));
-      const a = Math.acos((THIGH * THIGH + d * d - SHIN * SHIN) / (2 * THIGH * d));
-      const base = Math.atan2(dz, dy);
-      leg.hip.rotation.set(-(base + a), 0, Math.atan2(dx, down), 'ZXY');
-      const k = Math.acos((THIGH * THIGH + SHIN * SHIN - d * d) / (2 * THIGH * SHIN));
-      leg.knee.rotation.set(Math.PI - k, 0, 0);
-      leg.foot.position.set(leg.x, skiLift + raise, advance);
+      const dx = leg.x * (Math.cos(angle) - 1) + footY * Math.sin(angle) + stretch;
+      const down = hipH + leg.x * Math.sin(angle) - footY * Math.cos(angle) + 0.1 * (1 - Math.cos(pitch));
+      const advance = (lounge ? 0.83 : s * stagger + THIGH * sit + pace * 0.32 * Math.sin(phase)) + s * daffy * 0.62 - superman * 0.22 + 0.16 * grab + 0.08 * rest - 0.2 * dodge;
+      this.bend(leg, dx, down, advance - hipZ + (daffy + superman) * 0.1 * Math.sin(pitch));
+      leg.foot.position.set(leg.x + stretch, skiLift + raise, advance);
     }
     // buste : droit debout, couché en œuf, plié pendant la poussée ; angulation (le haut du corps reste plus vertical)
-    const fwd = lounge ? -0.56 : walk ? 0.05 + 0.05 * pace : p.mode === 'chair' ? 0.32 - 0.21 * sit : p.mode === 'drag' ? 0.12 : 0.1 + c * 0.35 + tuck * 0.75 + push * 0.55;
-    this.torso.rotation.set(fwd + flip * 0.38, bank * 0.22 + spin * 0.48, -bank * 0.4 - spin * 0.18);
-    this.head.rotation.set(-fwd * 0.85 + flip * 0.15 - (p.sip ?? 0) * 0.22, -bank * 0.38 + spin * 0.44, -bank * 0.23);
+    const fwd = lounge ? -0.56 : walk ? 0.05 + 0.05 * pace : p.mode === 'chair' ? 0.32 - 0.21 * sit - 0.12 * rise : p.mode === 'drag' ? -0.02 + p.crouch * 0.45 : 0.1 + c * 0.35 + tuck * 0.75 + push * 0.55;
+    this.torso.rotation.set(fwd + flip * 0.38 * (1 - open) + grab * 0.62 - superman * 0.25, bank * 0.22 + spin * 0.48 * (1 - grab) + grab * 0.35 + (p.twist ?? 0) - 0.55 * (p.look ?? 0), -bank * 0.4 - spin * 0.18, 'XYZ');
+    this.head.rotation.set(-fwd * 0.85 + flip * 0.15 - (p.sip ?? 0) * 0.22, -bank * 0.38 + spin * 0.44 - 0.75 * (p.look ?? 0), -bank * 0.23);
     // bras : angles cibles dans le monde
     let aW: number, fW: number, pW: number, spread = 0.25;
     if (walk || lounge) { aW = lounge ? -0.25 : -0.04; fW = lounge ? -1.25 : -0.3 - 0.35 * pace; pW = 0; spread = lounge ? 0.2 : 0.12; }
@@ -163,17 +283,24 @@ export class Avatar {
     const air = ski ? p.air ?? 0 : 0;
     if (air > 0) { aW = THREE.MathUtils.lerp(aW, -0.55, air); fW = THREE.MathUtils.lerp(fW, -0.9, air); pW = THREE.MathUtils.lerp(pW, 0.9, air); spread = THREE.MathUtils.lerp(spread, 0.85, air); }
     spread = THREE.MathUtils.lerp(spread, 0.16, gathered);
-    aW -= flip * 0.48;
-    fW -= flip * 0.37;
+    aW -= flip * 0.48 * (1 - open);
+    fW -= flip * 0.37 * (1 - open);
+    if (open + grab > 0) {
+      const to = (k: number, a: number, f: number, w: number, s: number) => {
+        aW = THREE.MathUtils.lerp(aW, a, k); fW = THREE.MathUtils.lerp(fW, f, k); pW = THREE.MathUtils.lerp(pW, w, k); spread = THREE.MathUtils.lerp(spread, s, k);
+      };
+      to(grab, -0.5, -0.9, 0.6, 1.5); to(eagle, -0.15, -0.35, 0.3, 1.85); to(daffy, -0.3, -0.7, 0.4, 0.75); to(superman, -2.75, -2.9, -0.5, 0.3);
+    }
     const k = 1 - Math.exp(-dt * (dp >= 0 ? 30 : 12));
     this.armW += (aW - this.armW) * k; this.foreW += (fW - this.foreW) * k; this.poleW += (pW - this.poleW) * k;
     const t = p.t;
-    this.poles.visible = !p.pilot && !walk && !lounge;
+    this.poles.visible = this.held && !p.pilot && !walk && !lounge;
+    this.pack.visible = !lounge;
     for (const [i, arm] of this.arms.entries()) {
       const side = i === 0 ? -1 : 1;
       const sw = ski && dp < 0 ? Math.sin(t * 3 + i * Math.PI) * 0.04 * (1 - tuck) : 0;
       // en virage, le bras intérieur s'abaisse un peu
-      const reach = side * (stride * 0.45 + bank * 0.24 + spin * 0.64);
+      const reach = side * (stride * 0.45 + bank * 0.24 + spin * 0.64 * (1 - Math.max(open, grab)) + daffy * 0.75);
       arm.sh.rotation.set(this.armW - fwd + sw + reach, 0, side * spread - bank * 0.14);
       arm.el.rotation.set(this.foreW - this.armW - flip * 0.24, side * spin * 0.35, 0);
       arm.pole.rotation.set(this.poleW - this.foreW - reach * 0.65, 0, side * 0.08);
@@ -192,6 +319,11 @@ export class Avatar {
         arm.sh.rotation.set(i === 0 ? -1.12 : -0.5, 0, side * 0.16);
         arm.el.rotation.x = i === 0 ? -0.65 : -1.35;
       }
+    }
+    // main droite sur la carre du ski gauche, devant la chaussure
+    if (grab > 0) {
+      const foot = this.legs[1].foot; foot.updateWorldMatrix(true, false);
+      this.reach(0, foot.localToWorld(this.w.set(0.02, 0.03, 0.42)), grab);
     }
     if (p.mode === 'fallen') {
       this.bank.rotation.set(-1.35, 0, 0.3); this.pelvis.position.set(0, 0.3, -0.6);

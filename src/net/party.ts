@@ -1,0 +1,229 @@
+import type { DataConnection, Peer } from 'peerjs';
+
+const PREFIX = 'orcieres-ski-', VERSION = 1, LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
+export const MAX_PLAYERS = 10;
+const SILENCE = 45000;             // sans nouvelles, un joueur est considéré comme parti (ms)
+
+export interface Player { uid: string; id: number; name: string; color: number; }
+export type Status = 'off' | 'connecting' | 'on' | 'failed';
+type Outcome = 'ok' | 'absent' | 'taken' | 'refused' | 'failed';
+interface Hello { t: 'hi'; v: number; uid: string; name: string; color: number; }
+interface Link { conn: DataConnection; player: Player | null; seen: number; }
+
+const pause = (ms: number) => new Promise<void>(next => setTimeout(next, ms));
+const random = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), v => LETTERS[v % LETTERS.length]).join('');
+export const cleanName = (v: unknown) => String(v ?? '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 16) || 'Skieur';
+export const validCode = (v: string) => /^[a-z0-9]{6,12}$/.test(v);
+
+/**
+ * Partie entre amis, de navigateur à navigateur (WebRTC). Un joueur relaie les autres ;
+ * s'il s'en va, le premier à revenir sur le même lien prend sa place.
+ */
+export class Party {
+  status: Status = 'off';
+  code = '';
+  error = '';
+  host = false;
+  me: Player = { uid: random(10), id: 0, name: 'Skieur', color: -1 };
+  readonly players = new Map<string, Player>();
+  onChange: () => void = () => { };
+  onArrival: (p: Player) => void = () => { };
+  onLeave: (p: Player) => void = () => { };
+  onFrame: (p: Player, data: DataView) => void = () => { };
+  onLifts: (s: number[]) => void = () => { };
+  /** Position des remontées, envoyée par celui qui relaie. */
+  lifts: () => number[] = () => [];
+
+  private peer: Peer | null = null;
+  private links = new Set<Link>();
+  private run = 0;
+  private quiet = 0;
+  private beats = 0;
+
+  constructor() {
+    setInterval(() => this.beat(), 4000);
+    addEventListener('pagehide', () => this.close());
+  }
+
+  create(name: string) { return this.enter(random(8), name, true); }
+  join(code: string, name: string) { return this.enter(code, name, false); }
+
+  leave() { this.run++; this.close(); this.players.clear(); this.code = ''; this.host = false; this.set('off'); }
+
+  /** Dernière trame du joueur local. */
+  send(data: Uint8Array<ArrayBuffer>) {
+    if (this.status !== 'on') return;
+    data[0] = this.me.id;
+    for (const l of this.links) if (l.player) this.push(l, data.buffer.slice(0, data.byteLength));
+  }
+
+  private set(s: Status, error = '') { this.status = s; this.error = error; this.onChange(); }
+
+  private async enter(code: string, name: string, fresh: boolean) {
+    const run = ++this.run;
+    this.close(); this.players.clear();
+    this.code = code; this.me.name = cleanName(name);
+    this.set('connecting');
+    for (let tries = 0; tries < 9; tries++) {
+      let r: Outcome = fresh ? 'absent' : await this.tryJoin(code, run);
+      if (run !== this.run) return;
+      if (r === 'refused') return;
+      // personne sur ce lien : on ouvre la partie soi-même
+      if (r === 'absent') r = await this.tryHost(code, run);
+      if (run !== this.run) return;
+      if (r === 'ok') { this.set('on'); return; }
+      await pause(500 + Math.random() * 1200);
+      if (run !== this.run) return;
+    }
+    this.close();
+    this.set('failed', 'Connexion impossible. Le réseau bloque peut-être les échanges directs entre joueurs.');
+  }
+
+  private async open(id: string | null) {
+    const { Peer } = await import('peerjs');
+    this.close();
+    const peer = this.peer = id ? new Peer(id, { debug: 0 }) : new Peer({ debug: 0 });
+    // l'annuaire ne sert qu'aux nouveaux venus : on y revient sans couper la partie
+    peer.on('disconnected', () => setTimeout(() => { if (this.peer === peer && !peer.destroyed) peer.reconnect(); }, 2500));
+    return peer;
+  }
+
+  private async tryHost(code: string, run: number): Promise<Outcome> {
+    const peer = await this.open(PREFIX + code);
+    return new Promise<Outcome>(done => {
+      const late = setTimeout(() => done('failed'), 10000);
+      peer.on('open', () => {
+        clearTimeout(late);
+        if (run !== this.run) return;
+        this.host = true; this.me.id = 0;
+        if (this.me.color < 0) this.me.color = 0;
+        for (const p of this.players.values()) this.onLeave(p);
+        this.players.clear();
+        done('ok');
+      });
+      peer.on('error', e => { clearTimeout(late); done(e.type === 'unavailable-id' ? 'taken' : 'failed'); });
+      peer.on('connection', conn => this.welcome(conn));
+    });
+  }
+
+  private async tryJoin(code: string, run: number): Promise<Outcome> {
+    const peer = await this.open(null);
+    return new Promise<Outcome>(done => {
+      const late = setTimeout(() => done('failed'), 12000);
+      const end = (r: Outcome) => { clearTimeout(late); done(r); };
+      peer.on('error', e => end(e.type === 'peer-unavailable' ? 'absent' : 'failed'));
+      peer.on('open', () => {
+        if (this.links.size) return;
+        const conn = peer.connect(PREFIX + code, { serialization: 'raw', reliable: true });
+        const link: Link = { conn, player: { uid: '', id: 0, name: '', color: 0 }, seen: performance.now() };
+        this.links.add(link);
+        conn.on('open', () => this.push(link, JSON.stringify({ t: 'hi', v: VERSION, uid: this.me.uid, name: this.me.name, color: this.me.color } satisfies Hello)));
+        conn.on('data', raw => {
+          if (run !== this.run) return;
+          link.seen = performance.now();
+          if (typeof raw !== 'string') { this.frame(raw); return; }
+          const m = this.parse(raw); if (!m) return;
+          if (m.t === 'no') { this.run++; this.close(); this.set('failed', m.why === 'full' ? `La partie est complète (${MAX_PLAYERS} joueurs).` : 'Versions du jeu différentes : rechargez tous la page.'); end('refused'); }
+          else if (m.t === 'in') {
+            this.host = false; this.me.id = Number(m.id); this.me.color = Number(m.color);
+            const list = this.roster(m.players);
+            for (const p of [...this.players.values()]) if (!list.some(q => q.uid === p.uid)) this.remove(p);
+            for (const p of list) this.players.set(p.uid, p);
+            this.quiet = performance.now() + 4000;
+            end('ok');
+          } else if (m.t === 'join') this.roster([m.p]).forEach(p => this.add(p));
+          else if (m.t === 'bye') { const p = this.players.get(String(m.uid)); if (p) this.remove(p); }
+          else if (m.t === 'lifts' && Array.isArray(m.s)) this.onLifts(m.s.map(Number));
+        });
+        const lost = () => { if (this.peer === peer && this.status === 'on') void this.recover(); };
+        conn.on('close', lost); conn.on('error', lost);
+      });
+    });
+  }
+
+  /** Celui qui relayait est parti : tout le monde revient sur le lien, l'un après l'autre. */
+  private async recover() {
+    const run = ++this.run, { code, me } = this;
+    this.close(); this.set('connecting');
+    await pause(me.id * 700);
+    if (run === this.run) await this.enter(code, me.name, false);
+  }
+
+  /** Nouveau venu, côté relais. */
+  private welcome(conn: DataConnection) {
+    const link: Link = { conn, player: null, seen: performance.now() };
+    this.links.add(link);
+    const gone = () => {
+      if (!this.links.delete(link) || !link.player) return;
+      const p = link.player;
+      this.tell({ t: 'bye', uid: p.uid }); this.remove(p);
+    };
+    conn.on('close', gone); conn.on('error', gone);
+    conn.on('data', raw => {
+      link.seen = performance.now();
+      if (typeof raw !== 'string') {
+        if (!link.player || !(raw instanceof ArrayBuffer) || raw.byteLength > 400) return;
+        new Uint8Array(raw)[0] = link.player.id;      // chacun ne parle que pour soi
+        for (const l of this.links) if (l !== link && l.player) this.push(l, raw);
+        this.frame(raw);
+        return;
+      }
+      const m = this.parse(raw);
+      if (m?.t !== 'hi' || link.player) return;
+      const refuse = (why: string) => { this.push(link, JSON.stringify({ t: 'no', why })); setTimeout(() => conn.close(), 600); };
+      if (m.v !== VERSION) { refuse('version'); return; }
+      const uid = String(m.uid).slice(0, 16);
+      // retour après une coupure : l'ancienne liaison laisse la place
+      for (const l of this.links) if (l.player?.uid === uid) { this.links.delete(l); this.players.delete(uid); l.conn.close(); }
+      if (uid === this.me.uid || this.players.size + 1 >= MAX_PLAYERS) { refuse('full'); return; }
+      const others = [this.me, ...this.players.values()], free = (key: 'id' | 'color', from: number) => { let n = from; while (others.some(p => p[key] === n)) n++; return n; };
+      const wish = Number(m.color), color = Number.isInteger(wish) && wish >= 0 && wish < MAX_PLAYERS && !others.some(p => p.color === wish) ? wish : free('color', 0);
+      const p: Player = { uid, id: free('id', 1), name: cleanName(m.name), color };
+      this.push(link, JSON.stringify({ t: 'in', id: p.id, color, players: others }));
+      this.push(link, JSON.stringify({ t: 'lifts', s: this.lifts() }));
+      this.tell({ t: 'join', p });
+      link.player = p;
+      this.add(p);
+    });
+  }
+
+  private roster(list: unknown): Player[] {
+    if (!Array.isArray(list)) return [];
+    return list.slice(0, MAX_PLAYERS).map(p => ({ uid: String(p?.uid).slice(0, 16), id: Number(p?.id) & 255, name: cleanName(p?.name), color: (Number(p?.color) || 0) % MAX_PLAYERS })).filter(p => p.uid !== this.me.uid);
+  }
+
+  private add(p: Player) {
+    const known = this.players.has(p.uid);
+    this.players.set(p.uid, p);
+    if (!known && performance.now() > this.quiet) this.onArrival(p);
+    this.onChange();
+  }
+  private remove(p: Player) { if (this.players.delete(p.uid)) { this.onLeave(p); this.onChange(); } }
+
+  private frame(raw: unknown) {
+    if (!(raw instanceof ArrayBuffer) || raw.byteLength < 26) return;
+    const id = new Uint8Array(raw)[0];
+    for (const p of this.players.values()) if (p.id === id) { this.onFrame(p, new DataView(raw)); return; }
+  }
+
+  private parse(raw: string): Record<string, unknown> | null {
+    if (raw.length > 4000) return null;
+    try { const m = JSON.parse(raw); return m && typeof m === 'object' ? m : null; } catch { return null; }
+  }
+
+  private push(l: Link, data: string | ArrayBuffer) {
+    if (!l.conn.open) return;
+    // liaison saturée : une position périmée ne vaut pas la peine d'attendre
+    if (typeof data !== 'string' && (l.conn.dataChannel?.bufferedAmount ?? 0) > 16000) return;
+    try { l.conn.send(data); } catch { /* fermeture en cours */ }
+  }
+  private tell(m: object) { const s = JSON.stringify(m); for (const l of this.links) if (l.player) this.push(l, s); }
+
+  private beat() {
+    if (this.status !== 'on') return;
+    this.tell(this.host && this.beats++ % 2 ? { t: 'lifts', s: this.lifts() } : { t: 'p' });
+    for (const l of [...this.links]) if (performance.now() - l.seen > SILENCE) l.conn.close();
+  }
+
+  private close() { const p = this.peer; this.peer = null; this.links.clear(); p?.destroy(); }
+}

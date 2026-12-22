@@ -14,6 +14,7 @@ export class Input {
 
   constructor(canvas: HTMLElement) {
     addEventListener('keydown', e => {
+      if (e.target instanceof HTMLInputElement && e.target.type === 'text' && e.code !== 'Escape') return;
       if (this.capture) { e.preventDefault(); const f = this.capture; this.capture = null; f(e.code); return; }
       if (e.repeat) return;
       this.keys.add(e.code); this.pressed.add(e.code);
@@ -35,9 +36,12 @@ export class Input {
     canvas.addEventListener('wheel', e => { this.zoom += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
   }
 
+  private padHeld = new Set<string>();
   private codes(a: Action) { return settings.bindings[a].filter(Boolean); }
   down(a: Action) { return this.codes(a).some(c => this.keys.has(c)); }
   hit(a: Action) { return this.codes(a).some(c => this.pressed.has(c)); }
+  /** Touche ou bouton de manette tenu. */
+  held(a: Action) { return this.codes(a).some(c => this.keys.has(c) || this.padHeld.has(c)); }
   hitCode(code: string) { return this.pressed.has(code); }
 
   update(dt: number) {
@@ -61,14 +65,24 @@ export class Input {
       const rx = dz(pad.axes[2] ?? 0), ry = dz(pad.axes[3] ?? 0);
       if (rx || ry) { this.orbitX -= rx * 2.4 * dt; this.orbitY += ry * 1.6 * dt * (settings.invertY ? -1 : 1); }
       const map: [number, string][] = [[1, settings.bindings.lift[0]], [9, 'Escape'], [4, settings.bindings.camera[0]], [8, settings.bindings.map[0]], [10, settings.bindings.camReset[0]], [12, settings.bindings.respawn[0]]];
-      map.push([2, settings.bindings.spin[0]], [1, settings.bindings.flip[0]]);
-      for (const [i, code] of map) { if (b(i) && !this.padPrev[i] && code) this.pressed.add(code); }
+      map.push([2, settings.bindings.spin[0]], [1, settings.bindings.flip[0]], [3, settings.bindings.front[0]], [11, settings.bindings.cork[0]],
+        [0, settings.bindings.grab[0]], [0, settings.bindings.jump[0]], [14, settings.bindings.eagle[0]], [15, settings.bindings.daffy[0]],
+        [13, settings.bindings.superman[0]], [13, settings.bindings.skis[0]]);
+      this.padHeld.clear();
+      for (const [i, code] of map) { if (b(i) && code) { this.padHeld.add(code); if (!this.padPrev[i]) this.pressed.add(code); } }
       for (const [index] of map) this.padPrev[index] = b(index);
       this.jumpHeld ||= b(0);
     }
     // la commande clavier monte progressivement : virages dosables
     const rate = (target === 0 ? 7 : 4.2) * settings.steerSens;
     this.steer += Math.max(-rate * dt, Math.min(rate * dt, target - this.steer));
+  }
+
+  /** Bouton tactile : agit comme la touche de l'action. */
+  touch(a: Action | 'Escape', on: boolean) {
+    const code = a === 'Escape' ? a : this.codes(a)[0];
+    if (!code) return;
+    if (on) { this.keys.add(code); this.pressed.add(code); } else this.keys.delete(code);
   }
 
   endFrame() { this.pressed.clear(); this.orbitX = 0; this.orbitY = 0; this.zoom = 0; }

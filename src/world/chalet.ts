@@ -112,11 +112,9 @@ export class Chalet {
   readonly plan: Plan;
   readonly hero: THREE.Group;
   readonly liquid: THREE.Object3D; readonly foam: THREE.Object3D;
-  readonly ownSkis = new THREE.Group();
   private uniforms = { uTime: { value: 0 }, uLamps: { value: Array.from({ length: lampCount }, () => new THREE.Vector3(0, -99, 0)) } };
   private moving: { mesh: THREE.InstancedMesh; slot: number; guest: Guest; part: 'head' | 'arm'; phase: number; pivot: THREE.Vector3 }[] = [];
   private barman!: Guest;
-  private skisGeo: THREE.BufferGeometry;
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(); private s = new THREE.Vector3(1, 1, 1); private p = new THREE.Vector3();
   /** Regard du serveur : 0 il travaille, 1 il s'occupe du joueur. */
   serving = 0;
@@ -195,12 +193,6 @@ export class Chalet {
     this.liquid = single('Biere'); this.foam = single('Mousse');
     this.hero.add(this.liquid, this.foam, single('Chope'));
     this.hero.visible = false;
-
-    // skis du joueur, plantés à l'endroit où il les quitte
-    this.skisGeo = meshes('Skis')[0].geo;
-    const skis = new THREE.Mesh(this.skisGeo, new THREE.MeshStandardMaterial({ vertexColors: true, color: 0x2d9fc4, roughness: 0.4 }));
-    skis.castShadow = true; skis.rotation.x = 0.07; skis.position.y = -0.18;
-    this.ownSkis.add(skis); this.ownSkis.visible = false;
   }
 
   private at(x: number, y: number, z: number, a: number, tilt = 0, s = 1, nod = 0) {

@@ -13,7 +13,7 @@ root = Path(__file__).resolve().parents[1]
 data = root / 'public/data'
 rng = np.random.default_rng(1850)
 world = json.loads((data / 'world.json').read_text())
-alt = np.fromfile(data / 'near.f32', '<f4').reshape(4097, 4097)
+alt = np.fromfile(root/'tools/near.f32', '<f4').reshape(4097, 4097)
 N, M = 4097, 10000 / 4096                    # une maille fait 2,44 m
 splat = np.stack([ndimage.zoom(np.asarray(Image.open(data / 'splat.png'))[..., k].astype(np.float32) / 255, N / 2048, order=1) for k in range(4)], -1)
 grid = lambda v: (np.asarray(v) + 5000) / M

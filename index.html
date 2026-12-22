@@ -26,6 +26,7 @@
       </div>
       <nav class="menu-nav">
         <button data-action="play" class="primary">Skier</button>
+        <button data-action="party">Avec des potes</button>
         <button data-action="options">Options</button>
         <button data-action="credits">Sources</button>
       </nav>
@@ -62,6 +63,9 @@
       <div class="ride-bar"><i id="ride-fill"></i></div>
       <div class="ride-hint" id="ride-hint"></div>
     </div>
+    <div id="crew" class="crew hidden"></div>
+    <div id="mates"></div>
+    <div id="touch"></div>
     <div id="toast" class="toast"></div>
     <div id="banner" class="banner"><i></i><div><b></b><small></small></div></div>
     <div id="cam-label" class="cam-label"></div>
@@ -73,6 +77,7 @@
       <button data-action="resume" class="primary">Reprendre</button>
       <button data-action="options">Options</button>
       <button data-action="map">Carte 3D</button>
+      <button data-action="party">Avec des potes</button>
       <button data-action="respawn">Revenir au départ</button>
       <button data-action="quit">Menu principal</button>
     </div>
@@ -94,9 +99,38 @@
     </div>
   </div>
 
+  <div id="party" class="screen dim hidden">
+    <div class="party-box">
+      <div class="party-head"><h2>Skier avec des potes</h2><button id="party-close" aria-label="Fermer">×</button></div>
+      <form id="party-form" autocomplete="off">
+        <p id="party-intro"></p>
+        <label for="party-name">Ton nom sur les pistes</label>
+        <input id="party-name" type="text" maxlength="16" placeholder="Skieur" spellcheck="false" />
+        <button id="party-go" type="submit"></button>
+        <button id="party-new" type="button" class="link">Créer plutôt une nouvelle partie</button>
+        <p id="party-error" role="alert"></p>
+      </form>
+      <p id="party-wait" hidden>Connexion à la partie…</p>
+      <div id="party-room" hidden>
+        <div class="party-invite">
+          <canvas id="party-qr" aria-label="QR code de la partie"></canvas>
+          <div>
+            <p>Fais scanner ce code ou envoie le lien : on arrive directement dans la partie.</p>
+            <input id="party-link" type="text" readonly aria-label="Lien de la partie" />
+            <div class="party-send"><button id="party-copy" type="button">Copier le lien</button><button id="party-share" type="button">Partager</button></div>
+            <p id="party-local" class="hint" hidden>Version locale : ce lien ne marche que sur cet ordinateur.</p>
+          </div>
+        </div>
+        <h3 id="party-count"></h3>
+        <ul id="party-list"></ul>
+        <div class="party-foot"><button id="party-done" type="button">C'est parti</button><button id="party-leave" type="button" class="link">Quitter la partie</button></div>
+      </div>
+    </div>
+  </div>
+
   <div id="bigmap" class="screen hidden">
     <div id="map-view" class="map-view"><div id="map-tags"></div></div>
-    <div class="map-head"><h2>Plan du domaine</h2><p>Clique une remontée ou le restaurant pour t’y rendre</p></div>
+    <div class="map-head"><h2>Plan du domaine</h2><p>Clique une remontée, un pote ou le restaurant pour t’y rendre</p></div>
     <button id="map-close" class="map-close">Fermer <kbd>M</kbd></button>
     <div class="map-foot">
       <div id="map-legend" class="map-legend"></div>
