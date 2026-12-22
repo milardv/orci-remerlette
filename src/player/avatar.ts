@@ -31,7 +31,9 @@ export interface Pose {
   wedge?: number;      // 0..1 chasse-neige
   spread?: number;     // 0..1 appui large en dérapage
   shake?: number;      // tremblement des skis (m)
-  mode: 'ski' | 'chair' | 'drag' | 'fallen' | 'walk' | 'lounge';
+  cross?: number;      // dévers à rattraper pour rester d'aplomb (rad), > 0 vers la droite
+  along?: number;      // idem dans l'axe des skis, > 0 vers l'avant
+  mode: 'ski' | 'chair' | 'drag' | 'walk' | 'lounge';
   t: number;
 }
 
@@ -236,6 +238,8 @@ export class Avatar {
 
   /** Repère du monde d'un gant (0 droite, 1 gauche). */
   grip(i: number) { this.arms[i].pole.updateWorldMatrix(true, false); return this.arms[i].pole.matrixWorld; }
+  /** Repère du monde d'une chaussure (0 droite, 1 gauche). */
+  boot(i: number) { this.legs[i].foot.updateWorldMatrix(true, false); return this.legs[i].foot.matrixWorld; }
   /** Repère du monde du buste (origine aux hanches). */
   get chest() { this.torso.updateWorldMatrix(true, false); return this.torso.matrixWorld; }
 
@@ -275,15 +279,17 @@ export class Avatar {
     const stride = ski ? p.stride ?? 0 : 0;
     const sit = p.mode === 'chair' ? p.sit ?? 1 : 0, rise = (p.rise ?? 0) * sit, rest = (p.rest ?? 0) * sit, dodge = (p.dodge ?? 0) * sit;
     const flex = p.mode === 'chair' ? 0.35 : p.mode === 'drag' ? p.crouch : walk ? 0.03 + 0.07 * pace * (1 + Math.cos(gait * 2)) / 2 : c;
-    const hipH = lounge ? 0.42 : THREE.MathUtils.lerp(0.98 - flex * 0.44 - 0.035 * stride ** 2, 0.61, sit) + 0.13 * rise;
-    const hipZ = lounge ? 0.04 : walk ? 0 : THREE.MathUtils.lerp(-0.05 - flex * 0.16, 0.085, sit);
+    const hipH = (lounge ? 0.42 : THREE.MathUtils.lerp(0.98 - flex * 0.44 - 0.035 * stride ** 2, 0.61, sit) + 0.13 * rise) - 0.13 * Math.abs(Math.sin(p.cross ?? 0));
+    const hipZ = (lounge ? 0.04 : walk ? 0 : THREE.MathUtils.lerp(-0.05 - flex * 0.16, 0.085, sit)) + hipH * Math.sin(p.along ?? 0) * 0.8;
     // inclinaison vers l'intérieur du virage (le +x local est à gauche du skieur vu de dos)
     const bank = ski || p.mode === 'drag' ? p.lean * (1 - (p.air ?? 0)) : 0;
+    // en dévers le corps reste d'aplomb : la jambe amont se plie, le ski amont avance, le buste penche un peu vers l'aval
+    const cross = p.cross ?? 0, along = p.along ?? 0, roll = THREE.MathUtils.clamp(bank * 0.72 + cross, -1.05, 1.05);
     const wedge = p.wedge ?? 0, wide = p.spread ?? 0, shake = p.shake ?? 0;
     // le ski intérieur avance, le bassin entre dans le virage
-    const stagger = stride * 0.24 - bank * 0.13 + spin * 0.23, shift = ski ? -bank * 0.075 : 0;
+    const stagger = stride * 0.24 - bank * 0.13 - cross * 0.17 + spin * 0.23, shift = ski ? -bank * 0.075 : 0;
     const skiLift = (0.16 * flip + 0.09 * spin) * (1 - Math.max(open, grab)) + 0.4 * grab + 0.2 * eagle + 0.2 * daffy + 0.05 * superman + 0.035 * rest - 0.1 * dodge;
-    this.bank.rotation.set(0, 0, bank * 0.72);
+    this.bank.rotation.set(0, 0, roll);
     this.pelvis.position.set(shift, hipH, hipZ);
     for (const leg of this.legs) {
       leg.hip.position.set(leg.x + shift, hipH, hipZ);
@@ -292,7 +298,7 @@ export class Avatar {
       const s = Math.sign(leg.x), stretch = leg.x * (3.5 * eagle - 0.25 * grab + 1.7 * wedge + 0.35 * wide);
       const lift = skiLift + raise + shake * s, footY = 0.1 + lift;
       const pitch = (lounge ? -0.28 : -flip * 0.21 + pace * 0.24 * Math.max(0, Math.cos(phase - 0.9))) - s * daffy * 0.95 + superman * 0.55 - grab * 0.12 + dodge * 0.35;
-      leg.foot.rotation.set(pitch, s * (0.4 * eagle - spin * 0.22 * (1 - grab) - 0.2 * grab - 0.3 * wedge), bank * 0.8 + s * (0.5 * eagle + 0.2 * wedge));
+      leg.foot.rotation.set(pitch, s * (0.4 * eagle - spin * 0.22 * (1 - grab) - 0.2 * grab - 0.3 * wedge), THREE.MathUtils.clamp(bank * 0.8 + cross * 0.3, -0.85, 0.85) + s * (0.5 * eagle + 0.2 * wedge));
       const angle = this.bank.rotation.z;
       const dx = leg.x * (Math.cos(angle) - 1) + footY * Math.sin(angle) + stretch - shift;
       const down = hipH + leg.x * Math.sin(angle) - footY * Math.cos(angle) + 0.1 * (1 - Math.cos(pitch));
@@ -303,7 +309,7 @@ export class Avatar {
     // buste : droit debout, couché en œuf, plié pendant la poussée ; angulation (le haut du corps reste plus vertical)
     const fwd = lounge ? -0.56 : walk ? 0.05 + 0.05 * pace : p.mode === 'chair' ? 0.32 - 0.21 * sit - 0.12 * rise : p.mode === 'drag' ? -0.02 + p.crouch * 0.45 : 0.1 + c * 0.35 + tuck * 0.75 + push * 0.55;
     const turned = p.twist ?? 0;
-    this.torso.rotation.set(fwd + Math.abs(ski ? turned : 0) * 0.16 + flip * 0.38 * (1 - open) + grab * 0.62 - superman * 0.25, (ski ? 0 : bank * 0.22) + spin * 0.48 * (1 - grab) + grab * 0.35 + turned - 0.55 * (p.look ?? 0), -bank * (ski ? 0.54 : 0.4) - spin * 0.18, ski && spin + grab === 0 ? 'YXZ' : 'XYZ');
+    this.torso.rotation.set(fwd + along * 0.8 + Math.abs(ski ? turned : 0) * 0.16 + flip * 0.38 * (1 - open) + grab * 0.62 - superman * 0.25, (ski ? 0 : bank * 0.22) + spin * 0.48 * (1 - grab) + grab * 0.35 + turned - 0.55 * (p.look ?? 0), -bank * (ski ? 0.54 : 0.4) - cross * 0.16 - spin * 0.18, ski && spin + grab === 0 ? 'YXZ' : 'XYZ');
     this.head.rotation.set(-fwd * 0.85 + flip * 0.15 - (p.sip ?? 0) * 0.22, (p.gaze === undefined ? -bank * 0.38 : p.gaze - turned) + spin * 0.44 - 0.75 * (p.look ?? 0), -bank * 0.23);
     // bras : angles cibles dans le monde
     let aW: number, fW: number, pW: number, spread = 0.25;
@@ -344,7 +350,7 @@ export class Avatar {
       const sw = ski && dp < 0 ? Math.sin(t * 3 + i * Math.PI) * 0.04 * (1 - tuck) : 0;
       // en virage, le bras intérieur s'abaisse un peu
       const reach = side * (stride * 0.45 + bank * 0.24 + spin * 0.64 * (1 - Math.max(open, grab)) + daffy * 0.75);
-      arm.sh.rotation.set(this.armW - fwd + sw + reach, 0, side * spread - bank * 0.14);
+      arm.sh.rotation.set(this.armW - fwd + sw + reach, 0, side * spread - bank * 0.14 + cross * 0.16);
       arm.el.rotation.set(this.foreW - this.armW - flip * 0.24, side * spin * 0.35, 0);
       arm.pole.rotation.set(this.poleW - this.foreW - reach * 0.65, 0, side * 0.08);
       if (walk) arm.sh.rotation.x += side * Math.sin(gait) * 0.5 * pace;
@@ -367,9 +373,6 @@ export class Avatar {
     if (grab > 0) {
       const foot = this.legs[1].foot; foot.updateWorldMatrix(true, false);
       this.reach(0, foot.localToWorld(this.w.set(0.02, 0.03, 0.42)), grab);
-    }
-    if (p.mode === 'fallen') {
-      this.bank.rotation.set(-1.35, 0, 0.3); this.pelvis.position.set(0, 0.3, -0.6);
     }
   }
 }

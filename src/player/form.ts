@@ -5,6 +5,7 @@ const { clamp, lerp, smoothstep: ss } = THREE.MathUtils;
 const TAU = Math.PI * 2;
 const SWING = 0.16;      // du début du geste au contact du bâton (s)
 const BITE = 0.36;       // angle à partir duquel la carre mord (rad)
+const SWAY = 8.5;        // vivacité du basculement du corps (1/s)
 const RATTLE = 9.6;      // battements par seconde dans la boucle « ski-chatter »
 
 export type Beat = 'pole' | 'bite' | 'stop' | 'pop' | 'land' | 'step' | 'swing' | 'bump';
@@ -28,7 +29,7 @@ export class Form {
   readonly cues: Cue[] = [];
   /** Pointes qui viennent de toucher la neige. */
   readonly touched: THREE.Vector3[] = [];
-  private turn = 0; private straight = 0; private armed = false; private rest = 0; private edge = 0;
+  private leanV = 0; private turn = 0; private straight = 0; private armed = false; private rest = 0; private edge = 0;
   private skidding = 0; private entry = 0; private airborne = false; private air = 0; private announced = false;
   private squash = 0; private squashV = 0; private bumped = 0; private phase = 0; private stepped = 0; private speed = 0;
   private last = -1; private vel = new THREE.Vector3(); private v = new THREE.Vector3(); private inv = new THREE.Matrix4();
@@ -38,7 +39,7 @@ export class Form {
   private cue(beat: Beat, force: number, side = 0, after = 0) { this.cues.push({ beat, force: clamp(force, 0, 1), side, after: Math.max(0, after) }); }
 
   private reset(sk: Skier) {
-    this.lean = this.twist = this.gaze = this.wedge = this.shake = this.chatter = this.spread = 0;
+    this.lean = this.leanV = this.twist = this.gaze = this.wedge = this.shake = this.chatter = this.spread = 0;
     this.turn = this.rest = this.edge = this.skidding = this.squash = this.squashV = this.air = this.phase = this.stepped = 0;
     this.armed = this.announced = false; this.airborne = sk.airborne; this.flex = sk.crouch; this.speed = sk.speed; this.vel.copy(sk.vel);
     for (const s of this.sticks) { s.state = 'idle'; s.weight = 0; }
@@ -62,9 +63,11 @@ export class Form {
     const skew = clamp(Math.atan2(Math.sin(drift), Math.cos(drift)), -1.35, 1.35) * ss(v, 0.6, 2.5);
     const slide = ground ? clamp(sk.slip / 4, -1, 1) * sk.skid : 0;
     const carved = ground ? sk.edge * (0.35 + 0.65 * Math.min(1, v / 10)) : 0;
-    this.lean = ease(this.lean, clamp(carved + slide * 0.62, -1.1, 1.1), 18);
-    this.twist = ease(this.twist, skew * 0.62 + this.lean * 0.26, 13);
-    this.gaze = ease(this.gaze, skew * 0.85 - (ground ? sk.edge : 0) * 0.32, 13);
+    // le corps bascule comme une masse : il part doucement, passe d'un côté à l'autre et se pose sans à-coup
+    this.leanV += (SWAY * SWAY * (clamp(carved + slide * 0.62, -1.1, 1.1) - this.lean) - 2 * SWAY * this.leanV) * dt;
+    this.lean += this.leanV * dt;
+    this.twist = ease(this.twist, skew * 0.62 + this.lean * 0.26, 9);
+    this.gaze = ease(this.gaze, skew * 0.85 - (ground ? sk.edge : 0) * 0.32, 9);
     this.spread = ease(this.spread, ground ? Math.min(1, sk.skid) : 0, 12);
     this.wedge = ease(this.wedge, ground && inp.brake && v > 0.15 && v <= 2.6 && Math.abs(skew) < 0.6 ? 1 : 0, 9);
 

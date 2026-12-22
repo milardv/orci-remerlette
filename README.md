@@ -55,9 +55,15 @@ Les navigateurs se parlent directement (WebRTC, `src/net/`), sans serveur de jeu
 
 **Messages** : Y (ou la bulle en haut de l'écran sur téléphone) ouvre une ligne de texte. Une bulle au-dessus du skieur montre aux autres ce qui s'écrit, lettre après lettre, puis reste quelques secondes ; des phrases toutes prêtes évitent de taper en skiant.
 
+## Courses entre amis
+
+**Faire une course** (menu, pause ou écran des potes, dès qu'on est deux) : choisir une piste et le but, contre la montre ou score de figures ; les autres reçoivent l'invitation où qu'ils soient. Chevrons, fanions et arches marquent le tracé (`src/world/track.ts`), calculé pour 38 pistes dans `src/world/courses.ts`. Hors piste, 2,5 s de tolérance puis on est freiné ; R ramène sur le tracé. Après la première arrivée, les autres ont 45 s pour finir. En figures, le temps est limité et il faut avancer entre deux figures pour qu'elles comptent. Règles et messages : `src/net/race.ts` ; tous les joueurs doivent avoir la même version du jeu.
+
 ## Téléphone et tablette
 
 Manche flottant à gauche (vers le haut pour pousser, à fond pour le schuss ou courir, vers le bas pour freiner), boutons à droite selon la situation : saut et frein à ski, boussole des figures en l'air, lâcher sur un téléski, monter et descendre pour le drone. L'invite orange est elle-même un bouton. Glisser ailleurs tourne la caméra, écarter deux doigts la rapproche. Taille, opacité et côté du manche se règlent dans Options > Commandes (`src/ui/touch.ts`).
+
+Au premier appui, le jeu passe en plein écran et verrouille le paysage. Sur iPhone, Safari ne le permet pas : un écran demande de tourner le téléphone, et le vrai plein écran passe par l'installation.
 
 Le jeu s'installe sur l'écran d'accueil (menu > Installer ; sur iPhone, Partager > Sur l'écran d'accueil) et se lance alors en plein écran. Après une première visite il fonctionne sans réseau, sauf les parties entre amis : `src/sw.js` garde les fichiers, chacun demandé avec l'empreinte de son contenu (`vite.config.ts`). Icône : `tools/icon.svg`.
 
@@ -70,6 +76,10 @@ Drone : sur les skis au sol, appuyer sur G pour décoller et à nouveau sur G po
 `src/player/form.ts` décide des instants du geste (planté de bâton, prise de carre, dérapage, arrêt, impulsion, réception, pas glissés) ; la pose du corps et les sons partent des mêmes instants. Un contact prévisible est annoncé un peu avant d'avoir lieu, du retard de la sortie audio (casque sans fil compris). Les bruits continus (glisse, carre, raclement, poudreuse, vibration) suivent la charge et le dérapage calculés par la physique.
 
 `tools/sounds.py` génère les sons avec ElevenLabs (clé dans `ELEVENLABS_API_KEY`, numpy requis), place le choc au tout début de chaque fichier et égalise les boucles.
+
+## Chutes
+
+`src/player/fall.ts` simule le corps par neuf points reliés (chocs sur la neige, arbres, murs) ; les skis déchaussent au-dessus de 5 m/s, puis le skieur se relève et les rechausse. Les bruits partent des chocs calculés. Le ralenti se coupe dans les options ; en course, le chrono continue en temps réel.
 
 ## Mise en ligne
 

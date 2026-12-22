@@ -46,6 +46,20 @@ const TOOLS: Omit<Spec, 'x' | 'y'>[] = [
 ];
 
 /** Commandes au pouce : manche flottant à gauche, boutons selon la situation à droite, regard en glissant. */
+/** Téléphone tenu droit. */
+export const UPRIGHT = matchMedia('(orientation: portrait)');
+
+/** Plein écran, à l'horizontale. Les navigateurs ne l'accordent qu'en réponse à un appui. */
+async function full() {
+  try { if (!document.fullscreenElement && !matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }); } catch { /* refusé */ }
+  try { await (screen.orientation as unknown as { lock?(o: string): Promise<void> }).lock?.('landscape'); } catch { /* iOS */ }
+}
+/** Dès le premier appui, et à nouveau si on en est sorti. */
+export function stayFull() {
+  document.body.classList.add('touch');
+  addEventListener('pointerup', e => { if ((!document.fullscreenElement || UPRIGHT.matches) && !(e.target instanceof HTMLInputElement)) void full(); }, true);
+}
+
 export class TouchPad {
   private buttons: { el: HTMLButtonElement; spec: Omit<Spec, 'x' | 'y'>; held: boolean }[] = [];
   private lock: { release(): Promise<void> } | null = null;
@@ -152,12 +166,7 @@ export class TouchPad {
   private key = '';
 
   /** Plein écran, à l'horizontale, sans mise en veille. */
-  async immerse() {
-    const page = document.documentElement;
-    try { if (!document.fullscreenElement && !matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) await page.requestFullscreen?.({ navigationUI: 'hide' }); } catch { /* refusé */ }
-    try { await (screen.orientation as unknown as { lock?(o: string): Promise<void> }).lock?.('landscape'); } catch { /* iOS */ }
-    await this.awake();
-  }
+  async immerse() { await full(); await this.awake(); }
   async awake() {
     try { if (!document.hidden) this.lock = await (navigator as unknown as { wakeLock?: { request(k: string): Promise<{ release(): Promise<void> }> } }).wakeLock?.request('screen') ?? this.lock; } catch { /* batterie faible */ }
   }

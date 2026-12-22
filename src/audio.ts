@@ -1,15 +1,16 @@
 import { settings } from './settings';
 
 /** Sons ElevenLabs : boucles modulées par la vitesse et sons ponctuels, répartis en bus (effets, ambiance, musique). */
-const FILES = ['wind', 'chairlift', 'pylon', 'draglift', 'crash', 'resort', 'alpine', 'click', 'gate', 'menu',
+const FILES = ['wind', 'chairlift', 'pylon', 'draglift', 'resort', 'alpine', 'click', 'gate', 'menu',
   'ski-glide', 'ski-carve', 'ski-scrape', 'ski-powder', 'ski-chatter', 'bite-1', 'bite-2', 'bite-3', 'pole-1', 'pole-2', 'pole-3',
   'ski-stop', 'land-soft', 'land-hard', 'ski-pop', 'ski-step-1', 'ski-step-2', 'swing',
-  'ski-drop', 'ski-in', 'ski-out', 'ski-lift', 'ski-plant', 'boot-snow', 'ski-grab', 'cheer', 'tow-grab', 'tow-release', 'bar-down', 'bar-up'];
+  'ski-drop', 'ski-in', 'ski-out', 'ski-lift', 'ski-plant', 'boot-snow', 'ski-grab', 'cheer', 'tow-grab', 'tow-release', 'bar-down', 'bar-up',
+  'fall-hit-1', 'fall-hit-2', 'fall-hit-3', 'fall-ski', 'fall-slide', 'fall-deep', 'fall-oof'];
 /** Bruits répétés : plusieurs prises, jamais la même deux fois de suite. */
-const TAKES: Record<string, string[]> = { bite: ['bite-1', 'bite-2', 'bite-3'], pole: ['pole-1', 'pole-2', 'pole-3'], step: ['ski-step-1', 'ski-step-2'] };
+const TAKES: Record<string, string[]> = { bite: ['bite-1', 'bite-2', 'bite-3'], pole: ['pole-1', 'pole-2', 'pole-3'], step: ['ski-step-1', 'ski-step-2'], slam: ['fall-hit-1', 'fall-hit-2'] };
 const SKIS = ['ski-glide', 'ski-carve', 'ski-scrape', 'ski-powder', 'ski-chatter'];
-type Bus = 'sfx' | 'ambience' | 'music';
-const BUS_OF: Record<string, Bus> = { resort: 'ambience', alpine: 'ambience', menu: 'music' };
+type Bus = 'sfx' | 'ambience' | 'music' | 'fall';
+const BUS_OF: Record<string, Bus> = { 'fall-hit-1': 'fall', 'fall-hit-2': 'fall', 'fall-hit-3': 'fall', 'fall-ski': 'fall', 'fall-deep': 'fall', 'fall-oof': 'fall', resort: 'ambience', alpine: 'ambience', menu: 'music' };
 
 export class Audio {
   ctx: AudioContext | null = null;
@@ -19,6 +20,7 @@ export class Audio {
   private loops = new Map<string, { src: AudioBufferSourceNode; gain: GainNode; tone: BiquadFilterNode | null }>();
   private master!: GainNode;
   private game!: GainNode;        // effets et ambiance : coupés pendant la pause
+  private veil!: BiquadFilterNode; // étouffe tout sauf les chocs pendant un ralenti
   private buses = {} as Record<Bus, GainNode>;
   private initing: Promise<void> | null = null;
 
@@ -33,7 +35,8 @@ export class Audio {
     const comp = this.ctx.createDynamicsCompressor();
     this.master.connect(comp); comp.connect(this.ctx.destination);
     this.game = this.ctx.createGain(); this.game.connect(this.master);
-    for (const b of ['sfx', 'ambience', 'music'] as Bus[]) { this.buses[b] = this.ctx.createGain(); this.buses[b].connect(b === 'music' ? this.master : this.game); }
+    this.veil = this.ctx.createBiquadFilter(); this.veil.type = 'lowpass'; this.veil.frequency.value = 20000; this.veil.connect(this.game);
+    for (const b of ['sfx', 'ambience', 'music', 'fall'] as Bus[]) { this.buses[b] = this.ctx.createGain(); this.buses[b].connect(b === 'music' ? this.master : b === 'fall' ? this.game : this.veil); }
     this.applyVolumes();
     await Promise.all(FILES.map(async f => {
       try {
@@ -42,16 +45,19 @@ export class Audio {
         this.starts.set(f, this.attack(b)); this.buf.set(f, b);
       } catch { /* son absent */ }
     }));
-    for (const f of [...SKIS, 'wind', 'chairlift', 'draglift', 'resort', 'alpine', 'menu']) this.loop(f);
+    for (const f of [...SKIS, 'wind', 'chairlift', 'draglift', 'resort', 'alpine', 'menu', 'fall-slide']) this.loop(f);
   }
 
   applyVolumes() {
     if (!this.ctx) return;
     this.master.gain.value = settings.master;
-    this.buses.sfx.gain.value = settings.sfx;
+    this.buses.sfx.gain.value = this.buses.fall.gain.value = settings.sfx;
     this.buses.ambience.gain.value = settings.ambience;
     this.buses.music.gain.value = settings.music;
   }
+
+  /** Ralenti : 0 normal .. 1 tout est lointain. */
+  muffle(k: number) { if (this.ctx) this.veil.frequency.setTargetAtTime(20000 * (450 / 20000) ** k, this.ctx.currentTime, 0.05); }
 
   setPaused(p: boolean) {
     if (!this.ctx) return;
@@ -126,6 +132,8 @@ export class Audio {
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + length);
     o.connect(g); g.connect(this.buses.sfx); o.start(t); o.stop(t + length);
   }
+  /** Compte à rebours, puis départ. */
+  beep(go: boolean) { this.tone(0, go ? 1175 : 588, go ? 0.7 : 0.22, 0.22, 'triangle'); this.tone(0, go ? 2350 : 1176, go ? 0.5 : 0.16, 0.06); }
   step() { this.burst(0, 0.07, 'lowpass', 420, 120, 1, 0.5); this.tone(0, 92 + Math.random() * 22, 0.09, 0.14, 'triangle'); }
   clink() { for (const [f, v] of [[2630, 0.09], [4110, 0.05], [5890, 0.025]]) this.tone(0, f, 0.55, v); this.burst(0, 0.03, 'highpass', 3000, 2500, 1, 0.1); }
   pour(length: number) { this.burst(0, length, 'bandpass', 620, 1750, 3.2, 0.3); this.burst(0, length, 'highpass', 5200, 6800, 0.7, 0.04); }

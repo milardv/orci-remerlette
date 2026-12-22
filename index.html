@@ -26,6 +26,8 @@
     <div id="load-label" class="load-label">Chargement du relief…</div>
   </div>
 
+  <div id="turn" class="turn"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="21" y="8" width="22" height="40" rx="4"/><path d="M8 40c2 10 9 16 20 17M22 51l7 6-7 6"/></svg><b>Tourne ton téléphone</b><p>Le jeu se joue à l'horizontale.</p></div>
+
   <div id="menu" class="screen hidden">
     <div class="menu-col">
       <div class="brand small">
@@ -35,10 +37,10 @@
       <nav class="menu-nav">
         <button data-action="play" class="primary">Skier</button>
         <button data-action="party">Avec des potes</button>
+        <button data-action="race" class="race-open" hidden>Faire une course</button>
         <button data-action="options">Options</button>
         <button data-action="credits">Sources</button>
       </nav>
-      <p class="turn-hint">Tourne ton téléphone : le jeu est plus confortable à l'horizontale.</p>
       <div class="install"><button id="install" type="button" hidden>Installer sur l'écran d'accueil</button><p id="install-how" hidden>Dans Safari : bouton Partager, puis « Sur l'écran d'accueil ».</p></div>
       <div class="menu-foot">Domaine 1 850 – 2 650 m · <span id="stat-pistes"></span> pistes · <span id="stat-lifts"></span> remontées</div>
     </div>
@@ -73,6 +75,20 @@
       <div class="ride-bar"><i id="ride-fill"></i></div>
       <div class="ride-hint" id="ride-hint"></div>
     </div>
+    <div id="race" class="race hidden">
+      <div class="race-top"><b id="race-main"></b><span id="race-rank"></span></div>
+      <div id="race-line" class="race-line"></div>
+      <small id="race-left"></small>
+      <div id="race-chips" class="race-chips"></div>
+    </div>
+    <div id="race-off" class="race-off hidden"><svg id="race-arrow" viewBox="0 0 24 24"><path d="M12 3l7 9h-4.5v9h-5v-9H5z"/></svg><div><b id="race-off-text"></b><i><u id="race-off-fill"></u></i></div></div>
+    <div id="race-count" class="race-count" aria-live="assertive"></div>
+    <div id="race-wait" class="race-wait hidden"><b id="race-who"></b><button id="race-now" type="button">Partir maintenant</button><button id="race-cancel" type="button" class="link">Annuler</button></div>
+    <div id="race-result" class="race-result hidden">
+      <h2 id="race-title"></h2><p id="race-sub"></p>
+      <ol id="race-table"></ol>
+      <div class="race-act"><button id="race-again" type="button" class="go">Revanche</button><button id="race-other" type="button">Autre piste</button><button id="race-skip" type="button" class="link">Continuer à skier</button></div>
+    </div>
     <div id="crew" class="crew hidden"></div>
     <div id="mates"></div>
     <div id="touch"></div>
@@ -93,7 +109,9 @@
       <button data-action="options">Options</button>
       <button data-action="map">Carte 3D</button>
       <button data-action="party">Avec des potes</button>
+      <button data-action="race" class="race-open" hidden>Faire une course</button>
       <button data-action="respawn">Revenir au départ</button>
+      <button data-action="forfeit" hidden>Abandonner la course</button>
       <button data-action="quit">Menu principal</button>
     </div>
   </div>
@@ -138,9 +156,26 @@
         </div>
         <h3 id="party-count"></h3>
         <ul id="party-list"></ul>
-        <div class="party-foot"><button id="party-done" type="button">C'est parti</button><button id="party-leave" type="button" class="link">Quitter la partie</button></div>
+        <div class="party-foot"><div class="party-send"><button id="party-done" type="button">C'est parti</button><button id="party-race" type="button" class="race-open" hidden>Faire une course</button></div><button id="party-leave" type="button" class="link">Quitter la partie</button></div>
       </div>
     </div>
+  </div>
+
+  <div id="race-setup" class="screen dim hidden">
+    <div class="race-box">
+      <div class="party-head"><h2>Faire une course</h2><button id="race-close" class="shut" aria-label="Fermer">×</button></div>
+      <div id="race-modes" class="race-modes" role="radiogroup" aria-label="But de la course"></div>
+      <div class="race-pick">
+        <div id="race-courses" class="race-courses" role="radiogroup" aria-label="Piste"></div>
+        <div class="race-card"><canvas id="race-map" width="440" height="330" aria-hidden="true"></canvas><h3 id="race-name"></h3><p id="race-info"></p><button id="race-go" type="button" class="go">Inviter mes potes</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="race-invite" class="race-invite hidden" role="alertdialog" aria-labelledby="race-from">
+    <p><b id="race-from"></b> <span id="race-what"></span></p><small id="race-where"></small>
+    <div class="race-act"><button id="race-yes" type="button" class="go">J'y vais</button><button id="race-no" type="button" class="link">Pas cette fois</button></div>
+    <i id="race-delay"></i>
   </div>
 
   <div id="bigmap" class="screen hidden">

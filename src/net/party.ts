@@ -1,6 +1,6 @@
 import type { DataConnection, Peer } from 'peerjs';
 
-const PREFIX = 'orcieres-ski-', VERSION = 2, LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
+const PREFIX = 'orcieres-ski-', VERSION = 3, LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
 export const MAX_TEXT = 140;
 export const MAX_PLAYERS = 10;
 const SILENCE = 45000;             // sans nouvelles, un joueur est considéré comme parti (ms)
@@ -35,6 +35,8 @@ export class Party {
   /** Message en cours d'écriture, puis terminé. */
   onSay: (p: Player, text: string, done: boolean) => void = () => { };
   onLifts: (s: number[]) => void = () => { };
+  /** Course : invitation, départ, points, arrivée. */
+  onRace: (p: Player, m: Record<string, unknown>) => void = () => { };
   /** Position des remontées, envoyée par celui qui relaie. */
   lifts: () => number[] = () => [];
 
@@ -67,6 +69,8 @@ export class Party {
     this.tell({ t: 'say', uid: this.me.uid, x: cleanText(text), d: done });
   }
   private heard(p: Player | undefined, m: Record<string, unknown>) { if (p) this.onSay(p, cleanText(m.x), m.d === true); }
+
+  race(m: object) { if (this.status === 'on') this.tell({ ...m, t: 'race', uid: this.me.uid }); }
 
   private set(s: Status, error = '') { this.status = s; this.error = error; this.onChange(); }
 
@@ -145,6 +149,7 @@ export class Party {
           } else if (m.t === 'join') this.roster([m.p]).forEach(p => this.add(p));
           else if (m.t === 'bye') { const p = this.players.get(String(m.uid)); if (p) this.remove(p); }
           else if (m.t === 'say') this.heard(this.players.get(String(m.uid)), m);
+          else if (m.t === 'race') { const p = this.players.get(String(m.uid)); if (p) this.onRace(p, m); }
           else if (m.t === 'lifts' && Array.isArray(m.s)) this.onLifts(m.s.map(Number));
         });
         const lost = () => { if (this.peer === peer && this.status === 'on') void this.recover(); };
@@ -181,14 +186,14 @@ export class Party {
         return;
       }
       const m = this.parse(raw);
-      if (m?.t === 'say' && link.player) {
+      if ((m?.t === 'say' || m?.t === 'race') && link.player) {
         // au plus une dizaine d'envois par seconde et par joueur
         const now = performance.now(); link.words = Math.max(0, link.words - (now - link.spoke) / 100); link.spoke = now;
         if (link.words > 12) return;
         link.words++;
-        const s = JSON.stringify({ t: 'say', uid: link.player.uid, x: cleanText(m.x), d: m.d === true });
+        const uid = link.player.uid, s = JSON.stringify(m.t === 'race' ? { ...m, uid } : { t: 'say', uid, x: cleanText(m.x), d: m.d === true });
         for (const l of this.links) if (l !== link && l.player) this.push(l, s);
-        this.heard(link.player, m);
+        if (m.t === 'race') this.onRace(link.player, m); else this.heard(link.player, m);
         return;
       }
       if (m?.t !== 'hi' || link.player) return;

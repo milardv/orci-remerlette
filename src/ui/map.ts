@@ -85,6 +85,17 @@ export class PisteMap {
   mates: () => { x: number; z: number; heading: number; color: string; name: string }[] = () => [];
 
   /** Mini-carte tournée selon le cap du joueur. */
+  /** Tracé d'une piste, nord en haut ; `span` : largeur montrée (m). */
+  outline(canvas: HTMLCanvasElement, pts: [number, number][], x: number, z: number, span: number, color: string) {
+    const g = canvas.getContext('2d')!, W = canvas.width, H = canvas.height, scale = Math.min(W, H) / (span / (2 * this.half) * this.size), [cx, cy] = this.px(x, z);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#dfe7f0'; g.fillRect(0, 0, W, H);
+    g.translate(W / 2, H / 2); g.scale(scale, scale); g.translate(-cx, -cy); g.drawImage(this.base, 0, 0);
+    const at = pts.map(p => this.px(p[0], p[1]));
+    g.lineJoin = g.lineCap = 'round';
+    for (const [c, w] of [['#ffffff', 11], [color, 6]] as const) { g.beginPath(); at.forEach(([a, b], i) => { if (i) g.lineTo(a, b); else g.moveTo(a, b); }); g.strokeStyle = c; g.lineWidth = w / scale; g.stroke(); }
+    [at[0], at[at.length - 1]].forEach(([a, b], i) => { g.beginPath(); g.arc(a, b, 9 / scale, 0, 7); g.fillStyle = i ? '#0c1520' : '#ff5a1f'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 3 / scale; g.stroke(); });
+  }
+
   drawMini(ctx: CanvasRenderingContext2D, x: number, z: number, heading: number, zoomM = 700, hl?: { pts: [number, number][]; color: string }) {
     const W = ctx.canvas.width, H = ctx.canvas.height;
     ctx.save();

@@ -24,10 +24,10 @@ export class Skier {
   crouch = 0.3;
   airborne = false;
   airTime = 0;
-  fallen = 0;                  // temps restant au sol après une chute
+  fallen = 0;                  // > 0 pendant une chute
   normal = new THREE.Vector3(0, 1, 0);
   // télémétrie pour le son et l'animation
-  carveLoad = 0; skid = 0; speed = 0; powder = 0; landed = 0; crashed = 0; brakeSide = 1; poling = 0;
+  carveLoad = 0; skid = 0; speed = 0; powder = 0; landed = 0; brakeSide = 1; poling = 0;
   tuckAmt = 0;                 // 0 debout .. 1 position œuf
   polePhase = -1;              // cycle de poussée sur les bâtons (0..1), -1 au repos
   slope = 0;                   // inclinaison de la pente (rad)
@@ -42,8 +42,9 @@ export class Skier {
   impact = 0;                  // force de la dernière réception (0..1)
   popped = 0;                  // impulsion de saut récente (animation)
   maxSpeed = 0; distance = 0; drop = 0;
+  hold = 0;                    // freinage imposé, hors du tracé d'une course (1/s)
 
-  private s = new THREE.Vector3(); private l = new THREE.Vector3(); private gt = new THREE.Vector3();
+  private s = new THREE.Vector3(); private l = new THREE.Vector3(); 
   private a = new THREE.Vector3(); private tmp = new THREE.Vector3(); private from = new THREE.Vector3();
 
   constructor(private env: SkiEnv) {}
@@ -52,7 +53,7 @@ export class Skier {
     this.pos.set(x, this.env.hf.height(x, z), z);
     this.stride = 0; this.polePhase = -1;
     this.slip = this.skid = this.carveLoad = this.clearance = this.airLeft = 0; this.stepping = false;
-    this.airTime = this.jumpCharge = this.landed = this.crashed = this.popped = this.speed = this.drop = 0;
+    this.airTime = this.jumpCharge = this.landed = this.popped = this.speed = this.drop = 0;
     this.vel.set(0, 0, 0); this.heading = heading; this.edge = 0; this.airborne = false; this.fallen = 0;
   }
 
@@ -68,10 +69,9 @@ export class Skier {
     this.landed = Math.max(0, this.landed - dt);
     this.popped = Math.max(0, this.popped - dt);
     if (this.polePhase < 0) this.stamina = Math.min(1, this.stamina + dt * (this.speed < 1 ? 0.16 : 0.1));
-    this.crashed = Math.max(0, this.crashed - dt);
     for (let i = 0; i < steps; i++) this.step(h, inp);
     this.airLeft = this.airborne ? this.flightLeft() : 0;
-    this.speed = this.vel.length();
+    this.speed = this.vel.length(); if (this.fallen > 0) return;
     this.maxSpeed = Math.max(this.maxSpeed, this.speed);
   }
 
@@ -94,14 +94,7 @@ export class Skier {
     const hf = this.env.hf, p = this.pos, v = this.vel;
     this.stepping = false;
     if (this.fallen > 0) {
-      // glissade sur le dos jusqu'à l'arrêt
-      this.fallen -= dt;
-      const n = hf.normal(p.x, p.z, this.normal);
-      this.gt.set(0, -G, 0).addScaledVector(n, G * n.y);
-      v.addScaledVector(this.gt, dt * 0.6).multiplyScalar(Math.max(0, 1 - 2.2 * dt));
-      p.addScaledVector(v, dt);
-      p.y = hf.height(p.x, p.z);
-      if (this.fallen <= 0) { v.set(0, 0, 0); this.edge = 0; }
+      // le corps roule tout seul (Fall)
       return;
     }
 
@@ -163,7 +156,9 @@ export class Skier {
     this.powder = 1 - groomed;
 
     // prise de carre : suit la commande, limitée à basse vitesse
-    const edgeMax = Math.min(EDGE_MAX, 0.25 + speed / 10);
+    // en dévers, le corps d'aplomb met déjà les skis sur leurs carres amont
+    const uphill = Math.atan2(-l.y, n.y);                               // > 0 : amont à droite
+    const edgeMax = Math.min(EDGE_MAX, 0.25 + speed / 10 + Math.max(0, uphill * inp.steer));
     const target = inp.steer * edgeMax;
     const releasing = this.edge * target <= 0 || Math.abs(target) < Math.abs(this.edge);
     const edgeStep = (releasing ? 6.4 : 4.5) * dt;
@@ -172,13 +167,17 @@ export class Skier {
 
     // rotation des skis
     let omega = 0;
-    const ae = Math.abs(this.edge);
+    const ae = Math.abs(this.edge), held = Math.abs(THREE.MathUtils.clamp(this.edge + uphill * 0.9, -EDGE_MAX, EDGE_MAX));
+    const hold = (0.48 + 2.2 * Math.sin(held)) * N * (1 - 0.18 * this.powder), pull = -G * n.y * l.y;   // tenue des carres, pesanteur vers la gauche
     if (ae > 0.02 && Math.abs(vs) > 0.5) {
       const rGeo = R_SIDECUT * Math.cos(ae) / Math.max(0.12, Math.sin(ae) * 1.6);
       const rBal = (vs * vs) / (G * Math.tan(ae));
       const R = Math.max(rGeo, rBal, 4);
       const bite = THREE.MathUtils.smoothstep(ae, 0.02, 0.16) * (1 - 0.23 * this.powder);
       omega = vs / R * Math.sign(this.edge) * bite;
+      // les skis ne tournent pas plus vite que la neige ne peut dévier le skieur : la carre mord au lieu de déraper
+      const most = Math.max(0.12, (hold * 0.86 - pull * Math.sign(this.edge)) / Math.abs(vs));
+      omega = THREE.MathUtils.clamp(omega, -most, most);
       this.carveLoad += (Math.min(1, Math.abs(vs * omega) / (G * 1.2)) - this.carveLoad) * (1 - Math.exp(-14 * dt));
     } else this.carveLoad *= Math.exp(-10 * dt);
     // pivot (virages dérapés, basse vitesse)
@@ -246,8 +245,8 @@ export class Skier {
     this.poling = this.polePhase >= 0 ? 1 : 0;
 
     // adhérence latérale
-    const grip = (skidding ? 0.55 : 0.48 + 1.28 * Math.sin(ae)) * N * (1 - 0.18 * this.powder);
-    const response = skidding ? 7 : (18 + 32 * Math.sin(ae)) * (1 - 0.4 * this.powder);
+    const grip = skidding ? 0.55 * N * (1 - 0.18 * this.powder) : hold;
+    const response = skidding ? 7 : (18 + 32 * Math.sin(Math.max(ae, held))) * (1 - 0.4 * this.powder);
     const need = -vl * (1 - Math.exp(-response * dt)) / dt - a.dot(l);
     const lat = grip * Math.tanh(need / Math.max(0.01, grip));
     a.addScaledVector(l, lat);
@@ -255,6 +254,7 @@ export class Skier {
     this.skid = THREE.MathUtils.lerp(this.skid, Math.min(1, Math.abs(vl) / 6 + (skidding ? speed / 15 : 0)), 1 - Math.exp(-16 * dt));
     if (skidding) a.addScaledVector(v, -0.9 * G * Math.min(1, speed / 3) * 0.5 / Math.max(speed, 0.5));
 
+    if (this.hold && speed > 4) a.addScaledVector(v, -this.hold * (1 - 4 / speed));
     v.addScaledVector(a, dt);
     if (pop > 0) {
       v.addScaledVector(n, pop * 0.8).y += pop * 0.2;
@@ -293,7 +293,7 @@ export class Skier {
 
   crash() {
     if (this.fallen > 0) return;
-    this.fallen = 2.6; this.crashed = 1.5; this.airborne = false; this.airTime = 0;
-    this.vel.multiplyScalar(0.55);
+    this.fallen = 9; this.airborne = false; this.airTime = this.jumpCharge = this.landed = 0; this.polePhase = -1; this.skid = this.carveLoad = this.tuckAmt = 0;
+    this.vel.multiplyScalar(0.88);
   }
 }

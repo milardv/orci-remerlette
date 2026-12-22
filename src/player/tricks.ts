@@ -48,7 +48,7 @@ export class Tricks {
 
   reset() { this.points = 0; this.clear(); }
 
-  private clear() {
+  clear() {
     this.spin = this.queued = this.style = null; this.rotation = this.held = 0; this.combo = [];
   }
 

@@ -3,7 +3,7 @@ import type { HeightField } from '../world/data';
 import type { Skier } from './skier';
 import type { SnowTracks } from './tracks';
 
-const N = 900;
+const N = 1500;
 const TRACK = 700;
 const AIR = 700, AIR_BOX = 36;
 
@@ -21,6 +21,7 @@ export class Effects {
   private pos = new Float32Array(N * 3);
   private vel = new Float32Array(N * 3);
   private life = new Float32Array(N);
+  private grain = new Float32Array(N).fill(1);        // taille de chaque flocon
   private geo = new THREE.BufferGeometry();
   private next = 0;
   private trackGeo = new THREE.BufferGeometry();
@@ -38,11 +39,12 @@ export class Effects {
   constructor(scene: THREE.Scene, private hf: HeightField, private tracks: SnowTracks) {
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('alpha', new THREE.BufferAttribute(this.life, 1).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute('grain', new THREE.BufferAttribute(this.grain, 1).setUsage(THREE.DynamicDrawUsage));
     const mat = new THREE.PointsMaterial({ size: 0.3, map: sprite(), transparent: true, depthWrite: false, sizeAttenuation: true });
     mat.color.setScalar(1.9); // matériau non éclairé : compenser l'exposition
     mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute float alpha; varying float vA;\nvoid main() { vA = alpha;')
-        .replace('gl_PointSize = size;', 'gl_PointSize = size * (0.6 + (1.0 - vA) * 1.6);');
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute float alpha, grain; varying float vA;\nvoid main() { vA = alpha;')
+        .replace('gl_PointSize = size;', 'gl_PointSize = size * grain * (0.6 + (1.0 - vA) * 1.6);');
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vA;\nvoid main() {')
         .replace('#include <premultiplied_alpha_fragment>', 'gl_FragColor.a *= clamp(vA * 1.6, 0.0, 1.0);\n#include <premultiplied_alpha_fragment>');
     };
@@ -77,11 +79,23 @@ export class Effects {
     scene.add(air);
   }
 
-  private emit(p: THREE.Vector3, v: THREE.Vector3) {
+  private emit(p: THREE.Vector3, v: THREE.Vector3, grain = 1, life = 0.6 + Math.random() * 0.6) {
     const i = this.next; this.next = (this.next + 1) % N;
     this.pos[i * 3] = p.x; this.pos[i * 3 + 1] = p.y; this.pos[i * 3 + 2] = p.z;
     this.vel[i * 3] = v.x; this.vel[i * 3 + 1] = v.y; this.vel[i * 3 + 2] = v.z;
-    this.life[i] = 0.6 + Math.random() * 0.6;
+    this.life[i] = life; this.grain[i] = grain;
+  }
+
+  /** Choc d'un corps dans la neige : mottes projetées et nuage qui retombe. */
+  blast(p: THREE.Vector3, flow: THREE.Vector3, force: number, count = Math.round(30 + 190 * force)) {
+    const at = new THREE.Vector3(), v = new THREE.Vector3();
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * 6.28, cloud = Math.random() < 0.42, out = (0.6 + Math.random() * 3.6) * (0.4 + force);
+      at.set(p.x + Math.cos(a) * 0.3 * Math.random(), 0, p.z + Math.sin(a) * 0.3 * Math.random()); at.y = this.hf.height(at.x, at.z) + 0.06;
+      v.copy(flow).multiplyScalar(cloud ? 0.3 + Math.random() * 0.25 : 0.35 + Math.random() * 0.75); v.y = Math.max(0, v.y) * 0.3;
+      v.x += Math.cos(a) * out; v.z += Math.sin(a) * out; v.y += (cloud ? 0.8 : 1.4) + Math.random() * (1.4 + 4.6 * force);
+      this.emit(at, v, cloud ? 2.4 + Math.random() * 2.6 * force : 0.3 + Math.random() * 0.6, cloud ? 0.9 + Math.random() * 0.9 : 0.8 + Math.random() * 0.6);
+    }
   }
 
   /** Petite bouffée de neige au ras du sol. */
@@ -126,7 +140,7 @@ export class Effects {
       if (this.life[i] <= 0) this.pos[i * 3 + 1] = -1e4;
     }
     this.geo.attributes.position.needsUpdate = true;
-    (this.geo.attributes.alpha as THREE.BufferAttribute).needsUpdate = true;
+    (this.geo.attributes.alpha as THREE.BufferAttribute).needsUpdate = this.geo.attributes.grain.needsUpdate = true;
 
     this.print(sk, active, burst);
 
@@ -152,7 +166,7 @@ export class Effects {
     const dx = sk.pos.x - this.printed.x, dz = sk.pos.z - this.printed.z, moved = Math.hypot(dx, dz);
     if (moved < 0.2 && Math.abs(sk.heading - this.printedHeading) < 0.06 && !burst) return;
     const f = sk.forward(this.tmp), rx = f.z, rz = -f.x;
-    if (sk.fallen > 0) this.tracks.stamp(sk.pos.x, sk.pos.z, f.x, f.z, 0.75, 0.34, 0.75, 0.9);
+    if (sk.fallen > 0) { if (sk.clearance < 0.5) this.tracks.stamp(sk.pos.x, sk.pos.z, f.x, f.z, 0.75, 0.34, 0.75, 0.9); }
     else {
       // en dérapage, les skis balaient la neige de côté entre deux empreintes
       const sweep = moved < 3 ? dx * rx + dz * rz : 0;

@@ -51,6 +51,7 @@ export interface Settings {
   invertY: boolean;
   steerSens: number;      // vitesse de montée de la commande clavier
   speedFx: number;        // intensité des effets de vitesse
+  slowFall: boolean;      // ralenti pendant les chutes
   master: number; sfx: number; ambience: number; music: number;
   touchSize: number; touchOpacity: number; touchSwap: boolean;   // boutons à l'écran
   bindings: Record<Action, string[]>;
@@ -58,7 +59,7 @@ export interface Settings {
 
 // un téléphone part sur les réglages légers
 const DEFAULTS: Settings = {
-  quality: matchMedia('(pointer: coarse)').matches ? 0 : 1, renderScale: 1, adaptive: true, shadows: true, pisteHelpers: true, fov: 62, camDistance: 1, camAutoCenter: true, mouseSens: 1, invertY: false, steerSens: 1, speedFx: 1,
+  quality: matchMedia('(pointer: coarse)').matches ? 0 : 1, renderScale: 1, adaptive: true, shadows: true, pisteHelpers: true, fov: 62, camDistance: 1, camAutoCenter: true, mouseSens: 1, invertY: false, steerSens: 1, speedFx: 1, slowFall: true,
   master: 0.8, sfx: 1, ambience: 0.7, music: 0.5,
   touchSize: 1, touchOpacity: 0.75, touchSwap: false,
   bindings: DEFAULT_BINDINGS,

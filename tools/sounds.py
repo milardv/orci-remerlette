@@ -13,7 +13,13 @@ SOUNDS = {
     "chairlift": ("Riding a ski chairlift, steady hum of the steel cable, gentle creaks of the chair, light mountain wind, continuous", 10, True),
     "pylon": ("Chairlift chair passing over pylon rollers, rhythmic metallic clunk clunk clunk", 2.5, False),
     "draglift": ("T-bar drag ski lift ride, skis sliding on the lift track, cable whirring and spring creaking, continuous", 8, True),
-    "crash": ("Skier body slamming into the snow, one heavy thud right away, then skis clattering and snow spraying while sliding, close-up, immediate attack, no voice", 2, False),
+    "fall-hit-1": ("Heavy human body slamming at high speed into hard packed snow, one massive deep bassy thud with a dry crunch and burst of snow, cinematic, close-up, immediate attack, no voice", 1.4, False),
+    "fall-hit-2": ("Body crashing hard on compact snow, single powerful low impact with ski jacket and backpack slap, crushed snow debris falling, close-up, immediate attack, no voice", 1.3, False),
+    "fall-hit-3": ("Heavy tumbling body bouncing on snow, one dull muffled thump with crunchy snow and clothing rustle, close-up, immediate attack, no voice", 0.9, False),
+    "fall-ski": ("Alpine ski bindings violently released in a crash, loud sharp mechanical double snap, then two skis clattering and tumbling over hard snow, close-up, immediate attack, no voice", 2.2, False),
+    "fall-slide": ("Human body in ski clothes tumbling and sliding fast down a snowy slope, continuous rough snow rushing and nylon fabric scraping, steady, close-up, no voice, no music", 6, True),
+    "fall-deep": ("Cinematic slow motion hit, very deep sub bass drop with a dark airy reverse tail fading out, no melody, no voice", 2.2, False),
+    "fall-oof": ("Short breathless effort grunt of a person having the wind knocked out, single muffled exhale oof, close-up, dry", 0.7, False),
     "resort": ("Busy ski resort base area ambience in the french alps, distant crowd chatter, children laughing, ski boots, faint distant music, loop", 12, True),
     "alpine": ("Quiet high alpine mountain ambience in winter, soft breeze, occasional distant alpine choughs calling, peaceful, loop", 12, True),
     "click": ("Clean soft modern video game menu click, short", 0.5, False),
@@ -52,7 +58,7 @@ SOUNDS = {
 
 
 # bruits de contact : le choc doit tomber au tout début du fichier, sans élan avant
-HIT = {"crash", "bite-1", "bite-2", "bite-3", "pole-1", "pole-2", "pole-3", "ski-stop", "land-soft", "land-hard", "ski-pop", "ski-step-1", "ski-step-2", "swing"}
+HIT = {"fall-hit-1", "fall-hit-2", "fall-hit-3", "fall-ski", "fall-deep", "fall-oof", "bite-1", "bite-2", "bite-3", "pole-1", "pole-2", "pole-3", "ski-stop", "land-soft", "land-hard", "ski-pop", "ski-step-1", "ski-step-2", "swing"}
 RATE = 44100
 
 

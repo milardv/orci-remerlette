@@ -179,6 +179,7 @@ export class Crew {
     hud.classList.toggle('hidden', party.status === 'off' || party.status === 'failed');
     hud.replaceChildren();
     if (!players.length) hud.append(el('small', '', party.status === 'connecting' ? 'Connexion…' : 'Partie ouverte · en attente des potes'));
+    document.querySelectorAll<HTMLElement>('.race-open').forEach(b => { b.hidden = !players.length; });
     $('party-count').textContent = `Dans la partie · ${players.length + 1} / ${MAX_PLAYERS}`;
     const keep = new Set<string>();
     const row = (uid: string, name: string, color: number, sub: string, go?: () => void) => {
