@@ -185,7 +185,7 @@ export class Kickers {
   lip(position: THREE.Vector3, velocity: THREE.Vector3) {
     return this.around(position.x, position.z).some(k => {
       const a = (position.x - k.x) * k.dx + (position.z - k.z) * k.dz, along = velocity.x * k.dx + velocity.z * k.dz;
-      return a < LIP && a > LIP - 4 && along > (k.small ? 3.6 : 4.5) && Math.abs((position.z - k.z) * k.dx - (position.x - k.x) * k.dz) < (k.small ? 2.4 : 3);
+      return a < LIP && a > LIP - 4 && along > (k.small ? 5.5 : 4.5) && Math.abs((position.z - k.z) * k.dx - (position.x - k.x) * k.dz) < (k.small ? 2.4 : 3);
     });
   }
 
@@ -195,7 +195,7 @@ export class Kickers {
       const a = (position.x - k.x) * k.dx + (position.z - k.z) * k.dz, before = (from.x - k.x) * k.dx + (from.z - k.z) * k.dz;
       if (before >= LIP || a < LIP || Math.abs((position.z - k.z) * k.dx - (position.x - k.x) * k.dz) > (k.small ? 2.4 : 3)) continue;
       const along = velocity.x * k.dx + velocity.z * k.dz;
-      if (along < (k.small ? 3.6 : 4.5)) return false;
+      if (along < (k.small ? 5.5 : 4.5)) return false;
       const speed = velocity.length(), launch = k.small ? Math.min(5, 0.5 + speed * (0.1 + k.height * 0.1)) : Math.min(6.5, speed * (0.17 + k.height * 0.06));
       velocity.setY(0).setLength(Math.sqrt(Math.max(1, speed * speed - launch * launch)));
       velocity.y = Math.max(along * k.grade + launch, along * k.lip + (k.small ? 1 : 1.6));

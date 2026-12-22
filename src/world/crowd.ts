@@ -5,6 +5,7 @@ import type { Buildings } from './buildings';
 import type { Forest } from './trees';
 import { Extras } from './extras';
 import type { Queues } from './queue';
+import type { View } from './tiles';
 
 const jackets = [0x00a79d, 0xee3532, 0x206ade, 0xff841b, 0xc5de24, 0x813bad, 0xe2337d, 0x172b42];
 const up = new THREE.Vector3(0, 1, 0);
@@ -12,7 +13,7 @@ const dark = 0x192639;
 const white = 0xf3f6fa;
 const capacity = 360;
 /** En deçà, un skieur modelé remplace la silhouette simplifiée (m). */
-const CLOSE = 85;
+const CLOSE = 65;
 /** Trajet d'un siège vide au-delà du quai pendant lequel ses passagers restent visibles (m). */
 const PAST = 24;
 
@@ -53,6 +54,9 @@ export class Crowd {
   private time = 0;
   private extras = new Extras();
   private near = 0;
+  private view: View | null = null;
+  /** Trop loin pour être touché et hors champ. */
+  private hidden(d: number) { return d > 30 && !!this.view && !this.view.sees(this.pos, 4); }
   nearest = Infinity;
   /** Skieurs à portée de contact, avec leur vitesse au sol (m/s). */
   readonly around: Neighbour[] = [];
@@ -87,7 +91,7 @@ export class Crowd {
   }
 
   private person(heading: number, jacket: number, lean: number, child: boolean, seat: number, size: number, id: number, guide = false) {
-    if (this.people >= capacity) return;
+    if (this.people >= capacity || this.hidden(this.near)) return;
     this.people++;
     if (this.near < 16 && size > 0.6 && seat < 0.3) {
       const old = this.before.get(id), { x, y, z } = this.pos, k = old && this.dt > 0 ? 1 / this.dt : 0;
@@ -133,7 +137,7 @@ export class Crowd {
     this.pos.z -= this.dir.x * offset;
     this.pos.y = this.data.near.height(this.pos.x, this.pos.z);
     const distance = this.pos.distanceTo(focus);
-    if (distance > 500 || this.forest.hit(this.pos.x, this.pos.z, 0.55) || this.buildings.collide(this.probe.copy(this.pos), 0.5)) return;
+    if (distance > 500 || this.hidden(distance) || this.forest.hit(this.pos.x, this.pos.z, 0.55) || this.buildings.collide(this.probe.copy(this.pos), 0.5)) return;
     this.nearest = Math.min(this.nearest, distance); this.near = distance;
     this.data.near.normal(this.pos.x, this.pos.z, this.normal);
     const angle = Math.atan2(this.dir.x, this.dir.z) + Math.cos(turn) * 0.34;
@@ -185,7 +189,8 @@ export class Crowd {
     }
   }
 
-  update(dt: number, focus: THREE.Vector3) {
+  update(dt: number, focus: THREE.Vector3, view: View | null = null) {
+    this.view = view;
     this.time += dt; this.dt = dt;
     if (dt > 0) { this.before.clear(); for (const p of this.around) this.before.set(p.id, p); }
     this.around.length = 0;

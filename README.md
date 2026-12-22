@@ -46,7 +46,7 @@ Commandes (modifiables dans Options) : gauche/droite ou Q/D = virer, Maj = schus
 
 ## Remontées
 
-- **File d'attente** : chaque groupe attend le siège ou la perche qu'il prendra vraiment. On avance à son tour, la borne lit le forfait, puis on se présente à la ligne (`src/world/queue.ts`, qui choisit aussi de quel côté placer la file).
+- **File d'attente** : chaque groupe attend le siège ou la perche qu'il prendra vraiment. On avance à son tour, la borne lit le forfait, puis on se présente à la ligne (`src/world/queue.ts`, qui choisit aussi de quel côté placer la file, à l'écart des lignes, des bâtiments et des autres files).
 - **Perchman** : posté à l'embarquement. Après une chute ou une perche perdue près du départ, il ralentit la ligne, vient aider, puis fait passer devant (`src/world/attendant.ts`).
 - **Téléski** : le skieur attrape la perche de la main droite et garde ses deux bâtons dans la gauche. Gauche/droite pour se déplacer sur la trace, Espace pour un petit saut, E pour lâcher à l'arrivée ; sinon la perche est arrachée des mains et on perd de la vitesse. Freiner trop longtemps la fait échapper. Les skis marquent la neige (`src/player/tow.ts`).
 - **Télésiège** : E baisse la barre après l'embarquement, E la relève avant l'arrivée. Barre encore baissée au quai : la ligne s'arrête jusqu'à ce qu'elle soit relevée. Au quai, se lever avec Espace quand le repère est dans le vert : l'élan dépend du moment, trop tôt ou trop tard c'est la chute. À plusieurs sur le même siège, accélérer (F) ou arriver en haut (Tab) vaut pour tous (`src/player/tandem.ts`).
@@ -85,7 +85,7 @@ Drone : sur les skis au sol, appuyer sur G pour décoller et à nouveau sur G po
 
 ## Chutes
 
-Causes : obstacle, réception ratée, sortie de siège mal calée, choc avec un skieur ou un ami (le risque augmente avec la vitesse ; pas de choc entre amis en course). Sur une bosse ou une rupture de pente, les skis décollent d'autant plus que la vitesse est grande (`leaves()` dans `src/player/skier.ts`).
+Causes : obstacle, réception ratée, sortie de siège mal calée, choc avec un skieur ou un ami (le risque augmente avec la vitesse ; pas de choc entre amis en course). Sur une bosse ou une rupture de pente, les skis décollent d'autant plus que la vitesse est grande ; les jambes absorbent les petites (`leaves()` et `LEGS` dans `src/player/skier.ts`, à augmenter pour moins décoller).
 
 `src/player/fall.ts` simule le corps par neuf points reliés (chocs sur la neige, arbres, murs) ; les skis déchaussent au-dessus de 5 m/s, puis le skieur se relève et les rechausse. Les bruits partent des chocs calculés. Le ralenti se coupe dans les options ; en course, le chrono continue en temps réel.
 
@@ -152,6 +152,10 @@ uv venv .venv && uv pip install -p .venv numpy pillow scipy
 - Sièges, gares et pylônes modélisés de façon générique ; tracés et longueurs réels.
 - Le relief IGN servi en WMS est un peu lissé ; les petites ruptures de pente (bosses, murs) ne sont pas toutes présentes.
 - Pas encore de dameuses.
+
+## Fluidité
+
+`src/world/tiles.ts` découpe les objets répétés (arbres lointains, jalons, panneaux, pylônes) en carrés : hors champ ou trop petit à l'écran, un carré n'est pas dessiné. La neige est dessinée après les objets qui la cachent. Pour ajouter des objets répétés sur tout le domaine, passer par `split()`.
 
 ## Relief
 

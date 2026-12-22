@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DIFF_COLOR, DIFF_NAME } from './pistes';
+import { split } from './tiles';
 
 export interface Marker { x: number; y: number; z: number; yaw: number; name: string; d: number; n: number; right: boolean; }
 export interface Board { x: number; y: number; z: number; yaw: number; name: string; d: number; }
@@ -66,7 +67,7 @@ export function markers(list: Marker[]) {
     info.setXYZ(i, k % COLS / COLS, 1 - (Math.floor(k / COLS) + 1) / rows, m.n);
   });
   disc.setAttribute('aInfo', info);
-  for (const mesh of [discs, poles, tips]) { mesh.castShadow = true; mesh.frustumCulled = false; group.add(mesh); }
+  for (const mesh of [discs, poles, tips]) { mesh.castShadow = true; group.add(split(mesh, 400)); }
   return group;
 }
 
@@ -89,8 +90,8 @@ export function boards(list: Board[]) {
     // le dos du panneau : même découpe, face retournée
     const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ map: texture(cv), alphaTest: 0.5, roughness: 0.6, side: THREE.DoubleSide }), items.length);
     items.forEach((b, i) => { m4.makeRotationY(b.yaw).setPosition(b.x, b.y - 0.1, b.z); mesh.setMatrixAt(i, m4); post.setMatrixAt(k++, m4); });
-    mesh.castShadow = true; group.add(mesh);
+    mesh.castShadow = true; group.add(split(mesh, 400));
   }
-  post.castShadow = true; post.frustumCulled = false; group.add(post);
+  post.castShadow = true; group.add(split(post, 400));
   return group;
 }

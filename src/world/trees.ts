@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Loaded } from './data';
+import { split } from './tiles';
 
 const STRIDE = 6; // x, y, z, échelle, type, rotation
 
@@ -162,7 +163,7 @@ export class Forest {
       const cell = this.cellKey(p.x, p.z);
       let arr = this.grid.get(cell); if (!arr) this.grid.set(cell, arr = []); arr.push(i);
     }
-    for (const f of farMeshes) this.group.add(f);
+    for (const f of farMeshes) this.group.add(split(f, 1400, true));
   }
 
   private cellKey(x: number, z: number) { return (Math.floor((x + 6000) / 20) << 16) | Math.floor((z + 6000) / 20); }

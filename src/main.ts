@@ -35,6 +35,7 @@ import { Visit, type Prompt } from './player/visit';
 import { DOCK, DOCK_SPEED, STAND, Tandem } from './player/tandem';
 import { Attendant } from './world/attendant';
 import { Queues } from './world/queue';
+import { updateTiles, View } from './world/tiles';
 import { Tow } from './player/tow';
 import { Gesture } from './player/gesture';
 import { Tricks } from './player/tricks';
@@ -98,6 +99,7 @@ class Game {
   private still = 0;              // temps passé à l'arrêt, skis aux pieds
   private jumpReadout = 0;
   private passCooldown = 0;
+  private view3d = new View();
   private queues!: Queues; private attendant!: Attendant;
   private helped: LiftRuntime | null = null; private helpFor = 0; private trouble = 0;   // perchman : remontée où passer devant, durées (s)
   private bench = -1; private apart = 0;       // voisins de siège, le temps de s'écarter au débarquement (s)
@@ -228,7 +230,7 @@ class Game {
         p.x = t.x + n.x * (r + t.trunk); p.z = t.z + n.z * (r + t.trunk); return n;
       },
     }, this.avatar, this.visit.gear.pieces, this.visit.gear.group);
-    this.queues = new Queues(L.near, this.lifts, (x, z) => { const q = this.v1.set(x, L.near.height(x, z), z); return this.lifts.sheds.some(s => Math.hypot(s.x - x, s.z - z) < s.r + 0.4) || !!this.skier.env.obstacle(q, 0.5); });
+    this.queues = new Queues(L.near, this.lifts, (x, z) => { const q = this.v1.set(x, L.near.height(x, z), z); return this.lifts.shed(x, z, 0.35) || !!this.skier.env.obstacle(q, 0.5); });
     this.crowd = new Crowd(L, this.lifts, this.forest, this.buildings, this.queues);
     this.attendant = new Attendant(this.scene, L.near, this.lifts, this.queues, (x, z) => this.snow.surface(x, z, 0.85));
     this.scene.add(this.queues.group);
@@ -790,8 +792,9 @@ class Game {
     this.crew.send(dt, () => this.local());
     this.crew.update(dt, this.here, this.tracks);
     this.details.update(this.camera.position);
+    updateTiles(this.camera.position); this.view3d.set(this.camera);
     this.lifts.update(this.camera.position, ride ? { lift: ride.lift, idx: ride.idx, hook: ride.tow?.hook, bar: ride.tow ? undefined : ride.bar }
-      : this.loosePole && { lift: this.loosePole.lift, idx: this.loosePole.idx, hook: this.loosePole.hook });
+      : this.loosePole && { lift: this.loosePole.lift, idx: this.loosePole.idx, hook: this.loosePole.hook }, this.view3d);
     if (this.state === 'play') {
       this.crew.label(this.camera, this.here, this.mode === 'drone' ? null : this.avatar.root.position);
       this.crew.talk(dt);
@@ -804,7 +807,7 @@ class Game {
     const live = this.state === 'play' || this.state === 'menu' ? dt : 0;
     this.queues.mine = this.ride?.phase === 'approach' ? this.ride : null; this.crowd.own = this.ride;
     this.queues.update(live, focus);
-    this.crowd.update(live, focus);
+    this.crowd.update(live, focus, this.view3d);
     this.watch(live, focus);
     if (this.state === 'play') {
       this.passCooldown -= dt;
@@ -832,7 +835,7 @@ class Game {
     if (!settings.adaptive || document.hidden || this.state === 'loading' || location.search.includes('fixed')) return;
     const max = maxScale();
     let s = this.pixelScale;
-    if (this.fps < 48) s = Math.max(0.5 * max, s - 0.1);
+    if (this.fps < 48) s = Math.max(0.5 * max, s - (this.fps < 36 ? 0.2 : 0.1));
     else if (this.fps > 58 && s < max) s = Math.min(max, s + 0.05);
     this.setScale(s);
   }

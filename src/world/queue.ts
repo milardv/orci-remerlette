@@ -38,6 +38,19 @@ export class Queues {
       g.deleteAttribute('uv'); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g;
     };
     let total = 0;
+    // passages à laisser libres : traces des téléskis et tapis, sièges qui frôlent la neige près des gares
+    const ways: { x: number; z: number; r: number; l: LiftRuntime }[] = [], v = new THREE.Vector3();
+    for (const l of lifts.lifts) {
+      const low = l.kind === 'drag' || l.kind === 'carpet', wide = l.kind === 'drag' ? 1 : l.kind === 'carpet' ? 1.2 : l.data.occupancy * 0.28 + 0.4;
+      for (const line of [l.up, l.down]) for (let s = 0; s <= line.length; s += 1) {
+        line.at(s, v);
+        if (!low && v.y - 2.9 - hf.height(v.x, v.z) > 2.3) continue;
+        ways.push({ x: v.x, z: v.z, r: wide, l });
+      }
+      for (let d = 1; d < 9; d++) ways.push({ x: l.exit.x + l.exitDir.x * d, z: l.exit.z + l.exitDir.z * d, r: wide + 0.6, l });
+    }
+    // files déjà placées, avec leurs bornes et leur perchman
+    const taken: { x: number; z: number; r: number }[] = [];
     for (const lift of lifts.lifts) {
       if (lift.kind === 'carpet') continue;
       const drag = lift.kind === 'drag', spot = lift.up.at(lift.sBoard, new THREE.Vector3()), f = lift.exitDir, r = lift.right, gate = drag ? 3.6 : 4.8;
@@ -45,14 +58,23 @@ export class Queues {
       spot.y = hf.height(spot.x, spot.z);
       // la file arrive par le côté le plus dégagé et le plus plat ; la poulie de retour occupe l'arrière des télésièges
       let best = { cost: Infinity, x: 0, z: 0 };
-      for (const deg of [80, 95, 110, 125, 140, 155, 180, -80, -100, -120, -140, -155]) {
+      const near = <T extends { x: number; z: number }>(list: T[]) => list.filter(w => Math.hypot(w.x - spot.x, w.z - spot.z) < 26), lines = near(ways), others = near(taken);
+      for (let deg = -170; deg <= 180; deg += 10) {
+        if (Math.abs(deg) < 60) continue;
         const a = deg * Math.PI / 180, x = f.x * Math.cos(a) + r.x * Math.sin(a), z = f.z * Math.cos(a) + r.z * Math.sin(a), half = drag ? 0.7 : lift.data.occupancy * LANE / 2;
-        let cost = Math.abs(Math.abs(deg) - 120) / 60 + (deg < 0 ? (drag ? 0.6 : 2.5) : 0) + (deg === 180 ? (drag ? 1.5 : 4) : 0);
+        let cost = Math.abs(Math.abs(deg) - 120) / 40 + (deg < 0 ? 2.5 : 0) + (deg === 180 ? (drag ? 1.5 : 4) : 0);
         for (let d = 2; d < 13; d++) for (const w of [-half, 0, half]) if (blocked(spot.x + x * d - z * w, spot.z + z * d + x * w)) cost += 1.2;
+        // même les derniers arrivés ne doivent pas attendre sur le passage d'une remontée
+        for (let d = 3; d < 17; d++) {
+          const px = spot.x + x * d, pz = spot.z + z * d, k = d < 13 ? 6 : 2;
+          if (lines.some(w => (w.l !== lift || d > 4) && Math.hypot(w.x - px, w.z - pz) < w.r + half + 0.35)) cost += k;
+          if (others.some(w => Math.hypot(w.x - px, w.z - pz) < w.r + half + 0.5)) cost += k;
+        }
         for (const d of [5, 9, 13]) cost += Math.abs(hf.smooth(spot.x + x * d, spot.z + z * d) - spot.y) * 0.5;
         if (cost < best.cost) best = { cost, x, z };
       }
       const lanes = drag ? 1 : lift.data.occupancy;
+      for (let d = -2; d < 15; d++) taken.push({ x: spot.x + best.x * d, z: spot.z + best.z * d, r: drag ? 0.7 : lanes * LANE / 2 });
       const lane: Lane = { lift, spot, x: best.x, z: best.z, ahead: Math.atan2(f.x, f.z), gate, lanes, go: (gate + 0.9) / PACE + 0.5, first: total, rows: new Map() };
       this.lanes.set(lift, lane); total += lanes;
 
@@ -137,11 +159,15 @@ export class Queues {
     for (const lane of this.lanes.values()) {
       const { lift: l, rows } = lane;
       if (l.board.distanceToSquared(focus) > 150 ** 2) { rows.clear(); continue; }
-      const seen = new Set<number>(), fresh = rows.size === 0;
-      for (let i = 0; i < l.carriers; i++) {
-        if (!this.used(l, i)) continue;
+      const seen = new Set<number>(), fresh = rows.size === 0, next: { i: number; e: number }[] = [];
+      // au-delà de quelques rangs, personne n'est dessiné : inutile d'examiner toute la ligne
+      const soon = lane.go + (ROWS + 1) * 6 * l.spacing / l.data.speed;
+      for (let i = 0; i < l.carriers; i++) { const e = this.eta(l, i); if ((e < soon || this.mine?.idx === i) && this.used(l, i)) next.push({ i, e }); }
+      next.sort((a, b) => a.e - b.e);
+      let ahead = 0;
+      for (const { i, e } of next) {
         const own = this.mine?.lift === l && this.mine.idx === i;
-        const e = this.eta(l, i), rank = e < lane.go ? -1 : this.ahead(l, i);
+        const rank = e < lane.go ? -1 : ahead++;
         if (rank > ROWS && !own) continue;
         const goal = rank < 0 ? 0 : lane.gate + 0.9 + rank * STEP; seen.add(i);
         const row = rows.get(i);
@@ -161,10 +187,14 @@ export class Queues {
     for (const [idx, r] of this.lanes.get(l)?.rows ?? []) yield { idx, s: r.s, size: ss(this.time - r.born, 0, 0.4) };
   }
 
-  /** Poste du perchman : en face de la file, tourné vers l'embarquement. */
+  /** Poste du perchman : en face de la file, ou à droite de la trace d'un téléski, tourné vers l'embarquement. */
   post(l: LiftRuntime, out: THREE.Vector3) {
     const lane = this.lanes.get(l)!, d = lane.lanes * 0.28 + 1.15, f = l.exitDir;
-    out.set(lane.spot.x - lane.x * d + f.x * 0.5, 0, lane.spot.z - lane.z * d + f.z * 0.5); out.y = this.hf.height(out.x, out.z);
+    if (l.kind === 'drag') {
+      const r = l.right, k = lane.x * f.x + lane.z * f.z > 0 ? -0.5 : 0.6;
+      out.set(lane.spot.x + r.x * 1.45 + f.x * k, 0, lane.spot.z + r.z * 1.45 + f.z * k);
+    } else out.set(lane.spot.x - lane.x * d + f.x * 0.5, 0, lane.spot.z - lane.z * d + f.z * 0.5);
+    out.y = this.hf.height(out.x, out.z);
     return lane.spot;
   }
   /** Prochaine arrivée d'un véhicule occupé (s). */

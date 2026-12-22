@@ -2,6 +2,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { HeightField, Lift, Loaded } from './data';
+import { split, type View } from './tiles';
 
 export type LiftKind = 'chair' | 'gondola' | 'drag' | 'carpet';
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -132,11 +133,18 @@ function stationSign(name: string) {
   return new THREE.MeshBasicMaterial({ map });
 }
 
+// gares de départ dont la cabane passe à gauche, pour laisser la place à la file d'attente
+const LEFT_OFFICE = new Set(['Croze des Hommes', 'Manrouse']);
+
 export class LiftSystem {
   readonly group = new THREE.Group();
   readonly lifts: LiftRuntime[] = [];
   /** Cabanes de surveillance des gares. */
-  readonly sheds: { x: number; z: number; r: number }[] = [];
+  readonly sheds: { x: number; z: number; r: number; dx: number; dz: number; w: number; h: number }[] = [];
+  /** Point à moins de `gap` mètres d'une cabane. */
+  shed(x: number, z: number, gap: number) {
+    return this.sheds.some(s => { const a = x - s.x, b = z - s.z; return Math.abs(a * s.dx + b * s.dz) < s.w + gap && Math.abs(b * s.dx - a * s.dz) < s.h + gap; });
+  }
   private tmp = new THREE.Vector3(); private dir = new THREE.Vector3(); private m = new THREE.Matrix4();
   private q = new THREE.Quaternion(); private s = new THREE.Vector3(1, 1, 1);
   private pull = new THREE.Vector3();
@@ -347,10 +355,10 @@ export class LiftSystem {
             this.group.add(panel);
           }
           const own = shape === 'Drouvet' || shape === 'Estaris' && top && d.name === 'Estaris' ? shape : '';
-          const office = center.clone().addScaledVector(right, drag ? 4.4 : own === 'Estaris' ? 9.2 : shape === 'Rocherousse' ? 9 : 7.6);
+          const office = center.clone().addScaledVector(right, (!top && LEFT_OFFICE.has(d.name) ? -1 : 1) * (drag ? 4.4 : own === 'Estaris' ? 9.2 : shape === 'Rocherousse' ? 9 : 7.6));
           if (own === 'Drouvet') office.addScaledVector(fwd, top ? 5 : -5);
           office.y = own === 'Estaris' ? center.y - 2.9 : hf.height(office.x, office.z) - 0.25;
-          this.sheds.push({ x: office.x, z: office.z, r: own === 'Estaris' ? 4 : 2.7 });
+          this.sheds.push({ x: office.x, z: office.z, r: own === 'Estaris' ? 4 : 2.7, dx: right.x, dz: right.z, w: own === 'Estaris' ? 3.8 : own ? 1.5 : 2, h: own === 'Estaris' ? 2.8 : own ? 1.8 : 2.1 });
           place('Office' + own, office, own === 'Estaris' ? yaw + Math.PI : yaw + Math.PI / 2);
           // arrivée du Drouvet : trois pylônes rapprochés guident le câble jusqu'à la gare
           if (top && d.name === 'Drouvet 2') for (const back of [17, 27, 38]) {
@@ -418,7 +426,7 @@ export class LiftSystem {
       transforms.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
       mesh.name = name;
       mesh.castShadow = mesh.receiveShadow = true;
-      this.group.add(mesh);
+      this.group.add(split(mesh, 700));
     }
     const st = new THREE.Mesh(mergeGeometries(stationParts)!, stationMat);
     st.castShadow = st.receiveShadow = true;
@@ -444,7 +452,7 @@ export class LiftSystem {
     }
   }
 
-  update(focus: THREE.Vector3, rider: Rider | null) {
+  update(focus: THREE.Vector3, rider: Rider | null, view?: View) {
     for (const { mesh, lift, radius } of this.wheels) {
       mesh.rotation.y = (lift.phase + lift.clock * lift.data.speed) / radius;
     }
@@ -467,7 +475,7 @@ export class LiftSystem {
         if (i < l.carriers && !own && extra.some(g => this.gap(l, g.s, s) < 3.2)) continue;
         const hold: Rider | Guest | { hook: THREE.Vector3; bar?: number } | null | undefined = own ? rider : guest ?? (i < l.carriers && l.kind === 'drag' && this.towed(l, i, this.pull) >= 0 ? { hook: this.pull } : undefined), cabin = i < l.carriers && i % 3 === 0;
         this.carrierAt(l, s, this.tmp, this.dir);
-        if (this.tmp.distanceToSquared(focus) > 1050 ** 2) continue;
+        if (this.tmp.distanceToSquared(focus) > 1050 ** 2 || (view && !own && !view.sees(this.tmp, 5))) continue;
         const yaw = Math.atan2(this.dir.x, this.dir.z);
         this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
         if (hold?.hook) {

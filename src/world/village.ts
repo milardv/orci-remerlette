@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL } from './noise';
 import { CHALET } from './chalet';
+import { fade } from './tiles';
 
 function facade() {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .77 });
@@ -74,7 +75,7 @@ function signs(rows: Sign[], group: THREE.Group) {
     const panel = new THREE.Mesh(new THREE.PlaneGeometry(w,h),materials.get(title));
     panel.position.set(x,y,z);
     panel.rotation.y = -a;
-    group.add(panel);
+    group.add(panel); fade(panel, panel.position, 0, h);
   }
 }
 
@@ -107,9 +108,10 @@ export async function village() {
       const mesh = new THREE.InstancedMesh(obj.geometry,mat,transforms.length);
       transforms.forEach((m,i)=>mesh.setMatrixAt(i,m));
       mesh.castShadow = mesh.receiveShadow = true;
+      mesh.computeBoundingSphere(); obj.geometry.computeBoundingSphere();
+      const ball = mesh.boundingSphere!, size = obj.geometry.boundingSphere!.radius * Math.max(...transforms.map(m => m.getMaxScaleOnAxis()));
       if (obj.name==='Loggia' || obj.name==='Bay' || obj.name==='Curtains') {
-        mesh.computeBoundingSphere();
-        const center = mesh.boundingSphere!.center;
+        const center = ball.center;
         const lod = new THREE.LOD();
         lod.position.copy(center);
         mesh.position.copy(center).negate();
@@ -119,8 +121,8 @@ export async function village() {
         proxy.position.copy(mesh.position);
         lod.addLevel(mesh,0);
         lod.addLevel(proxy,440,.08);
-        group.add(lod);
-      } else group.add(mesh);
+        group.add(lod); fade(lod, center, ball.radius, size);
+      } else { group.add(mesh); fade(mesh, ball.center, ball.radius, size); }
     }
   }
   const walls = new THREE.Group();

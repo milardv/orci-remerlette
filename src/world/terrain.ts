@@ -133,6 +133,8 @@ export class Terrain {
       mesh.frustumCulled = false;
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
+      // la neige coûte cher à ombrer : dessinée après ce qui la cache, du plus proche au plus lointain
+      mesh.renderOrder = 11 + l;
       this.group.add(mesh);
       this.meshes.push(mesh); this.chunkAttr.push(attr);
     }
@@ -140,7 +142,7 @@ export class Terrain {
     for (const g of [ringGeometry(0, 1), ringGeometry(RING / 4 - 2, RINGS - 1)]) {
       const mesh = new THREE.Mesh(g, fine);
       mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
-      mesh.renderOrder = -1;
+      mesh.renderOrder = 10;
       this.group.add(mesh); this.rings.push(mesh);
     }
   }
@@ -376,7 +378,7 @@ void main() {`)
       this.box.min.set(x0, this.minMax[k], z0); this.box.max.set(x0 + cs, this.minMax[k + 1], z0 + cs);
       if (!this.frustum.intersectsBox(this.box)) continue;
       const d = this.box.distanceToPoint(cp);
-      const lod = d < 140 ? 0 : d < 400 ? 1 : d < 900 ? 2 : d < 1850 ? 3 : 4;
+      const lod = d < 100 ? 0 : d < 320 ? 1 : d < 800 ? 2 : d < 1700 ? 3 : 4;
       const a = this.chunkAttr[lod].array as Float32Array;
       a[counts[lod] * 2] = cx * CH; a[counts[lod] * 2 + 1] = cz * CH;
       counts[lod]++;
@@ -451,6 +453,7 @@ void main() {
         .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= gSun; reflectedLight.directSpecular *= gSun;');
     };
     this.mesh = new THREE.Mesh(g, mat);
+    this.mesh.renderOrder = 20;
     this.mesh.receiveShadow = false;
   }
 }

@@ -16,8 +16,8 @@ export interface SkiEnv {
 
 const G = 9.81, MASS = 82, RHO = 0.98;
 const R_SIDECUT = 15;          // rayon de taille des skis (m)
-const AHEAD = 0.4, LEGS = 0.12;  // rupture de pente : temps observé devant soi (s), creux que les jambes absorbent (m)
-const SHARP = 2.4;             // le relief relevé d'avion arrondit les ruptures de pente : on les accentue
+const AHEAD = 0.4, LEGS = 0.6;  // rupture de pente : temps observé devant soi (s), creux que les jambes absorbent (m)
+const SHARP = 2;               // le relief relevé d'avion arrondit les ruptures de pente : on les accentue
 const BUMP = 1.5;              // longueur sur laquelle les skis moyennent une bosse (m)
 const EDGE_MAX = 1.08;         // ~62°
 
@@ -104,7 +104,7 @@ export class Skier {
     const { hf } = this.env, p = this.pos, v = this.vel, flat = Math.max(1, Math.hypot(v.x, v.z)), under = this.snow(p.x, p.z);
     const back = (d: number, y: (x: number, z: number) => number) => (y(p.x, p.z) - y(p.x - v.x / flat * d, p.z - v.z / flat * d)) / d * flat;
     // une bosse de neige renvoie vers le haut à la mesure de la vitesse ; les jambes en amortissent une partie
-    const kick = Math.max(0, back(BUMP, (x, z) => this.snow(x, z))) * 0.65, rise = Math.max(v.y, back(2.5, (x, z) => hf.smooth(x, z)));
+    const kick = Math.max(0, back(BUMP, (x, z) => this.snow(x, z))) * 0.2, rise = Math.max(v.y, back(2.5, (x, z) => hf.smooth(x, z)));
     let above = 0, gap = 0;
     for (let t = AHEAD / 5; t < AHEAD + 0.01; t += AHEAD / 5) {
       gap = p.y + rise * t - hf.height(p.x + v.x * t, p.z + v.z * t);
@@ -314,7 +314,7 @@ export class Skier {
     }
     const g2 = hf.height(p.x, p.z);
     if (!this.airborne) {
-      const edge = p.y - g2 > 0.22;
+      const edge = p.y - g2 > 0.5;
       if (!edge) p.y = g2;
       if (edge || (speed > 3 && !this.env.lip?.(p, v) && this.leaves())) this.launch(true);
     }
