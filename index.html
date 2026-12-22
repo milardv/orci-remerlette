@@ -38,6 +38,7 @@
         <button data-action="play" class="primary">Skier</button>
         <button data-action="party">Avec des potes</button>
         <button data-action="race" class="race-open" hidden>Faire une course</button>
+        <button data-action="profile">Mon skieur</button>
         <button data-action="options">Options</button>
         <button data-action="credits">Sources</button>
       </nav>
@@ -108,6 +109,7 @@
       <button data-action="resume" class="primary">Reprendre</button>
       <button data-action="options">Options</button>
       <button data-action="map">Carte 3D</button>
+      <button data-action="profile">Mon skieur</button>
       <button data-action="party">Avec des potes</button>
       <button data-action="race" class="race-open" hidden>Faire une course</button>
       <button data-action="respawn">Revenir au départ</button>
@@ -132,6 +134,17 @@
     </div>
   </div>
 
+  <div id="profile" class="screen hidden">
+    <div id="look-view" class="look-view"><span>Glisse pour tourner</span></div>
+    <div class="look-box">
+      <div class="look-head"><h2>Mon skieur</h2><button id="look-close" class="shut" type="button" aria-label="Fermer">×</button></div>
+      <div class="look-name"><label for="look-name">Nom sur les pistes</label><input id="look-name" type="text" maxlength="16" placeholder="Skieur" spellcheck="false" autocomplete="off" enterkeyhint="done" /></div>
+      <nav id="look-tabs" class="opt-tabs look-tabs"></nav>
+      <div id="look-body" class="look-body"></div>
+      <div class="look-foot"><button id="look-done" type="button" class="go">C'est bon</button><button id="look-random" type="button" class="link">Au hasard</button></div>
+    </div>
+  </div>
+
   <div id="party" class="screen dim hidden">
     <div class="party-box">
       <div class="party-head"><h2>Skier avec des potes</h2><button id="party-close" aria-label="Fermer">×</button></div>
@@ -141,6 +154,7 @@
         <input id="party-name" type="text" maxlength="16" placeholder="Skieur" spellcheck="false" />
         <button id="party-go" type="submit"></button>
         <button id="party-new" type="button" class="link">Créer plutôt une nouvelle partie</button>
+        <button type="button" class="link look-open">Habiller mon skieur</button>
         <p id="party-error" role="alert"></p>
       </form>
       <p id="party-wait" hidden>Connexion à la partie…</p>
@@ -156,7 +170,7 @@
         </div>
         <h3 id="party-count"></h3>
         <ul id="party-list"></ul>
-        <div class="party-foot"><div class="party-send"><button id="party-done" type="button">C'est parti</button><button id="party-race" type="button" class="race-open" hidden>Faire une course</button></div><button id="party-leave" type="button" class="link">Quitter la partie</button></div>
+        <div class="party-foot"><div class="party-send"><button id="party-done" type="button">C'est parti</button><button id="party-race" type="button" class="race-open" hidden>Faire une course</button></div><button type="button" class="link look-open">Habiller mon skieur</button><button id="party-leave" type="button" class="link">Quitter la partie</button></div>
       </div>
     </div>
   </div>

@@ -59,7 +59,7 @@ export interface Settings {
 
 // un téléphone part sur les réglages légers
 const DEFAULTS: Settings = {
-  quality: matchMedia('(pointer: coarse)').matches ? 0 : 1, renderScale: 1, adaptive: true, shadows: true, pisteHelpers: true, fov: 62, camDistance: 1, camAutoCenter: true, mouseSens: 1, invertY: false, steerSens: 1, speedFx: 1, slowFall: true,
+  quality: matchMedia('(pointer: coarse)').matches ? 0 : 1, renderScale: 1, adaptive: true, shadows: true, pisteHelpers: false, fov: 62, camDistance: 1, camAutoCenter: true, mouseSens: 1, invertY: false, steerSens: 1, speedFx: 1, slowFall: true,
   master: 0.8, sfx: 1, ambience: 0.7, music: 0.5,
   touchSize: 1, touchOpacity: 0.75, touchSwap: false,
   bindings: DEFAULT_BINDINGS,

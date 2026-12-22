@@ -138,14 +138,14 @@ export class Details {
       const edge = halfW(p) + 2.6;
       for (const side of [1, -1]) {
         let run: [number, number][] = [], miss = 0;
-        const close = () => { if (run.length > 6) runs.push({ color: 0xd8362c, pts: run }); run = []; miss = 0; };
+        const close = () => { if (run.length > 6) runs.push({ color: 0xf04a20, pts: run }); run = []; miss = 0; };
         for (const at of this.walk(p, PANEL, 0)) {
           const nx = -at.dz * side, nz = at.dx * side, x = at.x + nx * edge, z = at.z + nz * edge;
           const drop = hf.smooth(x, z) - hf.smooth(x + nx * 9, z + nz * 9), last = run[run.length - 1];
           const open = this.pistes.grooming(x, z) < 0.05 && this.pistes.grooming(x + nx * 5, z + nz * 5) < 0.05 && !this.taken(x, z, 0.5) && !this.hit(x, z, 0.8)
             && (!last || Math.hypot(last[0] - x, last[1] - z) < PANEL * 1.8);
           if (!open) { close(); continue; }
-          if (drop > 6.2) { run.push([x, z]); miss = 0; } else if (run.length && ++miss < 4) run.push([x, z]); else close();
+          if (drop > 4.9) { run.push([x, z]); miss = 0; } else if (run.length && ++miss < 4) run.push([x, z]); else close();
         }
         close();
       }
@@ -164,8 +164,8 @@ export class Details {
     }
     // maille dessinée une fois, teintée par la couleur du filet
     const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
-    const g = canvas.getContext('2d')!; g.strokeStyle = '#fff'; g.lineWidth = 3;
-    for (let i = 0; i <= 8; i++) { g.beginPath(); g.moveTo(i * 16, 0); g.lineTo(i * 16, 128); g.moveTo(0, i * 16); g.lineTo(128, i * 16); g.stroke(); }
+    const g = canvas.getContext('2d')!; g.strokeStyle = '#fff'; g.lineWidth = 2.4;
+    for (let i = 0; i <= 14; i++) { const k = i * 128 / 14; g.beginPath(); g.moveTo(k, 0); g.lineTo(k, 128); g.moveTo(0, k); g.lineTo(128, k); g.stroke(); }
     g.lineWidth = 9; g.beginPath(); g.moveTo(0, 3); g.lineTo(128, 3); g.moveTo(0, 125); g.lineTo(128, 125); g.stroke();
     const mesh = new THREE.CanvasTexture(canvas); mesh.wrapS = THREE.RepeatWrapping; mesh.anisotropy = 8;
     const posts: THREE.BufferGeometry[] = [], stick = new THREE.CylinderGeometry(0.026, 0.026, 1.75, 3, 1, true);
@@ -181,6 +181,6 @@ export class Details {
       geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
       this.group.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, alphaMap: mesh, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.8 })));
     }
-    if (posts.length) this.group.add(new THREE.Mesh(mergeGeometries(posts)!, new THREE.MeshStandardMaterial({ color: 0xc92f27, roughness: 0.6 })));
+    if (posts.length) this.group.add(new THREE.Mesh(mergeGeometries(posts)!, new THREE.MeshStandardMaterial({ color: 0xe8451c, roughness: 0.6 })));
   }
 }

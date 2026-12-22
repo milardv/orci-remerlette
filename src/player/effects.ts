@@ -3,16 +3,20 @@ import type { HeightField } from '../world/data';
 import type { Skier } from './skier';
 import type { SnowTracks } from './tracks';
 
-const N = 1500;
+const N = 2600;
 const TRACK = 700;
 const AIR = 700, AIR_BOX = 36;
 
 function sprite() {
-  const c = document.createElement('canvas'); c.width = c.height = 64;
+  // bouffée déchirée : amas de petites taches, plus dense au centre
+  const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d')!;
-  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,0.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  for (let i = 0; i < 90; i++) {
+    const a = i * 2.39996, d = 46 * Math.sqrt(i / 90), x = 64 + Math.cos(a) * d + 5 * Math.sin(i * 7.1), y = 64 + Math.sin(a) * d + 5 * Math.cos(i * 3.7), r = 6 + 13 * (0.5 + 0.5 * Math.sin(i * 12.9));
+    const gr = g.createRadialGradient(x, y, 0, x, y, r), k = 0.32 * (1 - d / 62);
+    gr.addColorStop(0, `rgba(255,255,255,${k})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  }
   return new THREE.CanvasTexture(c);
 }
 
@@ -41,11 +45,15 @@ export class Effects {
     this.geo.setAttribute('alpha', new THREE.BufferAttribute(this.life, 1).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('grain', new THREE.BufferAttribute(this.grain, 1).setUsage(THREE.DynamicDrawUsage));
     const mat = new THREE.PointsMaterial({ size: 0.3, map: sprite(), transparent: true, depthWrite: false, sizeAttenuation: true });
-    mat.color.setScalar(1.9); // matériau non éclairé : compenser l'exposition
+    mat.color.setRGB(1.24, 1.27, 1.33); // matériau non éclairé : compenser l'exposition
     mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute float alpha, grain; varying float vA;\nvoid main() { vA = alpha;')
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute float alpha, grain; varying float vA, vG, vR;\nvoid main() { vA = alpha; vG = grain; vR = float(gl_VertexID) * 2.4;')
         .replace('gl_PointSize = size;', 'gl_PointSize = size * grain * (0.6 + (1.0 - vA) * 1.6);');
-      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vA;\nvoid main() {')
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vA, vG, vR;\nvoid main() {')
+        // chaque bouffée tourne différemment ; les grains fins sont nets, les nuages translucides
+        .replace('#include <map_particle_fragment>', `vec2 pc = gl_PointCoord - 0.5; float cr = cos(vR), sr = sin(vR);
+          float puffA = texture2D(map, vec2(pc.x * cr - pc.y * sr, pc.x * sr + pc.y * cr) + 0.5).a;
+          diffuseColor.a *= vG < 0.5 ? smoothstep(0.5, 0.1, length(pc)) * 0.9 : puffA * mix(0.75, 0.34, smoothstep(0.8, 2.6, vG));`)
         .replace('#include <premultiplied_alpha_fragment>', 'gl_FragColor.a *= clamp(vA * 1.6, 0.0, 1.0);\n#include <premultiplied_alpha_fragment>');
     };
     const pts = new THREE.Points(this.geo, mat); pts.frustumCulled = false;
@@ -64,7 +72,7 @@ export class Effects {
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vA, vEdge;\nvoid main() {')
         .replace('#include <opaque_fragment>', `
           float rim = abs(vEdge * 2.0 - 1.0);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(2.2), smoothstep(0.48, 0.8, rim));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.4), smoothstep(0.48, 0.8, rim));
           diffuseColor.a = vA * 0.48 * (1.0 - smoothstep(0.8, 1.0, rim));
           #include <opaque_fragment>`);
     };
@@ -74,7 +82,7 @@ export class Effects {
     for (let i = 0; i < AIR * 3; i++) this.airP[i] = (Math.random() - 0.5) * AIR_BOX;
     this.airGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(AIR * 6), 3).setUsage(THREE.DynamicDrawUsage));
     this.airMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-    this.airMat.color.setScalar(2.2);
+    this.airMat.color.setScalar(1.5);
     const air = new THREE.LineSegments(this.airGeo, this.airMat); air.frustumCulled = false; air.renderOrder = 2;
     scene.add(air);
   }
@@ -94,7 +102,7 @@ export class Effects {
       at.set(p.x + Math.cos(a) * 0.3 * Math.random(), 0, p.z + Math.sin(a) * 0.3 * Math.random()); at.y = this.hf.height(at.x, at.z) + 0.06;
       v.copy(flow).multiplyScalar(cloud ? 0.3 + Math.random() * 0.25 : 0.35 + Math.random() * 0.75); v.y = Math.max(0, v.y) * 0.3;
       v.x += Math.cos(a) * out; v.z += Math.sin(a) * out; v.y += (cloud ? 0.8 : 1.4) + Math.random() * (1.4 + 4.6 * force);
-      this.emit(at, v, cloud ? 2.4 + Math.random() * 2.6 * force : 0.3 + Math.random() * 0.6, cloud ? 0.9 + Math.random() * 0.9 : 0.8 + Math.random() * 0.6);
+      this.emit(at, v, cloud ? 2.4 + Math.random() * 2.6 * force : 0.08 + Math.random() * 0.4, cloud ? 0.9 + Math.random() * 0.9 : 0.8 + Math.random() * 0.6);
     }
   }
 
@@ -115,7 +123,7 @@ export class Effects {
     if (burst || (active && !sk.airborne && sk.fallen <= 0 && sk.speed > (sk.skid > 0.2 ? 1 : 2.4))) {
       const f = sk.forward(this.tmp);
       const side = this.side.set(f.z, 0, -f.x);   // droite
-      this.spray += (sk.speed * (2.5 + sk.powder * 12) + sk.skid * 280 + sk.carveLoad * 130) * dt;
+      this.spray += (sk.speed * (5 + sk.powder * 22) + sk.skid * 520 + sk.carveLoad * 300) * dt;
       const rate = Math.floor(this.spray);
       this.spray -= rate;
       const count = rate + (burst ? Math.round(45 + 110 * sk.impact) : 0);
@@ -127,7 +135,10 @@ export class Effects {
           .addScaledVector(side, outward * (1 + sk.skid * 4 + sk.powder * 2 + (burst ? 5 : 0)) * Math.random())
           .add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.8 + Math.random() * (1.5 + sk.powder * 2.5), (Math.random() - 0.5) * 1.2));
         if (burst) v.y += sk.impact * 3;
-        this.emit(base, v);
+        // surtout des grains projetés, et un voile de poudre qui traîne derrière
+        const veil = Math.random() < 0.34;
+        if (veil) v.multiplyScalar(0.7); else v.y *= 1.25;
+        this.emit(base, v, veil ? 1.1 + Math.random() * (1.2 + sk.skid * 2.2 + sk.powder * 1.4) : 0.04 + 0.09 * Math.random() ** 2, veil ? 0.5 + Math.random() * 0.7 : 0.35 + Math.random() * 0.55);
       }
     }
     for (let i = 0; i < N; i++) {

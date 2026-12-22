@@ -37,6 +37,8 @@ import { Tow } from './player/tow';
 import { Gesture } from './player/gesture';
 import { Tricks } from './player/tricks';
 import { Crew } from './ui/crew';
+import { Profile, savedLook } from './ui/profile';
+import { encode } from './player/look';
 import { buildCourses, LINE, type Course } from './world/courses';
 import { Track } from './world/track';
 import { Race, type RaceMode } from './net/race';
@@ -63,7 +65,7 @@ const maxScale = () => Math.min(devicePixelRatio, SHARP[Q]) * settings.renderSca
 
 if (TOUCH) stayFull();
 
-type State = 'loading' | 'menu' | 'play' | 'pause' | 'map' | 'options' | 'party' | 'race';
+type State = 'loading' | 'menu' | 'play' | 'pause' | 'map' | 'options' | 'party' | 'race' | 'profile';
 type Mode = 'ski' | 'lift' | 'drone' | 'walk';
 
 class Game {
@@ -83,6 +85,7 @@ class Game {
   town!: THREE.Group; chalet!: Chalet; visit!: Visit; rocks!: Rocks; relief: Map3D | null = null;
   snow!: SnowCover; tracks!: SnowTracks;
   crew!: Crew; private tandem!: Tandem; private pad: TouchPad | null = null; private promptKey = ''; private partyFrom: State = 'menu';
+  private profile!: Profile; private profileFrom: State = 'menu';
   private courses!: Course[]; private race!: Race; private track!: Track; private raceUi!: RaceBoard; private raceFrom: State = 'menu'; private lining = false;
   private lift = 0;               // hauteur des skis dans la couche de neige
   private tricks = new Tricks(); private gesture = new Gesture(); private compass!: Compass;
@@ -114,8 +117,8 @@ class Game {
     this.input = new Input($('gl'));
     this.renderer.setPixelRatio(maxScale());
     this.renderer.setSize(innerWidth, innerHeight);
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.6;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 0.74;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.3, 90000);
@@ -189,7 +192,8 @@ class Game {
         return this.buildings.collide(p, r);
       },
     });
-    this.avatar = await Avatar.load();
+    this.profile = new Profile(this.atmo.sunDir);
+    this.avatar = await Avatar.load(this.profile.look);
     this.visit = new Visit(this.chalet, this.avatar, this.audio, {
       height: (x, z) => L.near.height(x, z) + this.snow.surface(x, z, 0.85),
       soft: (x, z) => this.snow.depth(x, z) * (1 - this.pistes.grooming(x, z)),
@@ -228,6 +232,7 @@ class Game {
     this.crew.notify = (title, sub) => { if (this.state === 'play') this.toast(title, sub); };
     this.crew.onClose = () => this.setState(this.partyFrom);
     this.crew.onVisit = f => this.join(f);
+    this.bindProfile();
     this.map.mates = () => this.crew.marks;
     this.bindRace();
     this.crew.focus = () => { this.input.clear(); this.pad?.release(); };
@@ -245,6 +250,24 @@ class Game {
     this.setState('menu');
     if (this.crew.asked) this.setState('party');
     this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  // ------------------------------------------------------------ tenue du skieur
+  private bindProfile() {
+    const { profile, crew: { party } } = this, field = $<HTMLInputElement>('party-name');
+    party.me.look = savedLook();
+    profile.onLook = look => { this.avatar.dress(look); party.present(party.me.name, encode(look)); };
+    profile.onName = name => { field.value = name; party.present(name, party.me.look); };
+    profile.onClick = () => this.audio.play('click', 0.4);
+    profile.onClose = () => this.setState(this.profileFrom);
+    document.querySelectorAll<HTMLButtonElement>('.look-open').forEach(b => { b.onclick = () => { this.audio.play('click', 0.5); this.openProfile(); }; });
+  }
+  private openProfile() { this.profileFrom = this.state; this.setState('profile'); this.profile.open(); }
+  /** Écran sous les fenêtres ouvertes les unes sur les autres. */
+  private get under(): State {
+    let s = this.state;
+    if (s === 'profile') s = this.profileFrom;
+    return s === 'options' ? this.optionsFrom : s === 'party' ? this.partyFrom : s === 'race' ? this.raceFrom : s;
   }
 
   // ------------------------------------------------------------ course entre amis
@@ -453,7 +476,7 @@ class Game {
     return {
       avatar: this.avatar, pieces: gear.pieces, loose: gear.group.visible,
       activity: this.mode === 'drone' ? 3 : rests ? 6 : walk ? 2 : r ? 1 : sk.fallen > 0 ? 5 : sk.airborne ? 4 : 0,
-      speed: walk ? 0 : sk.speed, paused: this.state !== 'play', away: this.state === 'menu' || (this.state === 'options' && this.optionsFrom === 'menu') || (this.state === 'party' && this.partyFrom === 'menu') || (this.state === 'race' && this.raceFrom === 'menu'),
+      speed: walk ? 0 : sk.speed, paused: this.state !== 'play', away: this.under === 'menu',
       ride: r && { lift: this.lifts.lifts.indexOf(r.lift), s: r.lift.carriers ? this.lifts.carrierS(r.lift, r.idx) % this.lifts.loopLen(r.lift) : r.sR, slot: r.slot, bar: r.bar, waiting: r.phase === 'approach', fast: r.fast, hook: r.phase === 'ride' ? r.tow?.hook : undefined },
     };
   }
@@ -483,6 +506,7 @@ class Game {
       const a = b.dataset.action!;
       if (a === 'options') { this.openOptions(); return; }
       if (a === 'party') { this.openParty(); return; }
+      if (a === 'profile') { this.openProfile(); return; }
       if (a === 'race') { this.openRace(); return; }
       document.querySelectorAll('.menu-nav button').forEach(x => x.classList.toggle('on', x === b));
       for (const p of panels) $(`panel-${p}`).classList.toggle('hidden', p !== a);
@@ -494,6 +518,7 @@ class Game {
       if (a === 'options') this.openOptions();
       if (a === 'map') this.setState('map');
       if (a === 'party') this.openParty();
+      if (a === 'profile') this.openProfile();
       if (a === 'race') this.openRace();
       if (a === 'forfeit') { this.race.quit(); this.setState('play'); }
       if (a === 'respawn' && this.race.racing) { this.backOnTrack(); this.setState('play'); }
@@ -640,6 +665,7 @@ class Game {
     $('bigmap').classList.toggle('hidden', s !== 'map');
     $('options').classList.toggle('hidden', s !== 'options');
     $('party').classList.toggle('hidden', s !== 'party');
+    $('profile').classList.toggle('hidden', s !== 'profile');
     $('race-setup').classList.toggle('hidden', s !== 'race');
     if (s === 'pause') {
       const { racing, held } = this.race;
@@ -647,7 +673,7 @@ class Game {
       const back = document.querySelector<HTMLElement>('.pause-box [data-action=respawn]')!; back.hidden = held; back.textContent = racing ? 'Revenir sur la piste' : 'Revenir au départ';
     }
     // Échap : on coupe les sons du jeu (la musique du menu reste)
-    this.audio.setPaused(s === 'pause' || s === 'map' || (s === 'options' && this.optionsFrom !== 'menu') || (s === 'party' && this.partyFrom !== 'menu') || (s === 'race' && this.raceFrom !== 'menu'));
+    this.audio.setPaused(s !== 'play' && this.under !== 'menu');
     if (s === 'map') this.openMap();
   }
 
@@ -696,11 +722,21 @@ class Game {
       else if (this.state === 'pause' || this.state === 'map') this.setState('play');
       else if (this.state === 'options') this.closeOptions();
       else if (this.state === 'party') this.setState(this.partyFrom);
+      else if (this.state === 'profile') this.setState(this.profileFrom);
       else if (this.state === 'race') this.setState(this.raceFrom);
     }
     if (inp.hit('map') && (this.state === 'play' || this.state === 'map')) this.setState(this.state === 'map' ? 'play' : 'map');
 
     this.updateRace(dt);
+    if (this.state === 'profile') {
+      this.crew.send(dt, () => this.local());
+      this.crew.update(dt, this.here, this.tracks);
+      this.profile.update(dt, innerWidth, innerHeight);
+      this.updateAudio(dt);
+      this.renderer.render(this.profile.scene, this.profile.camera);
+      inp.endFrame();
+      return;
+    }
     if (this.state === 'map') {
       this.crew.send(dt, () => this.local());
       this.crew.update(dt, this.here, this.tracks);

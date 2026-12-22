@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Loaded } from './data';
 import { NOISE_GLSL } from './noise';
-import { LAYER_GLSL, type SnowCover } from './snow';
+import { FLOW_GLSL, LAYER_GLSL, PASS_SIZE, type SnowCover } from './snow';
 import { DIFF_COLOR } from './pistes';
 
 const CH = 64;            // mailles par bloc
@@ -180,6 +180,7 @@ void main() {`)
 ${NOISE_GLSL}
 ${SNOW_GLSL}
 ${LAYER_GLSL}
+${FLOW_GLSL}
 uniform vec3 uGlow; uniform vec3 uTint[6];
 uniform sampler2D uSnowNormal, uHeight; uniform float uCell;
 uniform vec4 uMarkers;
@@ -256,6 +257,36 @@ void main() {`)
             wn = normalize(mix(wn, gFlat, pressed * 0.7));
             wn = normalize(wn - vec3(grad.x, 0.0, grad.y) * close * wn.y);
           }
+          // damage : sillons de la dameuse, bandes de passage, traces des autres skieurs
+          float inside = 1.0 - smoothstep(-0.9, 0.3, edge), level = cover.r + (lump.g - 0.5) * 0.3 + (lump.b - 0.5) * 0.12;
+          float cord = 0.0, groove = 0.0, churn = 0.0, furrow = 0.0, scraped = 0.0, seam = 0.0, stripe = 0.0;
+          float reachP = 1.0 - smoothstep(260.0, 700.0, dist);
+          if (reachP > 0.0 && edge < 9.0 && park <= 0.0) {
+            vec4 fl = pisteFlow(vWP.xz, uHalf);
+            vec2 along = normalize(fl.zw + 1e-5), across = vec2(along.y, -along.x), jx = dFdx(vWP.xz), jy = dFdy(vWP.xz);
+            float size = abs(dot(jx, across)) + abs(dot(jy, across)), firm = keep * cover.b;
+            scraped = (1.0 - smoothstep(0.16, 0.36, level)) * inside * firm;
+            cord = inside * firm * smoothstep(0.2, 0.4, level) * (1.0 - smoothstep(0.66, 0.86, level)) * (1.0 - pressed);
+            // sillons fins tout près, puis stries larges qui portent la direction de loin
+            float lane = fl.x / 4.6, bed = fract(lane) - 0.5, sharp = 1.0 - smoothstep(0.024, 0.052, size), wave = fl.x * 6.28319 / 0.09;
+            furrow = 0.5 + 0.5 * cos(wave);
+            float slopeC = sin(wave) * 0.34 * sharp * cord;
+            float s0 = noise(vec2(fl.x * 2.3, fl.y * 0.05)), s1 = noise(vec2((fl.x + 0.22) * 2.3, fl.y * 0.05));
+            stripe = (s0 - 0.5) * (1.0 - smoothstep(0.2, 0.6, size)) * inside;
+            slopeC += (s0 - s1) * 0.55 * inside * firm * (1.0 - smoothstep(0.2, 0.6, size));
+            seam = smoothstep(0.455, 0.49, abs(bed)) * cord * (1.0 - smoothstep(0.1, 0.35, size));
+            slopeC += sign(bed) * seam * 0.35;
+            wn = normalize(wn + vec3(across.x, 0.0, across.y) * slopeC * (1.0 - 0.75 * scraped));
+            furrow *= sharp * cord;
+            // traces : denses sur la piste, rares au-delà du bourrelet
+            vec2 uvp = fl.xy / vec2(${PASS_SIZE.map(v => v.toFixed(1)).join(', ')}), sx = vec2(dot(jx, across), dot(jx, along)), sy = vec2(dot(jy, across), dot(jy, along));
+            const vec2 per = 1.0 / vec2(${PASS_SIZE.map(v => v.toFixed(1)).join(', ')});
+            vec4 pass = textureGrad(uPass, uvp, sx * per, sy * per);
+            float used = mix(0.3 * (1.0 - smoothstep(3.0, 9.0, edge)), 0.55 + 0.45 * smoothstep(0.4, 0.75, level + 0.2 * (lump.b - 0.5)), inside) * firm * reachP * (1.0 - pressed) * (1.0 - 0.6 * scraped);
+            vec2 tilt = (pass.rg * 2.0 - 1.0) * used * 1.5;
+            wn = normalize(wn + vec3(across.x * tilt.x + along.x * tilt.y, 0.0, across.y * tilt.x + along.y * tilt.y));
+            groove = pass.b * used; churn = pass.a * used;
+          }
           gWN = wn;
           gSunVis = mix(li.r, 1.0, 0.0) * uSunVis;
           gAO = mix(0.55, 1.0, li.g);
@@ -275,12 +306,16 @@ void main() {`)
           float tuft = smoothstep(0.7 - 0.3 * bare, 0.8 - 0.26 * bare, 0.3 * lump.a + 0.3 * lump.b + 0.4 * blades.a) * bare;
           vec3 grass = mix(vec3(0.23, 0.185, 0.105), vec3(0.3, 0.29, 0.27), smoothstep(0.45, 0.7, lump.g)) * (0.55 + 0.9 * blades.b);
           alb = mix(alb, grass, tuft * 0.85);
-          float ice = (1.0 - smoothstep(0.2, 0.46, amount)) * groomed * keep * (1.0 - pressed * 0.5);
-          alb = mix(alb, vec3(0.62, 0.71, 0.8), ice * 0.6);
-          rough = mix(rough, 0.24, ice * 0.8);
+          float ice = scraped * (1.0 - pressed * 0.5) * (0.55 + 0.45 * smoothstep(0.35, 0.65, lump.b));
+          alb = mix(alb, vec3(0.7, 0.785, 0.87), ice * 0.62);
+          rough = mix(rough, 0.3, ice * 0.75);
+          // fond des sillons et des traces à l'ombre, neige brassée plus claire
+          alb *= 1.0 - vec3(0.17, 0.115, 0.05) * furrow - vec3(0.2, 0.135, 0.06) * min(1.0, groove * 1.2) - vec3(0.1, 0.07, 0.03) * seam;
+          alb *= 1.0 + 0.09 * stripe;
+          alb = mix(alb, vec3(0.93, 0.95, 0.985), min(1.0, churn) * 0.4 + inside * smoothstep(0.6, 0.85, level) * keep * 0.35);
           // neige épaisse plus claire, creux entre les bosses et traces plus bleus
           alb = mix(alb, vec3(0.9, 0.925, 0.96), smoothstep(0.55, 0.85, amount) * (1.0 - groomed) * keep * 0.6);
-          alb *= 1.0 - vec3(0.2, 0.14, 0.07) * bumpBand(edge) * cover.b * keep * (1.0 - smoothstep(0.0, 0.4, lump.r));
+          alb *= 1.0 - vec3(0.2, 0.14, 0.07) * bumpBand(edge) * cover.b * keep * (1.0 - smoothstep(0.0, 0.4, lump.r)) * 0.6;
           alb *= 1.0 - vec3(0.16, 0.1, 0.045) * pressed;
           rough = mix(rough, 0.42, pressed * 0.6);
           // liseré lumineux du bord de piste, posé sur la neige
@@ -289,7 +324,7 @@ void main() {`)
           gBorder = vec4(0.0);
           if (uGlow.z > 0.0 && tint > 0 && across > -0.03 && across < 1.0) {
             float line = (pow(1.0 - max(across, 0.0), 2.2) * 0.32 + 0.42 * smoothstep(0.2, 0.1, across)) * smoothstep(-0.03, 0.09, across);
-            gBorder = vec4(mix(uTint[tint - 1], vec3(1.0), 0.12) * 1.35, line * smoothstep(190.0, 45.0, distance(vWP.xz, uGlow.xy)));
+            gBorder = vec4(mix(uTint[tint - 1], vec3(1.0), 0.12) * 1.35, 0.7 * line * smoothstep(190.0, 45.0, distance(vWP.xz, uGlow.xy)));
           }
           float relief = (a0 - ax + a0 - az) * (1.0 - smoothstep(5.0, 40.0, dist));
           diffuseColor.rgb = alb * (1.0 + relief * (0.38 - 0.24 * gSp.r) * (1.0 - pressed));
@@ -306,9 +341,10 @@ void main() {`)
           // éclats de cristaux de neige au soleil
           vec3 V = normalize(cameraPosition - vWP);
           vec3 H = normalize(V + uSunDir);
-          vec2 cell = floor(vWP.xz * 9.0);
+          float gd = length(vViewPosition), gz = 24.0 / exp2(floor(log2(max(1.0, gd * 0.28))));
+          vec2 gp = vWP.xz * gz, cell = floor(gp);
           float r = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
-          float glint = step(0.993, r) * pow(max(dot(gWN, H), 0.0), 40.0) * (1.0 - smoothstep(3.0, 45.0, length(vViewPosition)));
+          float glint = step(0.994, r) * (1.0 - smoothstep(0.08, 0.3, length(fract(gp) - 0.5))) * pow(max(dot(gWN, H), 0.0), 30.0) * (1.0 - smoothstep(6.0, 40.0, gd));
           reflectedLight.directSpecular += vec3(glint * 6.0) * gSunVis * (1.0 - gSp.b);`)
         .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, gBorder.rgb, gBorder.a);\n#include <opaque_fragment>');
     };
@@ -385,6 +421,7 @@ export class FarTerrain {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = position;');
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', `uniform sampler2D uFarN, uOrthoF; uniform float uFarHalf, uNearHalf; varying vec3 vWP;
 ${NOISE_GLSL}
+float crag(vec2 p) { return 0.62 * (1.0 - abs(fbm(p) * 2.0 - 1.0)) + 0.38 * (1.0 - abs(fbm(p * 3.1 + 7.0) * 2.0 - 1.0)); }
 vec3 gWN; float gSun;
 void main() {
   if (abs(vWP.x) < uNearHalf - 8.0 && abs(vWP.z) < uNearHalf - 8.0) discard;`)
@@ -392,13 +429,19 @@ void main() {
           vec2 tuv = (vWP.xz + uFarHalf) / (2.0 * uFarHalf);
           vec4 fn = texture(uFarN, tuv);
           vec3 wn = vec3(fn.x * 2.0 - 1.0, 0.0, fn.y * 2.0 - 1.0); wn.y = sqrt(max(0.0, 1.0 - dot(wn.xz, wn.xz)));
+          // arêtes, couloirs et barres rocheuses plus fins que la maille du relief lointain
+          float gone = 1.0 - smoothstep(14000.0, 45000.0, length(vViewPosition));
+          vec2 rp = vWP.xz * 0.0021 + 0.4 * vec2(noise(vWP.xz * 0.0009), noise(vWP.zx * 0.0011));
+          float e0 = crag(rp), ex = crag(rp + vec2(0.05, 0.0)), ez = crag(rp + vec2(0.0, 0.05));
+          float slope = 1.0 - wn.y, rough_ = smoothstep(0.03, 0.22, slope) * gone;
+          wn = normalize(wn + vec3(e0 - ex, 0.0, e0 - ez) * 4.2 * rough_);
           gWN = wn; gSun = fn.z;
-          float slope = 1.0 - wn.y;
+          slope = mix(slope, 1.0 - wn.y, 0.55) + (e0 - 0.72) * 0.5 * rough_;
           vec3 ortho = texture(uOrthoF, tuv).rgb;
           float n1 = fbm(vWP.xz * 0.004);
           float snowLine = smoothstep(1050.0, 1350.0, vWP.y + n1 * 250.0);
           vec3 col = vec3(0.95, 0.965, 0.99);
-          float rk = smoothstep(0.42, 0.6, slope + (n1 - 0.5) * 0.2);
+          float rk = smoothstep(0.27, 0.42, slope + (n1 - 0.5) * 0.22);
           col = mix(col, mix(vec3(dot(ortho, vec3(0.33))), ortho, 0.5) * 0.8, rk);
           // forêts sombres saupoudrées de neige
           col = mix(col, vec3(0.16, 0.2, 0.17), fn.w * 0.75);

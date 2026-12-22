@@ -1,12 +1,23 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Loaded, Piste } from './data';
+import { boards, markers, type Board, type Marker } from './signs';
 
 // difficulté OSM en France : novice = verte, easy = bleue, intermediate = rouge, advanced/expert = noire
 export const DIFF_COLOR = ['#3fae49', '#1f6fd1', '#d8262b', '#151515', '#151515'];
 export const DIFF_NAME = ['Verte', 'Bleue', 'Rouge', 'Noire', 'Noire'];
 export const WIDTH = [38, 36, 32, 28, 22];
 export const halfW = (p: Piste) => (p.kind === 'connection' ? 14 : WIDTH[p.difficulty]) / 2;
+
+/** Point au cœur d'une piste. */
+function inside(p: Piste, x: number, z: number) {
+  const lim = (halfW(p) - 2.5) ** 2;
+  for (let i = 1; i < p.pts.length; i++) {
+    const [ax, az] = p.pts[i - 1], dx = p.pts[i][0] - ax, dz = p.pts[i][1] - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    if ((x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2 < lim) return true;
+  }
+  return false;
+}
 
 interface Seg { ax: number; az: number; bx: number; bz: number; p: number; }
 
@@ -21,9 +32,7 @@ export class PisteNetwork {
   constructor(L: Loaded) {
     this.pistes = L.world.pistes;
     const hf = L.near;
-    const poles: { x: number; y: number; z: number; d: number }[] = [];
-    const plates: { x: number; y: number; z: number; yaw: number; name: string }[] = [];
-    const signs: { name: string; d: number; x: number; y: number; z: number; yaw: number }[] = [];
+    const marks: Marker[] = [], signs: Board[] = [];
     const seenSign = new Set<string>();
     this.pistes.forEach((p, pi) => {
       if (p.area) {
@@ -46,18 +55,24 @@ export class PisteNetwork {
       if (hf.smooth(pts[0][0], pts[0][1]) < hf.smooth(pts[pts.length - 1][0], pts[pts.length - 1][1])) pts = pts.slice().reverse();
       const half = WIDTH[p.difficulty] / 2;
       let acc = 0;
+      const total = pts.slice(1).reduce((l, q, i) => l + Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]), 0);
       for (let i = 0; i < pts.length - 1; i++) {
         const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
         const len = Math.hypot(bx - ax, bz - az); if (len < 0.1) continue;
         const nx = -(bz - az) / len, nz = (bx - ax) / len;
         for (let s = (40 - acc % 40) % 40; s < len; s += 40) {
           const x = ax + (bx - ax) * s / len, z = az + (bz - az) * s / len;
-          for (const side of [-1, 1]) { const px = x + nx * half * side, pz = z + nz * half * side; poles.push({ x: px, y: hf.height(px, pz), z: pz, d: p.difficulty }); }
-          // plaque au nom de la piste tous les 200 m, sur le jalon de droite (vu en descendant)
-          const along = acc + s;
-          if (p.name && Math.round(along / 40) % 5 === 2) {
-            const px = x - nx * half, pz = z - nz * half;
-            plates.push({ x: px, y: hf.height(px, pz), z: pz, yaw: Math.atan2(ax - bx, az - bz), name: p.name });
+          const yaw = Math.atan2(ax - bx, az - bz), along = acc + s;
+          for (const side of [-1, 1]) {
+            const px = x + nx * (half + 0.4) * side, pz = z + nz * (half + 0.4) * side;
+            // pas de jalon au milieu d'une autre piste, à un croisement
+            if (this.pistes.some(o => o !== p && !o.area && inside(o, px, pz))) continue;
+            marks.push({ x: px, y: hf.height(px, pz), z: pz, yaw, name: p.name ?? '', d: p.difficulty, n: Math.max(1, Math.ceil((total - along) / 40)), right: side < 0 });
+          }
+          // rappel du nom de la piste, à droite
+          if (p.name && Math.round(along / 40) % 10 === 9) {
+            const px = x - nx * (half + 2.2), pz = z - nz * (half + 2.2);
+            if (!this.pistes.some(o => o !== p && !o.area && inside(o, px, pz))) signs.push({ name: p.name, d: p.difficulty, x: px, y: hf.height(px, pz), z: pz, yaw });
           }
         }
         acc += len;
@@ -66,84 +81,12 @@ export class PisteNetwork {
         seenSign.add(p.name);
         const [ax, az] = pts[0], [bx, bz] = pts[1];
         const len = Math.hypot(bx - ax, bz - az) || 1;
-        const x = ax + (-(bz - az) / len) * (half + 2), z = az + ((bx - ax) / len) * (half + 2);
+        const x = ax + ((bz - az) / len) * (half + 2), z = az - ((bx - ax) / len) * (half + 2);
         signs.push({ name: p.name, d: p.difficulty, x, y: hf.height(x, z), z, yaw: Math.atan2(ax - bx, az - bz) });
       }
     });
 
-    // jalons : piquet bicolore, haut coloré selon la difficulté
-    const poleGeo = new THREE.CylinderGeometry(0.035, 0.035, 2.2, 5).translate(0, 1.1, 0);
-    const poleMat = new THREE.MeshStandardMaterial({ roughness: 0.6 });
-    poleMat.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying float vH;\nvoid main() { vH = position.y;');
-      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vH;\nvoid main() {')
-        .replace('#include <color_fragment>', '#include <color_fragment>\nif (vH < 1.45) diffuseColor.rgb = mod(floor(vH * 3.0), 2.0) < 1.0 ? vec3(0.95) : vec3(0.08);');
-    };
-    const im = new THREE.InstancedMesh(poleGeo, poleMat, poles.length);
-    const m = new THREE.Matrix4(), c = new THREE.Color();
-    poles.forEach((p, i) => { m.makeTranslation(p.x, p.y - 0.2, p.z); im.setMatrixAt(i, m); im.setColorAt(i, c.set(DIFF_COLOR[p.d])); });
-    im.castShadow = true;
-    this.group.add(im);
-
-    // plaques nominatives (atlas de noms)
-    const names = [...new Set(plates.map(q => q.name))];
-    if (names.length) {
-      const CW = 512, CH = 128, cols = 4, rows = Math.ceil(names.length / cols);
-      const cv = document.createElement('canvas'); cv.width = CW * cols; cv.height = THREE.MathUtils.ceilPowerOfTwo(CH * rows);
-      const g = cv.getContext('2d')!;
-      const diffOf = new Map<string, number>();
-      for (const p of this.pistes) if (p.name && !diffOf.has(p.name)) diffOf.set(p.name, p.difficulty);
-      names.forEach((n, i) => {
-        const x = (i % cols) * CW, y = Math.floor(i / cols) * CH;
-        g.fillStyle = '#ffffff'; g.fillRect(x, y, CW, CH);
-        g.fillStyle = DIFF_COLOR[diffOf.get(n) ?? 1]; g.fillRect(x, y, 34, CH); g.fillRect(x + CW - 34, y, 34, CH);
-        g.fillStyle = '#10151c'; g.font = '700 64px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.fillText(n.toUpperCase(), x + CW / 2, y + CH / 2 + 4, CW - 90);
-      });
-      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-      const front = new THREE.PlaneGeometry(1.1, 0.275).translate(0, 0, 0.045);
-      const back = front.clone().rotateY(Math.PI);
-      const geo = mergeGeometries([front, back])!;
-      const cell = new Float32Array(plates.length * 2);
-      plates.forEach((q, i) => { const k = names.indexOf(q.name); cell[i * 2] = (k % cols) / cols; cell[i * 2 + 1] = 1 - (Math.floor(k / cols) + 1) * CH / cv.height; });
-      geo.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 2));
-      const pm = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 });
-      const su = 1 / cols, sv = CH / cv.height;
-      pm.onBeforeCompile = (sh) => {
-        sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute vec2 aCell;\nvoid main() {')
-          .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = aCell + uv * vec2(${su.toFixed(6)}, ${sv.toFixed(6)});`);
-      };
-      const plm = new THREE.InstancedMesh(geo, pm, plates.length);
-      const q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), pos = new THREE.Vector3();
-      plates.forEach((pl, i) => {
-        q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, pl.yaw);
-        m.compose(pos.set(pl.x, pl.y + 1.25, pl.z), q, one); plm.setMatrixAt(i, m);
-      });
-      plm.castShadow = true;
-      this.group.add(plm);
-    }
-
-    // panneaux de départ de piste
-    const postGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.6, 6).translate(0, 1.3, 0);
-    const postMat = new THREE.MeshStandardMaterial({ color: 0x5a3b22, roughness: 0.9 });
-    for (const s of signs) {
-      const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128;
-      const g = cv.getContext('2d')!;
-      g.beginPath(); g.moveTo(4, 64); g.lineTo(66, 4); g.lineTo(508, 4); g.lineTo(508, 124); g.lineTo(66, 124); g.closePath();
-      g.fillStyle = DIFF_COLOR[s.d]; g.fill();
-      g.strokeStyle = '#fff'; g.lineWidth = 4; g.stroke();
-      g.fillStyle = '#fff'; g.font = '700 52px "Barlow Condensed", sans-serif'; g.textBaseline = 'middle';
-      g.fillText(s.name, 78, 66, 328);
-      g.beginPath(); g.arc(457, 64, 34, 0, Math.PI * 2); g.fill();
-      g.fillStyle = DIFF_COLOR[s.d]; g.font = 'bold 48px sans-serif'; g.fillText('↖', 436, 65);
-      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, roughness: 0.5, side: THREE.DoubleSide }));
-      panel.position.set(0, 2.35, 0.06);
-      const post = new THREE.Mesh(postGeo, postMat);
-      const grp = new THREE.Group(); grp.add(post, panel); grp.position.set(s.x, s.y - 0.2, s.z); grp.rotation.y = s.yaw;
-      post.castShadow = true; panel.castShadow = true;
-      this.group.add(grp);
-    }
+    this.group.add(markers(marks), boards(signs));
   }
 
   private areaAt(x: number, z: number) {

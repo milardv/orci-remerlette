@@ -1,14 +1,16 @@
 import type { DataConnection, Peer } from 'peerjs';
+import { cleanLook } from '../player/look';
 
-const PREFIX = 'orcieres-ski-', VERSION = 4, LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
+const PREFIX = 'orcieres-ski-', VERSION = 5, LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
 export const MAX_TEXT = 140;
 export const MAX_PLAYERS = 10;
 const SILENCE = 45000;             // sans nouvelles, un joueur est considéré comme parti (ms)
 
-export interface Player { uid: string; id: number; name: string; color: number; }
+/** `look` : tenue choisie, vide pour la tenue d'origine à sa couleur. */
+export interface Player { uid: string; id: number; name: string; color: number; look: string; }
 export type Status = 'off' | 'connecting' | 'on' | 'failed';
 type Outcome = 'ok' | 'absent' | 'taken' | 'refused' | 'failed';
-interface Hello { t: 'hi'; v: number; uid: string; name: string; color: number; }
+interface Hello { t: 'hi'; v: number; uid: string; name: string; color: number; look: string; }
 interface Link { conn: DataConnection; player: Player | null; seen: number; words: number; spoke: number; }
 
 const pause = (ms: number) => new Promise<void>(next => setTimeout(next, ms));
@@ -26,12 +28,14 @@ export class Party {
   code = '';
   error = '';
   host = false;
-  me: Player = { uid: random(10), id: 0, name: 'Skieur', color: -1 };
+  me: Player = { uid: random(10), id: 0, name: 'Skieur', color: -1, look: '' };
   readonly players = new Map<string, Player>();
   onChange: () => void = () => { };
   onArrival: (p: Player) => void = () => { };
   onLeave: (p: Player) => void = () => { };
   onFrame: (p: Player, data: DataView) => void = () => { };
+  /** Nom ou tenue changés. */
+  onLook: (p: Player) => void = () => { };
   /** Message en cours d'écriture, puis terminé. */
   onSay: (p: Player, text: string, done: boolean) => void = () => { };
   onLifts: (s: number[]) => void = () => { };
@@ -69,6 +73,13 @@ export class Party {
     this.tell({ t: 'say', uid: this.me.uid, x: cleanText(text), d: done });
   }
   private heard(p: Player | undefined, m: Record<string, unknown>) { if (p) this.onSay(p, cleanText(m.x), m.d === true); }
+
+  /** Nouveau nom ou nouvelle tenue, en cours de partie ou non. */
+  present(name: string, look: string) {
+    this.me.name = cleanName(name); this.me.look = look;
+    if (this.status === 'on') { this.tell({ t: 'look', uid: this.me.uid, name: this.me.name, look }); this.onChange(); }
+  }
+  private dressed(p: Player | undefined, m: Record<string, unknown>) { if (p) { p.name = cleanName(m.name); p.look = cleanLook(m.look); this.onLook(p); this.onChange(); } }
 
   race(m: object) { if (this.status === 'on') this.tell({ ...m, t: 'race', uid: this.me.uid }); }
 
@@ -130,9 +141,9 @@ export class Party {
       peer.on('open', () => {
         if (this.links.size) return;
         const conn = peer.connect(PREFIX + code, { serialization: 'raw', reliable: true });
-        const link: Link = { conn, player: { uid: '', id: 0, name: '', color: 0 }, seen: performance.now(), words: 0, spoke: 0 };
+        const link: Link = { conn, player: { uid: '', id: 0, name: '', color: 0, look: '' }, seen: performance.now(), words: 0, spoke: 0 };
         this.links.add(link);
-        conn.on('open', () => this.push(link, JSON.stringify({ t: 'hi', v: VERSION, uid: this.me.uid, name: this.me.name, color: this.me.color } satisfies Hello)));
+        conn.on('open', () => this.push(link, JSON.stringify({ t: 'hi', v: VERSION, uid: this.me.uid, name: this.me.name, color: this.me.color, look: this.me.look } satisfies Hello)));
         conn.on('data', raw => {
           if (run !== this.run) return;
           link.seen = performance.now();
@@ -149,6 +160,7 @@ export class Party {
           } else if (m.t === 'join') this.roster([m.p]).forEach(p => this.add(p));
           else if (m.t === 'bye') { const p = this.players.get(String(m.uid)); if (p) this.remove(p); }
           else if (m.t === 'say') this.heard(this.players.get(String(m.uid)), m);
+          else if (m.t === 'look') this.dressed(this.players.get(String(m.uid)), m);
           else if (m.t === 'race') { const p = this.players.get(String(m.uid)); if (p) this.onRace(p, m); }
           else if (m.t === 'lifts' && Array.isArray(m.s)) this.onLifts(m.s.map(Number));
         });
@@ -186,14 +198,14 @@ export class Party {
         return;
       }
       const m = this.parse(raw);
-      if ((m?.t === 'say' || m?.t === 'race') && link.player) {
+      if ((m?.t === 'say' || m?.t === 'race' || m?.t === 'look') && link.player) {
         // au plus une dizaine d'envois par seconde et par joueur
         const now = performance.now(); link.words = Math.max(0, link.words - (now - link.spoke) / 100); link.spoke = now;
         if (link.words > 12) return;
         link.words++;
-        const uid = link.player.uid, s = JSON.stringify(m.t === 'race' ? { ...m, uid } : { t: 'say', uid, x: cleanText(m.x), d: m.d === true });
+        const uid = link.player.uid, s = JSON.stringify(m.t === 'race' ? { ...m, uid } : m.t === 'look' ? { t: 'look', uid, name: cleanName(m.name), look: cleanLook(m.look) } : { t: 'say', uid, x: cleanText(m.x), d: m.d === true });
         for (const l of this.links) if (l !== link && l.player) this.push(l, s);
-        if (m.t === 'race') this.onRace(link.player, m); else this.heard(link.player, m);
+        if (m.t === 'race') this.onRace(link.player, m); else if (m.t === 'look') this.dressed(link.player, m); else this.heard(link.player, m);
         return;
       }
       if (m?.t !== 'hi' || link.player) return;
@@ -205,7 +217,7 @@ export class Party {
       if (uid === this.me.uid || this.players.size + 1 >= MAX_PLAYERS) { refuse('full'); return; }
       const others = [this.me, ...this.players.values()], free = (key: 'id' | 'color', from: number) => { let n = from; while (others.some(p => p[key] === n)) n++; return n; };
       const wish = Number(m.color), color = Number.isInteger(wish) && wish >= 0 && wish < MAX_PLAYERS && !others.some(p => p.color === wish) ? wish : free('color', 0);
-      const p: Player = { uid, id: free('id', 1), name: cleanName(m.name), color };
+      const p: Player = { uid, id: free('id', 1), name: cleanName(m.name), color, look: cleanLook(m.look) };
       this.push(link, JSON.stringify({ t: 'in', id: p.id, color, players: others }));
       this.push(link, JSON.stringify({ t: 'lifts', s: this.lifts() }));
       this.tell({ t: 'join', p });
@@ -216,7 +228,7 @@ export class Party {
 
   private roster(list: unknown): Player[] {
     if (!Array.isArray(list)) return [];
-    return list.slice(0, MAX_PLAYERS).map(p => ({ uid: String(p?.uid).slice(0, 16), id: Number(p?.id) & 255, name: cleanName(p?.name), color: (Number(p?.color) || 0) % MAX_PLAYERS })).filter(p => p.uid !== this.me.uid);
+    return list.slice(0, MAX_PLAYERS).map(p => ({ uid: String(p?.uid).slice(0, 16), id: Number(p?.id) & 255, name: cleanName(p?.name), color: (Number(p?.color) || 0) % MAX_PLAYERS, look: cleanLook(p?.look) })).filter(p => p.uid !== this.me.uid);
   }
 
   private add(p: Player) {

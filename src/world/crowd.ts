@@ -3,12 +3,15 @@ import { Path, type LiftSystem } from './lifts';
 import type { Loaded } from './data';
 import type { Buildings } from './buildings';
 import type { Forest } from './trees';
+import { Extras } from './extras';
 
 const jackets = [0x00a79d, 0xee3532, 0x206ade, 0xff841b, 0xc5de24, 0x813bad, 0xe2337d, 0x172b42];
 const up = new THREE.Vector3(0, 1, 0);
 const dark = 0x192639;
 const white = 0xf3f6fa;
 const capacity = 360;
+/** En deçà, un skieur modelé remplace la silhouette simplifiée (m). */
+const CLOSE = 85;
 
 function batch(geometry: THREE.BufferGeometry, parts: number) {
   const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshStandardMaterial({ roughness: 0.74 }), capacity * parts);
@@ -43,10 +46,12 @@ export class Crowd {
   private yaw = new THREE.Quaternion();
   private people = 0;
   private time = 0;
+  private extras = new Extras();
+  private near = 0;
   nearest = Infinity;
 
   constructor(private data: Loaded, private lifts: LiftSystem, private forest: Forest, private buildings: Buildings) {
-    this.group.add(this.boxes, this.bodies);
+    this.group.add(this.boxes, this.bodies, this.extras.mesh);
     for (const piste of data.world.pistes) {
       if (piste.kind !== 'downhill' || piste.area || piste.pts.length < 2) continue;
       const points = piste.pts.map(([x, z]) => new THREE.Vector3(x, 0, z));
@@ -72,13 +77,14 @@ export class Crowd {
     mesh.setColorAt(mesh.count++, this.color.setHex(color));
   }
 
-  private person(heading: number, jacket: number, lean: number, child: boolean, seat: number, size: number, guide = false) {
+  private person(heading: number, jacket: number, lean: number, child: boolean, seat: number, size: number, id: number, guide = false) {
     if (this.people >= capacity) return;
     this.people++;
     this.root.position.copy(this.pos);
     this.root.scale.setScalar(size * (child ? 0.74 : 1));
     this.root.quaternion.setFromUnitVectors(up, this.normal).multiply(this.yaw.setFromAxisAngle(up, heading));
     this.root.updateMatrix();
+    if (this.near < CLOSE && this.extras.add(this.root.matrix, jacket, lean, seat, child ? 4 : guide ? 1 : id % 4, guide ? 1 : (id >> 2) % 4)) return;
     const hip = 0.83 - 0.18 * Math.abs(lean) - seat * 0.21;
     const shift = -lean * 0.34;
     const foot = 0.46 * seat;
@@ -115,18 +121,19 @@ export class Crowd {
     this.pos.y = this.data.near.height(this.pos.x, this.pos.z);
     const distance = this.pos.distanceTo(focus);
     if (distance > 500 || this.forest.hit(this.pos.x, this.pos.z, 0.55) || this.buildings.collide(this.probe.copy(this.pos), 0.5)) return;
-    this.nearest = Math.min(this.nearest, distance);
+    this.nearest = Math.min(this.nearest, distance); this.near = distance;
     this.data.near.normal(this.pos.x, this.pos.z, this.normal);
     const angle = Math.atan2(this.dir.x, this.dir.z) + Math.cos(turn) * 0.34;
     const size = THREE.MathUtils.smoothstep(Math.min(along, path.length - along), 0, 7)
       * (1 - THREE.MathUtils.smoothstep(distance, 440, 500));
-    this.person(angle, jacket, Math.sin(turn) * (member >= 0 ? 0.22 : 0.56), member > 0, 0, size, member === 0);
+    this.person(angle, jacket, Math.sin(turn) * (member >= 0 ? 0.22 : 0.56), member > 0, 0, size, phase, member === 0);
   }
 
   update(dt: number, focus: THREE.Vector3) {
     this.time += dt;
     this.people = this.boxes.count = this.bodies.count = 0;
     this.nearest = Infinity;
+    this.extras.begin();
     for (const lift of this.lifts.lifts) {
       if (!lift.bars) continue;
       const loop = this.lifts.loopLen(lift);
@@ -138,6 +145,7 @@ export class Crowd {
         if (remaining < 0) continue;
         lift.up.at(along, this.pos, this.dir);
         if (this.pos.distanceToSquared(focus) > 420 ** 2) continue;
+        this.near = this.pos.distanceTo(focus);
         const heading = Math.atan2(this.dir.x, this.dir.z);
         const sit = THREE.MathUtils.smoothstep(along, lift.sBoard, lift.sBoard + 2) * THREE.MathUtils.smoothstep(remaining, 7, 11);
         const scale = THREE.MathUtils.smoothstep(Math.min(along, remaining), 0, 2)
@@ -152,7 +160,7 @@ export class Crowd {
           this.pos.addScaledVector(lift.right, Math.max(0, 7 - remaining) * 0.8 - Math.max(0, 6 - along) * 0.7);
           this.pos.y = THREE.MathUtils.lerp(this.data.near.height(this.pos.x, this.pos.z), this.pos.y - 2.81, sit);
           this.normal.copy(up);
-          this.person(heading, jackets[(index + place * 3) % jackets.length], 0, false, sit, scale);
+          this.person(heading, jackets[(index + place * 3) % jackets.length], 0, false, sit, scale, index * 5 + place * 3);
         }
       }
     }
@@ -173,6 +181,7 @@ export class Crowd {
         }
       }
     }
+    this.extras.end();
     for (const mesh of [this.boxes, this.bodies]) {
       mesh.instanceMatrix.clearUpdateRanges();
       mesh.instanceMatrix.addUpdateRange(0, mesh.count * 16);

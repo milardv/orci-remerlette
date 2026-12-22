@@ -111,7 +111,6 @@ const STATIONS: Record<string, [Shape, Shape]> = {
 };
 const FIXED: [Shape, Shape] = ['Motrice', 'Retour'];
 /** Matelas au pied des pylônes. */
-const PADDING: Record<string, number> = { 'Drouvet 1': 0xd8c49a, 'Drouvet 2': 0xd8c49a, 'Croze des Hommes': 0xc9262c, 'Gnourou': 0xc9262c, 'Soleil': 0xc9262c };
 /** Enseigne : hauteur et recul par rapport à la poulie. */
 const SIGN: Record<Shape, [number, number]> = { Drouvet: [2.15, 6.8], Estaris: [0.78, 6.62], Rocherousse: [1.78, 7.08], Motrice: [1.35, 4.36], Retour: [-1.1, 1.05] };
 
@@ -216,7 +215,7 @@ export class LiftSystem {
         const radius = kind === 'drag' ? 0.38 : 0.57;
         for (const node of nodes.slice(1, -1)) {
           const support = kind === 'drag' ? node.clone().addScaledVector(right, -0.8) : node;
-          wrap(PADDING[d.name] ?? 0xff5418, radius, support.x, support.z);
+          wrap(0xf2590f, radius, support.x, support.z);
         }
       }
 

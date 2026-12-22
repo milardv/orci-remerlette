@@ -47,7 +47,14 @@ export class Crew {
       // même joueur revenu avec une autre couleur : on refait son skieur
       if (f && f.player.color !== p.color) { this.drop(p.uid); f = undefined; }
       if (!f) this.friends.set(p.uid, f = new Friend(p, this.scene));
-      f.player = p; f.receive(d);
+      // revenu après une coupure avec une autre tenue
+      const changed = f.player.look !== p.look; f.player = p; if (changed) f.dress();
+      f.receive(d);
+    };
+    party.onLook = p => {
+      const f = this.friends.get(p.uid); if (!f) return;
+      f.player = p; f.dress();
+      const t = this.tags.get(f); if (t) t.root.children[1].textContent = p.name;
     };
     party.onSay = (p, text, done) => this.hear(p, text, done);
     this.bindChat();
@@ -55,7 +62,7 @@ export class Crew {
     this.invited = Crew.codeFrom(location.hash);
     $('party-form').onsubmit = e => {
       e.preventDefault();
-      const n = cleanName(name.value); name.value = n;
+      const n = cleanName(name.value); name.value = n; party.me.name = n;
       try { localStorage.setItem('om.name', n); } catch { /* stockage refusé */ }
       if (this.invited) void party.join(this.invited, n); else void party.create(n);
     };

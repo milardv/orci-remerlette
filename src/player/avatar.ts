@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import type { Look } from './look';
+import { material, pieces, reshape } from './wardrobe';
 
 export interface Pose {
   crouch: number;      // 0 debout .. 1 recroquevillé
@@ -52,32 +53,31 @@ export class Avatar {
   private pelvis: THREE.Bone;
   private torso: THREE.Bone;
   private head: THREE.Bone;
-  private poles: THREE.Object3D;
-  private skis: THREE.Object3D;
-  private pack: THREE.Object3D;
-  private tints = new Map<THREE.MeshStandardMaterial, THREE.Color>();
+  private suit = new THREE.Group(); private pack = new THREE.Group(); private boots = new THREE.Group();
+  private skis = new THREE.Group(); private poles = new THREE.Group();
+  private hands: THREE.Bone[] = [];
+  private skeleton: THREE.Skeleton;
+  private dark = { value: 1 };
+  private lent: Loose[] = [];
+  look!: Look;
   private legs: { hip: THREE.Bone; knee: THREE.Bone; foot: THREE.Bone; x: number }[] = [];
   private arms: { sh: THREE.Bone; el: THREE.Bone; pole: THREE.Bone }[] = [];
   private tips: THREE.Vector3[] = [];      // pointe de chaque bâton, repère du gant
 
-  static async load() {
-    const model = await new GLTFLoader().loadAsync('data/skier.glb');
-    Avatar.model = clone(model.scene) as THREE.Group;
-    return new Avatar(model.scene);
+  static async load(look: Look) {
+    Avatar.model = (await new GLTFLoader().loadAsync('data/skier.glb')).scene;
+    Avatar.model.traverse(o => {
+      if (!(o instanceof THREE.SkinnedMesh)) return;
+      // une pièce à plusieurs matières arrive en groupe
+      const part = o.parent === Avatar.model ? o.name : o.parent!.name;
+      Avatar.parts.set(part, [...Avatar.parts.get(part) ?? [], o]);
+    });
+    return new Avatar(look);
   }
 
   private static model: THREE.Group;
-  /** Autre skieur, veste à sa couleur. */
-  static another(color: THREE.Color) {
-    const root = clone(Avatar.model) as THREE.Group, own = new Map<THREE.Material, THREE.Material>();
-    root.traverse(o => {
-      if (!(o instanceof THREE.SkinnedMesh)) return;
-      const material = o.material as THREE.MeshStandardMaterial;
-      if (!own.has(material)) { const m = material.clone(); if (m.name === 'Vermillon') m.color.copy(color); own.set(material, m); }
-      o.material = own.get(material)!;
-    });
-    return new Avatar(root);
-  }
+  private static parts = new Map<string, THREE.SkinnedMesh[]>();
+  readonly root = new THREE.Group();
 
   /** Articulations, dans un ordre fixe ; celles de `moving` changent aussi de place. */
   get joints() { return [this.bank, this.pelvis, this.torso, this.head, ...this.arms.flatMap(a => [a.sh, a.el, a.pole]), ...this.legs.flatMap(l => [l.hip, l.knee, l.foot])]; }
@@ -85,38 +85,69 @@ export class Avatar {
   get worn() { return { skis: this.skis.visible, poles: this.poles.visible }; }
   set worn(v: { skis: boolean; poles: boolean }) { this.skis.visible = v.skis; this.poles.visible = v.poles; }
 
-  private constructor(readonly root: THREE.Group) {
-    const node = (name: string) => {
-      const object = root.getObjectByName(name);
-      if (!object) throw new Error(`Skieur : élément manquant (${name})`);
-      return object;
-    };
+  /** `own` : couleur de veste imposée, pour un joueur sans tenue choisie. */
+  constructor(look: Look, own?: THREE.Color) {
+    const source = [...Avatar.parts.values()][0][0].skeleton, bones = source.bones.map(b => { const c = new THREE.Bone(); c.name = b.name; c.position.copy(b.position); return c; });
+    source.bones.forEach((b, i) => { const p = source.bones.indexOf(b.parent as THREE.Bone); (p < 0 ? this.root : bones[p]).add(bones[i]); });
+    this.skeleton = new THREE.Skeleton(bones, source.boneInverses);
     const joint = (name: string) => {
-      const object = node(name);
-      if (!(object instanceof THREE.Bone)) throw new Error(`Skieur : os invalide (${name})`);
-      return object;
+      const bone = bones.find(b => b.name === name);
+      if (!bone) throw new Error(`Skieur : os manquant (${name})`);
+      return bone;
     };
-    this.bank = joint('Bank');
-    this.pelvis = joint('Pelvis');
-    this.torso = joint('Spine');
-    this.head = joint('Helmet');
-    this.poles = node('Poles');
-    this.skis = node('Skis');
-    this.pack = node('Pack');
-    this.body.add(node('Suit'), this.pack, this.poles);
-    root.add(this.body);
+    this.bank = joint('Bank'); this.pelvis = joint('Pelvis'); this.torso = joint('Spine'); this.head = joint('Helmet');
+    this.body.add(this.suit, this.pack, this.poles);
+    this.root.add(this.body, this.boots, this.skis);
     for (const side of ['Right', 'Left']) {
-      const hip = joint('Hip' + side);
+      const hip = joint('Hip' + side), pole = joint('Grip' + side), hand = joint('Hand' + side);
       this.legs.push({ hip, knee: joint('Knee' + side), foot: joint('Boot' + side), x: hip.position.x });
-      this.arms.push({ sh: joint('Shoulder' + side), el: joint('Elbow' + side), pole: joint('Grip' + side) });
+      this.arms.push({ sh: joint('Shoulder' + side), el: joint('Elbow' + side), pole });
+      this.hands.push(hand);
+      // le poing suit le bâton qu'il tient ; sinon il prolonge l'avant-bras
+      hand.updateMatrix = () => {
+        hand.rotation.x = this.poles.visible ? THREE.MathUtils.clamp(2 * Math.atan2(pole.quaternion.x, pole.quaternion.w) - Math.PI / 2, -0.75, 0.75) : 0.12;
+        THREE.Object3D.prototype.updateMatrix.call(hand);
+      };
     }
-    root.traverse(object => {
-      if (object instanceof THREE.SkinnedMesh) {
-        object.castShadow = true;
-        object.frustumCulled = false;
-        for (const m of [object.material].flat() as THREE.MeshStandardMaterial[]) this.tints.set(m, m.color.clone());
+    this.dress(look, own);
+  }
+
+  /** Change de tenue sans toucher à la pose. */
+  dress(look: Look, own?: THREE.Color) {
+    this.look = look;
+    const wear = pieces(look), made = new Map<string, THREE.Material>();
+    const fill = (group: THREE.Group, names: string[]) => {
+      for (const o of group.children) ((o as THREE.Mesh).material as THREE.Material).dispose();
+      group.clear();
+      for (const name of names) for (const from of Avatar.parts.get(name) ?? []) {
+        const kind = (from.material as THREE.Material).name;
+        if (!made.has(kind)) made.set(kind, material(kind, look, this.dark, own));
+        const mesh = new THREE.SkinnedMesh(reshape(from.geometry, kind, name, look), made.get(kind)!);
+        mesh.bind(this.skeleton, new THREE.Matrix4());
+        mesh.castShadow = true; mesh.frustumCulled = false; mesh.name = name;
+        group.add(mesh);
       }
+    };
+    fill(this.suit, wear.suit); fill(this.pack, wear.pack); fill(this.boots, wear.boots); fill(this.skis, wear.skis); fill(this.poles, wear.poles);
+    this.tips.length = 0;
+    for (const l of this.lent) this.fillLoose(l);
+  }
+
+  /** Points d'une pièce figés dans l'attitude du moment, pour les figurants. */
+  freeze(part: string) {
+    this.root.updateMatrixWorld(true); this.skeleton.update();
+    const v = new THREE.Vector3();
+    return Avatar.parts.get(part)!.map(from => {
+      const mesh = new THREE.SkinnedMesh(from.geometry); mesh.bind(this.skeleton, new THREE.Matrix4());
+      const p = from.geometry.attributes.position, out = new Float32Array(p.count * 3);
+      for (let i = 0; i < p.count; i++) mesh.applyBoneTransform(i, v.fromBufferAttribute(p, i)).toArray(out, i * 3);
+      return { kind: (from.material as THREE.Material).name, geometry: from.geometry, points: out };
     });
+  }
+
+  dispose() {
+    for (const g of [this.suit, this.pack, this.boots, this.skis, this.poles]) for (const o of g.children) ((o as THREE.Mesh).material as THREE.Material).dispose();
+    this.skeleton.dispose();
   }
 
   /** Point de chaque bâton le plus loin du gant. */
@@ -162,31 +193,35 @@ export class Avatar {
   /** Point entre les cuisses, où se loge la rondelle du téléski. */
   seat(out: THREE.Vector3) { this.pelvis.updateWorldMatrix(true, false); return this.pelvis.localToWorld(out.set(0, -0.2, -0.03)); }
 
-  /** Copies rigides des skis et des bâtons (droite puis gauche), dans le repère de la chaussure ou du gant. */
+  /** Copies rigides des skis et des bâtons (droite puis gauche), dans le repère de la chaussure ou du gant ; elles suivent les changements de tenue. */
   loose(): Loose {
-    this.root.updateMatrixWorld(true);
-    const split = (source: THREE.Object3D, bones: string[]) => bones.map(name => {
-      const group = new THREE.Group(); group.matrixAutoUpdate = false;
-      source.traverse(o => {
-        if (!(o instanceof THREE.SkinnedMesh)) return;
-        const bone = o.skeleton.bones.findIndex(b => b.name === name), g = (o.geometry as THREE.BufferGeometry).toNonIndexed();
-        const skin = g.attributes.skinIndex, keep: number[] = [];
+    const make = () => [0, 1].map(() => { const g = new THREE.Group(); g.matrixAutoUpdate = false; return g; }), out: Loose = { skis: make(), poles: make() };
+    this.lent.push(out); this.fillLoose(out);
+    return out;
+  }
+
+  private fillLoose(out: Loose) {
+    const split = (source: THREE.Group, groups: THREE.Group[], bones: string[]) => groups.forEach((group, side) => {
+      for (const o of group.children) (o as THREE.Mesh).geometry.dispose();
+      group.clear();
+      const bone = this.skeleton.bones.findIndex(b => b.name === bones[side]);
+      for (const o of source.children as THREE.SkinnedMesh[]) {
+        const g = o.geometry.toNonIndexed(), skin = g.attributes.skinIndex, keep: number[] = [];
         for (let i = 0; i < skin.count; i++) if (skin.getX(i) === bone) keep.push(i);
-        if (!keep.length) return;
+        if (!keep.length) continue;
         const geo = new THREE.BufferGeometry();
-        for (const key of ['position', 'normal', 'uv']) {
-          const from = g.attributes[key]; if (!from) continue;
-          const data = new Float32Array(keep.length * from.itemSize);
+        for (const key of ['position', 'normal', 'color']) {
+          const from = g.attributes[key], data = new Float32Array(keep.length * from.itemSize);
           keep.forEach((v, i) => { for (let c = 0; c < from.itemSize; c++) data[i * from.itemSize + c] = from.getComponent(v, c); });
           geo.setAttribute(key, new THREE.BufferAttribute(data, from.itemSize));
         }
-        geo.applyMatrix4(o.bindMatrix).applyMatrix4(o.skeleton.boneInverses[bone]);
+        // positions laissées au repos : les motifs s'y repèrent
         const mesh = new THREE.Mesh(geo, o.material); mesh.castShadow = true; mesh.frustumCulled = false;
+        mesh.matrixAutoUpdate = false; mesh.matrix.copy(this.skeleton.boneInverses[bone]);
         group.add(mesh);
-      });
-      return group;
+      }
     });
-    return { skis: split(this.skis, ['BootRight', 'BootLeft']), poles: split(this.poles, ['GripRight', 'GripLeft']) };
+    split(this.skis, out.skis, ['BootRight', 'BootLeft']); split(this.poles, out.poles, ['GripRight', 'GripLeft']);
   }
 
   /** Jambes et buste imposés (chausse et déchausse), par-dessus la pose en cours. */
@@ -244,7 +279,7 @@ export class Avatar {
   get chest() { this.torso.updateWorldMatrix(true, false); return this.torso.matrixWorld; }
 
   /** Assombrit le personnage dans une pièce. */
-  shade(k: number) { for (const [m, c] of this.tints) m.color.copy(c).multiplyScalar(k); }
+  shade(k: number) { this.dark.value = k; }
 
   launchHand(out: THREE.Vector3) { return this.arms[0].pole.getWorldPosition(out); }
 

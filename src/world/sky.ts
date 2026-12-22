@@ -15,6 +15,7 @@ export class Atmosphere {
     this.sky = new Sky();
     this.sky.scale.setScalar(200000);
     const u = this.sky.material.uniforms;
+    this.sky.material.fragmentShader = this.sky.material.fragmentShader.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb *= vec3(0.84, 0.98, 0.94);\n#include <tonemapping_fragment>');
     u.rayleigh.value = 1.15;
     u.mieCoefficient.value = 0.0016;
     u.mieDirectionalG.value = 0.86;
@@ -24,9 +25,9 @@ export class Atmosphere {
     this.clouds = new Clouds(renderer, this.sunDir);
     scene.add(this.sky, this.clouds.mesh);
 
-    scene.add(new THREE.HemisphereLight(0xc0d9ff, 0xe2e6ef, 2.15));
+    scene.add(new THREE.HemisphereLight(0xb4ceff, 0xe6ebf4, 1.7));
 
-    this.sun = new THREE.DirectionalLight(0xfff5e8, 4.8);
+    this.sun = new THREE.DirectionalLight(0xfff0dc, 4.3);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(shadowSize, shadowSize);
     const c = this.sun.shadow.camera;

@@ -21,7 +21,7 @@ Les tracés de `tools/pistes.json` partent d'OpenStreetMap et ont été recentr�
 
 Les remontées sont modélisées à l’échelle du jeu, à partir de références visuelles. `blender -b --factory-startup --python-exit-code 1 -P tools/lifts.py` remplace `tools/lifts.blend` et `public/data/lifts.glb`. Les pièces sont espacées dans Blender pour faciliter leur édition. Le jeu utilise leur géométrie locale et leurs couleurs de sommets. Conserver les origines des pinces et des pivots de garde-corps. Les gares (Drouvet, Estaris, Rocherousse, sièges à pince fixe), canons à neige, filets et chalets de pisteurs s'inspirent des webcams de la station ; `STATIONS` dans `src/world/lifts.ts` attribue une allure à chaque gare et `src/world/details.ts` place le reste.
 
-Le skieur est modifiable dans `tools/skier.blend`. Three.js anime son squelette dans `src/player/avatar.ts`. Depuis la racine du projet, `blender -b --factory-startup --python-exit-code 1 -P tools/skier.py` régénère le fichier Blender et `public/data/skier.glb`, en écrasant les retouches manuelles.
+Le skieur est modifiable dans `tools/skier.blend`. Three.js anime son squelette dans `src/player/avatar.ts`. Le même fichier contient toute la garde-robe et les figurants allégés (`src/world/extras.ts`) ; `src/player/wardrobe.ts` associe chaque choix à une pièce et dessine les motifs, `src/player/look.ts` liste les choix et les styles. Depuis la racine du projet, `blender -b --factory-startup --python-exit-code 1 -P tools/skier.py` régénère le fichier Blender et `public/data/skier.glb`, en écrasant les retouches manuelles.
 
 Microrelief de la neige : [Snow 04, Poly Haven](https://polyhaven.com/a/snow_04), normale OpenGL 1K.
 
@@ -50,6 +50,8 @@ Commandes (modifiables dans Options) : gauche/droite ou Q/D = virer, Maj = schus
 - **Télésiège** : E baisse la barre après l'embarquement, E la relève avant l'arrivée. Barre encore baissée au quai : la ligne s'arrête jusqu'à ce qu'elle soit relevée. À plusieurs sur le même siège, accélérer (F) ou arriver en haut (Tab) vaut pour tous (`src/player/tandem.ts`).
 
 ## Entre amis
+
+**Mon skieur** (menu, pause ou fenêtre des potes) règle le nom, la silhouette, la tenue, les accessoires, les chaussures et les skis, pièce par pièce ou à partir d'un style complet. Le choix reste sur l'appareil et les potes le voient, même en cours de partie.
 
 **Avec des potes** (menu ou pause) crée une partie et affiche son lien et son QR code ; ouvrir le lien fait entrer dans la partie (10 joueurs au plus). Chacun voit les autres skier, marcher, boire un verre ou prendre les remontées ; on peut partager un télésiège. Les amis apparaissent sur la mini-carte et la carte 3D, où un clic sur l'un d'eux ouvre sa fiche : **Rejoindre** amène à côté de lui, ou sur son siège s'il reste une place.
 

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { LiftRuntime, LiftSystem, Guest } from '../world/lifts';
 import type { SnowTracks } from '../player/tracks';
 import { Avatar } from '../player/avatar';
+import { decode } from '../player/look';
 import type { Player } from './party';
 
 /** Couleurs de veste et de repère, dans l'ordre d'arrivée. */
@@ -98,12 +99,15 @@ export class Friend {
   private mark = new THREE.Vector3(1e9, 0, 0);
 
   constructor(public player: Player, scene: THREE.Scene) {
-    this.avatar = Avatar.another(new THREE.Color(COLORS[player.color]));
+    this.avatar = new Avatar(decode(player.look), player.look ? undefined : new THREE.Color(COLORS[player.color]));
     const loose = this.avatar.loose();
     this.pieces = [...loose.skis, ...loose.poles];
     this.gear.add(...this.pieces); this.gear.visible = this.avatar.root.visible = false;
     scene.add(this.avatar.root, this.gear);
   }
+
+  /** Nouvelle tenue reçue. */
+  dress() { this.avatar.dress(decode(this.player.look), this.player.look ? undefined : new THREE.Color(COLORS[this.player.color])); }
 
   receive(d: DataView) {
     const snap = unpack(d); if (!snap) return;
@@ -182,6 +186,6 @@ export class Friend {
 
   dispose() {
     this.avatar.root.removeFromParent(); this.gear.removeFromParent();
-    this.avatar.root.traverse(o => { if (o instanceof THREE.SkinnedMesh) { (o.material as THREE.Material).dispose(); o.skeleton.dispose(); } });
+    this.avatar.dispose();
   }
 }

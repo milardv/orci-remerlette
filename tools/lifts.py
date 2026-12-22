@@ -416,17 +416,30 @@ finish('Office')
 # ---- détails relevés sur les webcams
 # canon à neige : turbine sur mât, matelas rouge au pied
 disc(steel,0,1.6,0,.1,3.4,10)
-disc(red,0,.75,0,.34,1.9,12)
-box(dark,0,3.35,0,.3,.24,.4,.04)
-def turbine(c,z0,z1,a,b,n=16):
-    tube(c,(0,3.95+.28*z0,z0),(0,3.95+.28*z1,z1),a,n,b)
-turbine('24529a',-.55,.35,.36,.46)
-turbine(zinc,.35,.5,.47,.47)
-turbine(rubber,.5,.53,.4,.4)
-turbine(dark,-.62,-.55,.3,.36)
+disc('f2590f',0,.95,0,.37,2.1,18)
+disc('c9430a',0,1.99,0,.385,.07,18)
+disc('c9430a',0,.55,0,.38,.05,18)
+box(steel,0,2.6,0,.5,.12,.5,.03)
+yellow = 'f3b112'
+box(yellow,0,2.95,-.05,.62,.5,.72,.1)
+box(dark,0,2.95,.33,.4,.3,.06,.03)
+box(dark,.34,2.95,-.05,.05,.34,.5,.02)
 for s in (-1,1):
-    tube(steel,(s*.2,3.4,0),(s*.42,3.95,0),.05,6)
-box('24529a',.42,2.5,0,.34,.62,.3,.04)
+    box(yellow,s*.5,3.5,0,.07,.95,.24,.03)
+    tube(dark,(s*.46,3.82,0),(s*.56,3.82,0),.1,12)
+def turbine(c,z0,z1,a,b,n=24):
+    tube(c,(0,3.82+.28*z0,z0),(0,3.82+.28*z1,z1),a,n,b)
+turbine('eef1f3',-.62,-.1,.4,.47)
+turbine(yellow,-.1,.22,.47,.48)
+turbine('eef1f3',.22,.5,.48,.47)
+turbine(rubber,.5,.72,.49,.49)
+turbine(dark,.72,.725,.42,.42)
+turbine(steel,.725,.74,.13,.13)
+turbine(dark,-.72,-.62,.33,.4)
+for i in range(6):
+    a = i*pi/3
+    tube(steel,(0,4.02,.735),(cos(a)*.42,4.02+sin(a)*.4,.735-.28*sin(a)*.4),.018,4)
+tube(rubber,(-.36,2.8,-.2),(-.4,1.2,-.35),.035,6)
 finish('Cannon',True)
 
 # chalet des pisteurs : bois sombre, toit débordant sous la neige
