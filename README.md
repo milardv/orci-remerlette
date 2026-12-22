@@ -65,6 +65,12 @@ Drone : sur les skis au sol, appuyer sur G pour décoller et à nouveau sur G po
 
 `?fixed` dans l'URL désactive la résolution adaptative (utile pour mesurer).
 
+## Gestes et bruits de ski
+
+`src/player/form.ts` décide des instants du geste (planté de bâton, prise de carre, dérapage, arrêt, impulsion, réception, pas glissés) ; la pose du corps et les sons partent des mêmes instants. Un contact prévisible est annoncé un peu avant d'avoir lieu, du retard de la sortie audio (casque sans fil compris). Les bruits continus (glisse, carre, raclement, poudreuse, vibration) suivent la charge et le dérapage calculés par la physique.
+
+`tools/sounds.py` génère les sons avec ElevenLabs (clé dans `ELEVENLABS_API_KEY`, numpy requis), place le choc au tout début de chaque fichier et égalise les boucles.
+
 ## Mise en ligne
 
 Chaque push sur `main` construit le jeu et le publie sur GitHub Pages (`.github/workflows/pages.yml`) : https://milardv.github.io/orci-remerlette/. À activer une fois dans le dépôt : Settings → Pages → Source : GitHub Actions. Le premier chargement télécharge environ 100 Mo.

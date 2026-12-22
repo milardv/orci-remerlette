@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { HeightField } from '../world/data';
 
-export interface SkiInput { steer: number; tuck: boolean; brake: boolean; jumpHeld: boolean; push: boolean; }
+/** `aim` : direction demandée, avant lissage. */
+export interface SkiInput { steer: number; aim: number; tuck: boolean; brake: boolean; jumpHeld: boolean; push: boolean; }
 
 export interface SkiEnv {
   takeoff?(from: THREE.Vector3, position: THREE.Vector3, velocity: THREE.Vector3): boolean;
@@ -33,7 +34,10 @@ export class Skier {
   jumpCharge = 0;              // 0..1 tant qu'Espace est maintenu
   stamina = 1;                 // énergie pour pousser sur les bâtons
   stride = 0;
-  private stepAngle = 0;
+  stepAngle = 0; stepping = false; cadence = 5;   // pas glissés : phase et vitesse de phase (rad/s)
+  period = 0.85;               // durée d'une poussée sur les bâtons (s)
+  slip = 0;                    // glissement latéral (m/s), > 0 vers la gauche des skis
+  clearance = 0;               // hauteur au-dessus de la neige en vol
   impact = 0;                  // force de la dernière réception (0..1)
   popped = 0;                  // impulsion de saut récente (animation)
   maxSpeed = 0; distance = 0; drop = 0;
@@ -46,6 +50,7 @@ export class Skier {
   place(x: number, z: number, heading: number) {
     this.pos.set(x, this.env.hf.height(x, z), z);
     this.stride = 0; this.polePhase = -1;
+    this.slip = this.skid = this.carveLoad = this.clearance = 0; this.stepping = false;
     this.airTime = this.jumpCharge = this.landed = this.crashed = this.popped = this.speed = this.drop = 0;
     this.vel.set(0, 0, 0); this.heading = heading; this.edge = 0; this.airborne = false; this.fallen = 0;
   }
@@ -70,6 +75,7 @@ export class Skier {
 
   private step(dt: number, inp: SkiInput) {
     const hf = this.env.hf, p = this.pos, v = this.vel;
+    this.stepping = false;
     if (this.fallen > 0) {
       // glissade sur le dos jusqu'à l'arrêt
       this.fallen -= dt;
@@ -121,6 +127,7 @@ export class Skier {
         else v.multiplyScalar(1 - Math.min(0.3, impact * 0.018 / tol));
         this.airTime = 0;
       }
+      this.clearance = p.y - g2; hf.normal(p.x, p.z, this.normal);
       this.drop = Math.max(this.drop, p.y - g2);
       return;
     }
@@ -198,17 +205,20 @@ export class Skier {
     // poussée simultanée sur les bâtons : chaque poussée coûte de l'énergie ; fatigué, on pousse moins fort et moins vite
     const walking = inp.push && !inp.brake && s.y > -0.07 && s.y < 0.65 && speed < 4.5;
     const canPole = inp.push && !inp.brake && vs < 9 && this.stamina > 0.04 && !walking;
+    this.stepping = walking;
     if (walking) {
       this.polePhase = -1;
       const pace = (3.4 - 3.3 * Math.max(0, s.y)) * (1 - 0.22 * this.powder);
-      this.stepAngle += dt * (5 + Math.min(3, speed));
+      this.cadence = 5 + Math.min(3, speed);
+      this.stepAngle += dt * this.cadence;
       this.stride = Math.sin(this.stepAngle);
       const drive = (pace - vs) * 3 + 0.55 * Math.cos(this.stepAngle * 2);
       a.addScaledVector(s, THREE.MathUtils.clamp(drive - a.dot(s), 0, 9.5));
     } else this.stride *= Math.exp(-12 * dt);
     if (this.polePhase >= 0 || canPole) {
       if (this.polePhase < 0) { this.polePhase = 0.12; this.stamina = Math.max(0, this.stamina - 0.07); }
-      this.polePhase += dt / (0.85 + (1 - this.stamina) * 0.45);
+      this.period = 0.85 + (1 - this.stamina) * 0.45;
+      this.polePhase += dt / this.period;
       const ph = this.polePhase;
       if (ph > 0.3 && ph < 0.8) a.addScaledVector(s, 7.5 * (0.3 + 0.7 * this.stamina) * Math.sin(Math.PI * (ph - 0.3) / 0.5) * Math.max(0, 1 - Math.max(0, vs) / 10));
       if (ph >= 1) {
@@ -224,6 +234,7 @@ export class Skier {
     const need = -vl * (1 - Math.exp(-response * dt)) / dt - a.dot(l);
     const lat = grip * Math.tanh(need / Math.max(0.01, grip));
     a.addScaledVector(l, lat);
+    this.slip = vl;
     this.skid = THREE.MathUtils.lerp(this.skid, Math.min(1, Math.abs(vl) / 6 + (skidding ? speed / 15 : 0)), 1 - Math.exp(-16 * dt));
     if (skidding) a.addScaledVector(v, -0.9 * G * Math.min(1, speed / 3) * 0.5 / Math.max(speed, 0.5));
 

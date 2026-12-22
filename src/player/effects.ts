@@ -106,7 +106,7 @@ export class Effects {
       this.spray -= rate;
       const count = rate + (burst ? Math.round(45 + 110 * sk.impact) : 0);
       for (let k = 0; k < count; k++) {
-        const outward = Math.random() < 0.5 - sk.edge * 0.42 ? 1 : -1;
+        const outward = Math.random() < 0.5 - sk.edge * 0.42 - THREE.MathUtils.clamp(sk.slip / 3, -1, 1) * sk.skid * 0.45 ? 1 : -1;
         const base = new THREE.Vector3().copy(sk.pos).addScaledVector(f, burst ? Math.random() * 1.6 - 0.8 : -0.7 + Math.random() * 0.4).addScaledVector(side, outward * 0.12);
         base.y = this.hf.height(base.x, base.z) + 0.06;
         const v = new THREE.Vector3().copy(sk.vel).multiplyScalar(0.35 + Math.random() * 0.3)

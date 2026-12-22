@@ -5,7 +5,7 @@ export class Input {
   private keys = new Set<string>();
   private pressed = new Set<string>();
   private padPrev: boolean[] = [];
-  steer = 0; tuck = false; brake = false; push = false; jumpHeld = false; fast = false;
+  steer = 0; aim = 0; tuck = false; brake = false; push = false; jumpHeld = false; fast = false;
   /** déplacement de caméra demandé depuis la dernière trame (radians) */
   orbitX = 0; orbitY = 0; zoom = 0;
   orbiting = false;
@@ -96,6 +96,7 @@ export class Input {
       this.jumpHeld ||= b(0);
     }
     // la commande clavier monte progressivement : virages dosables
+    this.aim = target;
     const rate = (target === 0 ? 7 : 4.2) * settings.steerSens;
     this.steer += Math.max(-rate * dt, Math.min(rate * dt, target - this.steer));
   }

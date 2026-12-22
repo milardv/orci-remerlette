@@ -33,6 +33,7 @@ import { Visit, type Prompt } from './player/visit';
 import { Tow } from './player/tow';
 import { SPIN_IDS, STYLE_IDS, Tricks, trickName } from './player/tricks';
 import { Crew } from './ui/crew';
+import { Form, type Cue } from './player/form';
 import { TOUCH, TouchPad, type PadMode } from './ui/touch';
 import { installable } from './ui/install';
 import type { Local } from './net/friends';
@@ -72,6 +73,7 @@ class Game {
   crew!: Crew; private pad: TouchPad | null = null; private promptKey = ''; private partyFrom: State = 'menu';
   private lift = 0;               // hauteur des skis dans la couche de neige
   private tricks = new Tricks();
+  private form = new Form((x, z) => this.L.near.height(x, z) + this.snow.surface(x, z, 0));
   private still = 0;              // temps passé à l'arrêt, skis aux pieds
   private jumpReadout = 0;
   private passCooldown = 0;
@@ -86,7 +88,7 @@ class Game {
   optionsFrom: State = 'menu';
   respawn = { x: 0, z: 0, h: 0, foot: false };
   lastPiste = ''; pisteCand = ''; pisteCandT = 0; bannerT = 0; curPiste: import('./world/data').Piste | null = null;
-  t = 0; lean = 0; air = 0; wasLanded = false;
+  t = 0; lean = 0; air = 0;
   menuAngle = 0;
   miniCtx: CanvasRenderingContext2D;
   toastTimer = 0;
@@ -295,7 +297,6 @@ class Game {
     this.tricks.reset();
     this.air = this.still = 0;
     this.jumpReadout = 0;
-    this.wasLanded = false;
     if (this.ride) this.ride.lift.mult = 1;
     $('ride').classList.add('hidden');
     this.respawn = { x, z, h, foot };
@@ -609,7 +610,7 @@ class Game {
     if (this.state === 'play') {
       this.passCooldown -= dt;
       if (this.mode === 'ski' && this.crowd.nearest < 4 && this.passCooldown <= 0) {
-        this.audio.play('whoosh', 0.27);
+        this.audio.play('swing', 0.3);
         this.passCooldown = 2;
       }
     }
@@ -677,7 +678,7 @@ class Game {
   private freestyle(dt: number, wasFlying: boolean) {
     const sk = this.skier, tr = this.tricks, inPark = this.park.contains(sk.pos.x, sk.pos.z);
     const landing = tr.update(dt, sk, this.input, wasFlying);
-    if (tr.started) this.audio.play(tr.started === 'grab' ? 'ski-grab' : 'whoosh', tr.started === 'grab' ? 0.8 : 0.5, 0.95 + Math.random() * 0.2);
+    if (tr.started) this.audio.play(tr.started === 'grab' ? 'ski-grab' : 'swing', tr.started === 'grab' ? 0.8 : 0.5, 0.95 + Math.random() * 0.2);
     if (wasFlying && !sk.airborne) this.jumpReadout = 3;
     if (landing) {
       this.toast(landing.title, landing.sub);
@@ -727,8 +728,6 @@ class Game {
       if (result) this.audio.play(result === 'miss' ? 'click' : 'gate', 0.55);
       if (result === 'finish') this.buildStarts();
       if (sk.crashed > 1.45) { this.audio.play('crash', 0.9); }
-      if (sk.landed > 0 && !this.wasLanded) this.audio.play('land', Math.min(1, 0.3 + sk.impact * 0.8));
-      this.wasLanded = sk.landed > 0;
       if (wasFallen && sk.fallen <= 0) sk.heading = this.downhillHeading(sk.pos.x, sk.pos.z, sk.heading + Math.PI / 2);
       // remontée à proximité ?
       const lift = sk.speed < 7 && sk.fallen <= 0 ? this.lifts.nearestBoarding(sk.pos) : null;
@@ -762,17 +761,22 @@ class Game {
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
       const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(f.x, f.z));
       this.avatar.root.quaternion.copy(q.multiply(yaw));
+      this.form.update(this.t, dt, sk, inp, this.avatar.root, this.audio.lead);
+      for (const c of this.form.cues) this.sound(c);
+      for (const tip of this.form.touched) this.fx.puff(tip, 5);
       this.tricks.apply(this.avatar.root);
       // inclinaison vers l'intérieur : physique en carving, visible aussi à basse vitesse
-      const lean = sk.airborne ? 0 : sk.edge * (0.35 + 0.65 * Math.min(1, sk.speed / 10));
-      this.lean += (lean - this.lean) * Math.min(1, dt * 10);
+      const form = this.form;
+      this.lean = form.lean;
       this.air += ((sk.airborne && sk.airTime > 0.12 ? 1 : 0) - this.air) * Math.min(1, dt * 8);
       const { spin, gather, weight } = this.tricks;
       this.avatar.pose({
-        crouch: sk.crouch, lean: this.lean, tuck: sk.tuckAmt * (1 - this.air), pole: 0,
+        crouch: form.flex, lean: this.lean, tuck: sk.tuckAmt * (1 - this.air), pole: 0,
+        twist: form.twist, gaze: form.gaze, wedge: form.wedge, spread: form.spread, shake: form.shake,
         polePhase: sk.polePhase, stride: sk.stride, air: this.air, mode: fallen ? 'fallen' : 'ski', t: this.t,
         spin: spin === 'spin' || spin === 'cork' ? gather : 0, flip: spin === 'flip' || spin === 'front' ? gather : 0, ...weight,
       });
+      if (!fallen && this.gathered <= 0) for (const i of [0, 1]) this.avatar.plant(i, form.tipOf(i, this.avatar.root, this.v1), form.sticks[i].weight);
       this.polesAt.set(0.35, 0.98, 0.12); this.polesTilt = 0.74;
       if (this.gathered > 0) this.gatherPoles(dt, false);
     }
@@ -1073,7 +1077,7 @@ class Game {
     this.polesAt.set(0.35, 0.98, 0.12); this.polesTilt = 0.74;
     this.gatherPoles(dt, true);
     tow.hold(this.avatar);
-    if (tow.landed) { this.audio.play('land', 0.4); this.fx.puff(p, 22); }
+    if (tow.landed) { this.audio.play('land-soft', 0.5); this.fx.puff(p, 22); }
     this.rideHUD(tow.s, l);
 
     const top = tow.s >= l.up.length - 4, drop = r.t > 0.9 && inp.hit('lift');
@@ -1271,6 +1275,22 @@ class Game {
     if (this.toastTimer > 0) { this.toastTimer -= dt; if (this.toastTimer <= 0) $('toast').classList.remove('show'); }
   }
 
+  /** Un geste du skieur, au moment où il a lieu. */
+  private sound({ beat, force: f, side, after }: Cue) {
+    const a = this.audio, vary = 0.94 + Math.random() * 0.12, soft = this.skier.powder;
+    if (beat === 'pole') a.play('pole', (0.25 + 0.5 * f) * (1 - 0.5 * soft), vary, side, after);
+    else if (beat === 'bite') a.play('bite', (0.12 + 0.6 * f) * (1 - 0.6 * soft), vary * (1.05 - 0.15 * f), side, after);
+    else if (beat === 'step') a.play('step', 0.4 * f + 0.05, vary, side, after);
+    else if (beat === 'stop') a.play('ski-stop', 0.2 + 0.6 * f, 1.05 - 0.15 * f, side, after);
+    else if (beat === 'pop') a.play('ski-pop', 0.55 * f, vary, side, after);
+    else if (beat === 'swing') a.play('swing', 0.2 + 0.4 * f, 0.85 + 0.2 * f, side, after);
+    else if (beat === 'bump') a.play('land-soft', 0.12 + 0.35 * f, 1.15 * vary, side, after);
+    else {
+      a.play('land-soft', 0.45 + 0.35 * f, vary * (1 - 0.1 * f), side, after);
+      if (f > 0.3) a.play('land-hard', (f - 0.15) * (1 - 0.6 * soft), vary * (1.05 - 0.12 * f), side, after);
+    }
+  }
+
   updateAudio(dt: number) {
     void dt;
     const a = this.audio; if (!a.ctx) return;
@@ -1281,9 +1301,13 @@ class Game {
     const vn = Math.min(1, v / 25);
     a.set('menu', this.state === 'menu' ? settings.music * 0.7 : 0, 1, 0.6);
     a.set('wind', playing ? (this.mode === 'lift' ? 0.18 : 0.03 + vn * vn * 0.9) : 0, 0.8 + vn * 0.5);
-    a.set('glide', skiing ? Math.min(0.5, v / 12) * (1 - sk.powder) * 0.8 : 0, 0.8 + vn * 0.5);
-    a.set('carve', skiing ? sk.carveLoad * Math.min(1, v / 10) * (1 - sk.powder) * 0.9 : 0, 0.9 + vn * 0.3);
-    a.set('powder', skiing ? sk.powder * Math.min(1, v / 8) * 0.8 : 0, 0.9 + vn * 0.2);
+    // neige sous les skis : mêmes grandeurs que la pose du corps, sans lissage audible
+    const firm = 1 - sk.powder, load = sk.carveLoad, skid = Math.max(sk.skid, this.mode === 'ski' ? this.form.wedge * 0.45 : 0), quick = 0.018;
+    a.set('ski-glide', skiing ? Math.min(0.55, v / 14) * firm * (1 - 0.55 * load) * (1 - 0.8 * skid) : 0, 0.8 + vn * 0.5, quick, 2500 + 12000 * vn);
+    a.set('ski-carve', skiing ? load ** 0.8 * Math.min(1, v / 9) * firm * (1 - 0.7 * skid) : 0, 0.82 + vn * 0.35 + load * 0.12, quick, 1800 + 11000 * load * (0.3 + 0.7 * vn));
+    a.set('ski-scrape', skiing ? skid * Math.min(1, v / 4) * (0.25 + 0.75 * firm) * (0.55 + 0.6 * vn) : 0, 0.8 + 0.45 * Math.min(1, v / 16), quick, 2200 + 11000 * Math.min(1, v / 14));
+    a.set('ski-powder', skiing ? sk.powder * Math.min(1, v / 8) * (0.5 + 0.5 * Math.max(load, skid)) : 0, 0.85 + vn * 0.25 + load * 0.1, quick, 3000 + 9000 * Math.max(vn, load));
+    a.set('ski-chatter', skiing && this.mode === 'ski' ? this.form.chatter * 0.5 : 0, this.form.rattle(v), quick, 5000 + 6000 * vn);
     a.set('chairlift', playing && this.mode === 'lift' && this.ride?.lift.kind !== 'drag' ? 0.55 : 0, 1, 0.4);
     a.set('draglift', playing && this.mode === 'lift' && this.ride?.lift.kind === 'drag' ? 0.55 : 0, 1, 0.4);
     // ambiance : station près des bâtiments, haute montagne ailleurs
@@ -1294,9 +1318,6 @@ class Game {
     const resort = playing ? Math.max(Math.max(0, 1 - dm / 600) * 0.5, table) : 0;
     a.set('resort', resort, 1, 0.8);
     a.set('alpine', playing ? 0.35 * (1 - resort) : 0, 1, 0.8);
-    if (skiing && sk.skid > 0.45 && Math.random() < sk.skid * 0.06) a.play('skid', 0.25 + sk.skid * 0.4, 0.9 + Math.random() * 0.2);
-    if (playing && sk.airborne && sk.airTime > 0.2 && sk.airTime < 0.22) a.play('whoosh', 0.6);
-    if (skiing && sk.poling && Math.random() < 0.03) a.play('pole', 0.5);
   }
 }
 

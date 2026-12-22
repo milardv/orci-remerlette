@@ -1,15 +1,22 @@
 import { settings } from './settings';
 
 /** Sons ElevenLabs : boucles modulées par la vitesse et sons ponctuels, répartis en bus (effets, ambiance, musique). */
-const FILES = ['wind', 'carve', 'powder', 'skid', 'glide', 'chairlift', 'pylon', 'draglift', 'crash', 'land', 'resort', 'alpine', 'pole', 'click', 'whoosh', 'gate', 'menu',
+const FILES = ['wind', 'chairlift', 'pylon', 'draglift', 'crash', 'resort', 'alpine', 'click', 'gate', 'menu',
+  'ski-glide', 'ski-carve', 'ski-scrape', 'ski-powder', 'ski-chatter', 'bite-1', 'bite-2', 'bite-3', 'pole-1', 'pole-2', 'pole-3',
+  'ski-stop', 'land-soft', 'land-hard', 'ski-pop', 'ski-step-1', 'ski-step-2', 'swing',
   'ski-drop', 'ski-in', 'ski-out', 'ski-lift', 'ski-plant', 'boot-snow', 'ski-grab', 'cheer', 'tow-grab', 'tow-release', 'bar-down', 'bar-up'];
+/** Bruits répétés : plusieurs prises, jamais la même deux fois de suite. */
+const TAKES: Record<string, string[]> = { bite: ['bite-1', 'bite-2', 'bite-3'], pole: ['pole-1', 'pole-2', 'pole-3'], step: ['ski-step-1', 'ski-step-2'] };
+const SKIS = ['ski-glide', 'ski-carve', 'ski-scrape', 'ski-powder', 'ski-chatter'];
 type Bus = 'sfx' | 'ambience' | 'music';
 const BUS_OF: Record<string, Bus> = { resort: 'ambience', alpine: 'ambience', menu: 'music' };
 
 export class Audio {
   ctx: AudioContext | null = null;
   private buf = new Map<string, AudioBuffer>();
-  private loops = new Map<string, { src: AudioBufferSourceNode; gain: GainNode }>();
+  private starts = new Map<string, number>();
+  private taken = new Map<string, string>();
+  private loops = new Map<string, { src: AudioBufferSourceNode; gain: GainNode; tone: BiquadFilterNode | null }>();
   private master!: GainNode;
   private game!: GainNode;        // effets et ambiance : coupés pendant la pause
   private buses = {} as Record<Bus, GainNode>;
@@ -21,7 +28,7 @@ export class Audio {
   }
 
   private async doInit() {
-    this.ctx = new AudioContext();
+    this.ctx = new AudioContext({ latencyHint: 'interactive' });
     this.master = this.ctx.createGain();
     const comp = this.ctx.createDynamicsCompressor();
     this.master.connect(comp); comp.connect(this.ctx.destination);
@@ -31,10 +38,11 @@ export class Audio {
     await Promise.all(FILES.map(async f => {
       try {
         const r = await fetch(`audio/${f}.mp3`);
-        this.buf.set(f, await this.ctx!.decodeAudioData(await r.arrayBuffer()));
+        const b = await this.ctx!.decodeAudioData(await r.arrayBuffer());
+        this.starts.set(f, this.attack(b)); this.buf.set(f, b);
       } catch { /* son absent */ }
     }));
-    for (const f of ['wind', 'carve', 'powder', 'glide', 'chairlift', 'draglift', 'resort', 'alpine', 'menu']) this.loop(f);
+    for (const f of [...SKIS, 'wind', 'chairlift', 'draglift', 'resort', 'alpine', 'menu']) this.loop(f);
   }
 
   applyVolumes() {
@@ -50,28 +58,51 @@ export class Audio {
     this.game.gain.setTargetAtTime(p ? 0 : 1, this.ctx.currentTime, 0.06);
   }
 
+  /** Début réel du son : le MP3 et certains enregistrements commencent par un silence. */
+  private attack(b: AudioBuffer) {
+    const d = b.getChannelData(0); let peak = 0;
+    for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+    const at = d.findIndex(x => Math.abs(x) > peak * 0.08);
+    return Math.max(0, at / b.sampleRate - 0.002);
+  }
+
+  /** Avance à donner à un bruit pour qu'il s'entende quand l'image s'affiche (casque sans fil compris). */
+  get lead() { const c = this.ctx; return c ? Math.min(0.25, Math.max(0, (c.outputLatency || c.baseLatency || 0) - 1 / 60)) : 0; }
+
   private bus(name: string) { return this.buses[BUS_OF[name] ?? 'sfx']; }
 
   private loop(name: string) {
     const b = this.buf.get(name); if (!b || !this.ctx) return;
     const src = this.ctx.createBufferSource(); src.buffer = b; src.loop = true;
+    if (SKIS.includes(name)) { src.loopStart = 0.06; src.loopEnd = b.duration - 0.06; }
     const gain = this.ctx.createGain(); gain.gain.value = 0;
-    src.connect(gain); gain.connect(this.bus(name)); src.start(0, Math.random() * b.duration);
-    this.loops.set(name, { src, gain });
+    const tone = SKIS.includes(name) ? this.ctx.createBiquadFilter() : null;
+    if (tone) { tone.type = 'lowpass'; tone.frequency.value = 16000; tone.Q.value = 0.3; src.connect(tone); tone.connect(gain); } else src.connect(gain);
+    gain.connect(this.bus(name)); src.start(0, Math.random() * b.duration);
+    this.loops.set(name, { src, gain, tone });
   }
 
-  set(name: string, vol: number, rate = 1, smooth = 0.12) {
+  set(name: string, vol: number, rate = 1, smooth = 0.12, tone = 0) {
     const l = this.loops.get(name); if (!l || !this.ctx) return;
     const t = this.ctx.currentTime;
     l.gain.gain.setTargetAtTime(Math.max(0, vol), t, smooth);
     l.src.playbackRate.setTargetAtTime(rate, t, smooth);
+    if (tone && l.tone) l.tone.frequency.setTargetAtTime(tone, t, smooth);
   }
 
-  play(name: string, vol = 1, rate = 1) {
+  /** `pan` : -1 gauche .. 1 droite ; `after` : délai avant l'attaque du son (s). */
+  play(name: string, vol = 1, rate = 1, pan = 0, after = 0) {
+    const takes = TAKES[name];
+    if (takes) {
+      const others = takes.filter(t => t !== this.taken.get(name)), pick = others[Math.floor(Math.random() * others.length)];
+      this.taken.set(name, pick); name = pick;
+    }
     const b = this.buf.get(name); if (!b || !this.ctx) return;
     const src = this.ctx.createBufferSource(); src.buffer = b; src.playbackRate.value = rate;
     const g = this.ctx.createGain(); g.gain.value = vol;
-    src.connect(g); g.connect(this.bus(name)); src.start();
+    src.connect(g);
+    if (pan && this.ctx.createStereoPanner) { const p = this.ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); p.connect(this.bus(name)); } else g.connect(this.bus(name));
+    src.start(this.ctx.currentTime + after, this.starts.get(name) ?? 0);
   }
 
   // ---- sons de synthèse : pas, verre, service
