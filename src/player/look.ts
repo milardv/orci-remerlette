@@ -1,7 +1,7 @@
 /** Apparence d'un skieur : une suite de petits numéros, tenue en une courte chaîne pour le stockage et le réseau. */
 export const PALETTE = ['#f3f6f7', '#a9b4bd', '#333c45', '#15181c', '#223c63', '#1f6fd1', '#1f9fc4', '#1fc7b6', '#2f9e4f', '#a8e21a', '#6b7042', '#ffc21a',
-  '#e8f52a', '#ff7a1a', '#e02a1c', '#7b1c2b', '#ff5fa8', '#e0259c', '#7a3cc4', '#b9a5ea', '#d9c6a0', '#7a5234', '#c58f4e', '#ff9d8a'];
-export const COLOR_NAMES = ['Blanc', 'Gris', 'Anthracite', 'Noir', 'Marine', 'Bleu', 'Glacier', 'Turquoise', 'Vert', 'Vert fluo', 'Olive', 'Jaune', 'Jaune fluo', 'Orange', 'Rouge', 'Bordeaux', 'Rose', 'Fuchsia', 'Violet', 'Lavande', 'Beige', 'Marron', 'Bois', 'Saumon'];
+  '#e8f52a', '#ff7a1a', '#e02a1c', '#7b1c2b', '#ff5fa8', '#e0259c', '#7a3cc4', '#b9a5ea', '#d9c6a0', '#7a5234', '#c58f4e', '#ff9d8a', '#d98412'];
+export const COLOR_NAMES = ['Blanc', 'Gris', 'Anthracite', 'Noir', 'Marine', 'Bleu', 'Glacier', 'Turquoise', 'Vert', 'Vert fluo', 'Olive', 'Jaune', 'Jaune fluo', 'Orange', 'Rouge', 'Bordeaux', 'Rose', 'Fuchsia', 'Violet', 'Lavande', 'Beige', 'Marron', 'Bois', 'Saumon', 'Ocre'];
 export const SKINS = ['#f3cfb3', '#e4b18b', '#cd9468', '#a66d43', '#7a4a2b', '#4f2f1d'];
 export const HAIRS = ['#17120f', '#3b2417', '#6d4426', '#a9713a', '#dcb573', '#b5472a', '#9a9ea3', '#ece9e2', '#e0259c', '#1f9fc4'];
 
@@ -16,12 +16,12 @@ export const SECTIONS: { id: string; label: string; slots: Slot[] }[] = [
     pick('body', 'Morphologie', ['Homme', 'Femme']), tint('skin', 'Peau', 'skin'), pick('hair', 'Coiffure', ['Courte', 'Longue', 'Queue de cheval', 'Nuque longue', 'Tresses', 'Rasée']),
     tint('hairColor', 'Couleur des cheveux', 'hair'), pick('beard', 'Barbe', ['Aucune', 'Moustache', 'Barbe'])] },
   { id: 'top', label: 'Haut', slots: [
-    pick('top', 'Modèle', ['Veste freeride', 'Doudoune', 'Pull ou combi', 'Débardeur']), pick('topMotif', 'Motif', ['Freeride', 'Uni', 'Rétro 80', 'Jacquard', 'Rayures', 'Course', 'Moniteur', 'Damier', 'Camouflage', 'Survêtement', 'Léopard', 'Brasier', 'Paillettes', 'Squelette', 'Voie lactée', 'Or']),
+    pick('top', 'Modèle', ['Veste freeride', 'Doudoune', 'Pull ou combi', 'Débardeur']), pick('topMotif', 'Motif', ['Freeride', 'Uni', 'Rétro 80', 'Jacquard', 'Rayures', 'Course', 'Moniteur', 'Damier', 'Camouflage', 'Survêtement', 'Léopard', 'Brasier', 'Paillettes', 'Squelette', 'Voie lactée', 'Or', 'Bicolore']),
     tint('top1', 'Couleur principale'), tint('top2', 'Deuxième couleur'), tint('top3', 'Détails')] },
   { id: 'bottom', label: 'Bas', slots: [
     pick('bottom', 'Modèle', ['Pantalon ample', 'Fuseau', 'Short']), pick('bottomMotif', 'Motif', ['Renforts', 'Uni', 'Bande latérale', 'Damier', 'Camouflage', 'Jean', 'Léopard', 'Brasier', 'Paillettes', 'Squelette', 'Voie lactée', 'Or']), tint('bottom1', 'Couleur principale'), tint('bottom2', 'Deuxième couleur')] },
   { id: 'extras', label: 'Accessoires', slots: [
-    pick('hat', 'Tête', ['Casque', 'Bonnet à pompon', 'Bob', 'Bandeau', 'Casquette', 'Rien']), tint('hat1', 'Couleur'), tint('hat2', 'Deuxième couleur'),
+    pick('hat', 'Tête', ['Casque', 'Bonnet à pompon', 'Bob', 'Bandeau', 'Casquette', 'Rien', 'Bonnet']), tint('hat1', 'Couleur'), tint('hat2', 'Deuxième couleur'),
     pick('eyes', 'Yeux', ['Masque', 'Lunettes de soleil', 'Lunettes rondes', 'Rien']), tint('eyes1', 'Reflet du verre'),
     pick('back', 'Bagage', ['Sac à dos', 'Banane', 'Rien']), tint('back1', 'Couleur du bagage'), pick('neck', 'Cou et buste', ['Rien', 'Écharpe', 'Dossard']), tint('neck1', 'Couleur')] },
   { id: 'boots', label: 'Chaussures', slots: [pick('boots', 'Modèle', ['Quatre crochets', 'Entrée arrière', 'Cuir à lacets']), tint('boots1', 'Coque'), tint('boots2', 'Boucles')] },
@@ -56,4 +56,9 @@ export const STYLES: { name: string; note: string; set: Look }[] = [
   { name: 'Moniteur', note: 'Tout en rouge', set: { top: 0, topMotif: 6, top1: 14, top2: 0, top3: 4, bottom: 0, bottomMotif: 2, bottom1: 14, bottom2: 0, hat: 1, hat1: 14, hat2: 0, eyes: 1, eyes1: 5, back: 1, back1: 4, neck: 0, boots: 0, boots1: 0, boots2: 14, ski: 3, skiMotif: 0, ski1: 14, ski2: 0, beard: 0 } },
   { name: 'Course', note: 'Combinaison et dossard', set: { top: 2, topMotif: 5, top1: 5, top2: 0, top3: 14, bottom: 1, bottomMotif: 2, bottom1: 5, bottom2: 14, hat: 0, hat1: 5, hat2: 0, eyes: 0, eyes1: 5, back: 2, neck: 2, neck1: 14, boots: 0, boots1: 3, boots2: 14, ski: 3, skiMotif: 4, ski1: 14, ski2: 0, beard: 0 } },
   { name: 'Après-ski', note: 'Doudoune et grosse écharpe', set: { top: 1, topMotif: 1, top1: 20, top2: 21, top3: 0, bottom: 1, bottomMotif: 1, bottom1: 3, bottom2: 3, hat: 1, hat1: 0, hat2: 20, eyes: 1, eyes1: 21, back: 2, back1: 21, neck: 1, neck1: 0, boots: 1, boots1: 0, boots2: 20, ski: 0, skiMotif: 0, ski1: 0, ski2: 20, beard: 0 } },
+  // d'après les images de ses films, sans les marques
+  { name: 'Candide · Forêt', note: 'Candide Thovex, 2015 : ocre et skis vert fluo', set: { top: 0, topMotif: 1, top1: 24, top2: 24, top3: 11, bottom: 0, bottomMotif: 1, bottom1: 4, bottom2: 4, hat: 6, hat1: 3, hat2: 3, eyes: 0, eyes1: 13, back: 2, neck: 0, boots: 0, boots1: 3, boots2: 2, ski: 1, skiMotif: 0, ski1: 9, ski2: 9 } },
+  { name: 'Candide · Chamonix', note: 'Candide Thovex, 2010 : bleu, jaune et dossard', set: { top: 0, topMotif: 16, top1: 5, top2: 11, top3: 1, bottom: 0, bottomMotif: 1, bottom1: 5, bottom2: 5, hat: 0, hat1: 10, hat2: 3, eyes: 0, eyes1: 13, back: 0, back1: 3, neck: 2, neck1: 14, boots: 0, boots1: 3, boots2: 0, ski: 1, skiMotif: 0, ski1: 3, ski2: 7 } },
+  { name: 'Candide · Muraille', note: 'Candide Thovex sur la Grande Muraille : blanc et noir', set: { top: 0, topMotif: 1, top1: 0, top2: 0, top3: 1, bottom: 0, bottomMotif: 1, bottom1: 3, bottom2: 3, hat: 6, hat1: 3, hat2: 3, eyes: 0, eyes1: 14, back: 2, neck: 0, boots: 0, boots1: 3, boots2: 2, ski: 1, skiMotif: 0, ski1: 0, ski2: 3 } },
+  { name: 'Camile Ricou', note: 'Hommage au fondateur de la station, façon 1962', set: { top: 2, topMotif: 1, top1: 4, top2: 14, top3: 0, bottom: 1, bottomMotif: 1, bottom1: 2, bottom2: 2, hat: 6, hat1: 14, hat2: 0, eyes: 2, eyes1: 21, back: 2, neck: 0, boots: 2, boots1: 21, boots2: 20, ski: 2, skiMotif: 2, ski1: 22, ski2: 14 } },
 ];

@@ -6,7 +6,7 @@ import { HAIRS, PALETTE, SKINS, type Look } from './look';
 const UNIT = 1 / 8192;
 const TOPS = ['TopVeste', 'TopDoudoune', 'TopAjuste', 'TopDebardeur'], BOTTOMS = ['BasLarge', 'BasFuseau', 'BasShort'];
 const HAIRDOS = ['HairCourt', 'HairLong', 'HairQueue', 'HairNuque', 'HairTresses', ''], BEARDS = ['', 'BeardMoustache', 'BeardBarbe'];
-const HATS = ['HatCasque', 'HatBonnet', 'HatBob', 'HatBandeau', 'HatCasquette', ''], EYES = ['EyesMasque', 'EyesSoleil', 'EyesRondes', ''];
+const HATS = ['HatCasque', 'HatBonnet', 'HatBob', 'HatBandeau', 'HatCasquette', '', 'HatBonnet'], EYES = ['EyesMasque', 'EyesSoleil', 'EyesRondes', ''];
 const BOOTS = ['BootsModerne', 'BootsRetro', 'BootsCuir'], SKIS = ['SkisPiste', 'SkisFreeride', 'SkisDroits', 'SkisCourse'];
 
 /** Pièces du modèle à porter, par emplacement. */
@@ -97,7 +97,11 @@ const PAINT: Record<string, string> = {
       c = mix(c, uC, max(neck, max(arm * over(0.09 - t), (1.0 - arm) * over(y - 1.445 + ax * 0.12))));
     } else if (uMotif == 7) { vec2 k = vec2(around, y) / 0.062; c = mix(uA, uB, over(sin(k.x * 3.1416) * sin(k.y * 3.1416)) * over(y - 1.13 + 0.3 * arm)); c = mix(c, uC, neck); }
     else if (uMotif == 8) c = camo(vRest);
-    else if (uMotif > 9) {
+    else if (uMotif == 16) {
+      // une manche et le bas du buste dans la deuxième couleur
+      c = mix(uA, uB, max(arm * step(0.0, vRest.x), (1.0 - arm) * over(1.04 - y + 0.12 * vRest.x)) * (1.0 - neck));
+      c = mix(c, uC, (1.0 - arm) * line(y - 1.055 - 0.12 * vRest.x, 0.015));
+    } else if (uMotif > 9) {
       float back = 1.0 - front, rib = line(fract((y - 0.35 * ax + 0.02) / 0.052) - 0.5, 0.17) * over(0.155 - ax) * over(ax - 0.022) * over(y - 1.13 - 0.45 * max(ax - 0.05, 0.0)) * over(1.43 - y - 0.4 * ax);
       float spine = line(ax, 0.013) * max(back, over(y - 1.2)) * over(1.45 - y) * max(step(0.25, fract(y / 0.026)), front * over(y - 1.2)), hipb = line(length(vec2(ax - 0.075, y - 0.985)) - 0.045, 0.014);
       float collar = line(y - 1.445 + ax * 0.12, 0.011) * over(ax - 0.02), joint = exp(-pow((t - 0.27) / 0.03, 2.0)) + exp(-pow((t - 0.03) / 0.035, 2.0)) + exp(-pow((t - 0.52) / 0.025, 2.0));
@@ -149,6 +153,7 @@ const PAINT: Record<string, string> = {
   Chaussettes: `vec3 c = mix(uA, uB, line(vRest.y - 0.41, 0.006) + line(vRest.y - 0.385, 0.006)); rough = 0.95; c *= 0.85 + 0.15 * step(0.4, fract(atan(vRest.x - sign(vRest.x) * 0.12, vRest.z) * 9.0));`,
   Casque: `float low = over(1.744 - vRest.y + 0.3 * max(vRest.z, 0.0)); vec3 c = mix(uA, uB, max(low, line(vRest.x, 0.0085) * step(1.8, vRest.y) * step(vRest.z, 0.05))); rough = mix(0.3, 0.75, low);`,
   Bonnet: /* glsl */`
+    if (uMotif == 1 && vPaint.a > 0.5) discard;   // sans pompon
     vec2 g = vec2(atan(vRest.x, vRest.z) * 0.1, vRest.y) / 0.0075; float d = step(0.5, fract(g.x / 4.0)) * step(0.5, fract(g.y / 3.0));
     vec3 c = mix(mix(uA, uB, d * line(vRest.y - 1.825, 0.016)), uB, max(vPaint.b, vPaint.a)); c *= 0.78 + 0.22 * knit(g); rough = 0.96;`,
   Bob: `vec3 c = mix(uA, uB, line(vRest.y - 1.797, 0.008)); c *= 0.94 + 0.12 * grain(vRest); c = mix(c, uB, line(length(vRest.xz + vec2(0.0, 0.012)) - 0.15, 0.003)); rough = 0.9;`,
@@ -201,7 +206,8 @@ function dyes(kind: string, l: Look): [THREE.Color, THREE.Color, THREE.Color, nu
     case 'Cheveux': return [new THREE.Color(HAIRS[l.hairColor]), none, none, 0];
     case 'Gants': return [c(2).multiplyScalar(0.6), c(l.top2), none, 0];
     case 'Chaussettes': return [c(0), c(l.top2), none, 0];
-    case 'Casque': case 'Bonnet': case 'Bob': case 'Casquette': return [c(l.hat1), c(l.hat2), none, 0];
+    case 'Bonnet': return [c(l.hat1), c(l.hat2), none, l.hat === 6 ? 1 : 0];
+    case 'Casque': case 'Bob': case 'Casquette': return [c(l.hat1), c(l.hat2), none, 0];
     case 'Monture': return [c(l.eyes1), l.eyes === 2 ? c(22) : c(3), none, l.eyes];
     case 'Ecran': case 'Verre': return [c(l.eyes1), none, none, 0];
     case 'Sac': case 'Sangles': return [c(l.back1), c(l.back1 === 4 ? 2 : 4), none, 0];
@@ -214,7 +220,7 @@ function dyes(kind: string, l: Look): [THREE.Color, THREE.Color, THREE.Color, nu
 }
 
 /** Hauteur où un couvre-chef coupe les cheveux. */
-const CUT = [1.706, 1.757, 1.784, 9, 1.772, 9];
+const CUT = [1.706, 1.757, 1.784, 9, 1.772, 9, 1.757];
 
 export function material(kind: string, l: Look, shade: THREE.IUniform<number>, own?: THREE.Color) {
   const m = new THREE.MeshStandardMaterial({ name: kind }), [a, b, c, motif] = dyes(kind, l);

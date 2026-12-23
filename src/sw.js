@@ -37,7 +37,8 @@ self.addEventListener('fetch', e => {
     e.respondWith((async () => {
       const cache = await caches.open(CACHE);
       try {
-        const r = await fetch(request);
+        // sans passer par la copie du navigateur, gardée dix minutes
+        const r = await fetch(request, { cache: 'no-cache' });
         if (r.ok) e.waitUntil(cache.put(root, r.clone()));
         return r;
       } catch { return await cache.match(root) ?? Response.error(); }

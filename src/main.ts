@@ -57,6 +57,7 @@ import { Form, type Cue } from './player/form';
 import { Compass } from './ui/compass';
 import { TOUCH, UPRIGHT, stayFull, TouchPad, type PadMode } from './ui/touch';
 import { installable } from './ui/install';
+import { Updates } from './ui/update';
 import { COLORS, type Local } from './net/friends';
 import { put } from './ui/dom';
 import { PisteMap } from './ui/map';
@@ -111,7 +112,7 @@ class Game {
   town!: THREE.Group; private fronts!: Awaited<ReturnType<typeof village>>['fronts']; chalet!: Chalet; visit!: Visit; rocks!: Rocks; relief: Map3D | null = null;
   snow!: SnowCover; tracks!: SnowTracks;
   private victims!: Victims;
-  crew!: Crew; private lounge!: Lounge; private tandem!: Tandem; private pad: TouchPad | null = null; private promptKey = ''; private partyFrom: State = 'menu';
+  crew!: Crew; private updates?: Updates; private lounge!: Lounge; private tandem!: Tandem; private pad: TouchPad | null = null; private promptKey = ''; private partyFrom: State = 'menu';
   private profile!: Profile; private profileFrom: State = 'menu';
   private courses!: Course[]; private race!: Race; private track!: Track; private raceUi!: RaceBoard; private raceFrom: State = 'menu'; private lining = false;
   private lift = 0;               // hauteur des skis dans la couche de neige
@@ -305,6 +306,7 @@ class Game {
     }
     this.bindPrompt();
     installable($<HTMLButtonElement>('install'), $('install-how'));
+    this.updates = new Updates([$<HTMLButtonElement>('update'), $<HTMLButtonElement>('pause-update')], () => this.state === 'menu' && this.crew.party.status === 'off', () => this.career.save(true));
     this.buildStarts();
     this.bindUI();
     $('loading').classList.add('hidden');
@@ -898,6 +900,7 @@ class Game {
     this.audio.setPaused(s !== 'play' && this.under !== 'menu');
     if (s === 'map') this.openMap();
     if (s === 'menu' || s === 'party') this.lounge?.lobby.refresh();
+    if (s === 'menu') this.updates?.settle();
   }
 
   /** En pause, le skieur est recentré dans la place laissée par le menu. */

@@ -73,6 +73,10 @@ Les navigateurs se parlent directement (WebRTC, `src/net/`), sans serveur de jeu
 
 Le menu indique combien de joueurs sont connectés et propose de rejoindre les parties ouvertes. Une partie est « ouverte à tous » par défaut : son code, le nom de l'hôte et le nombre de joueurs sont alors visibles de tous ; décocher la case la rend privée, et rien n'est envoyé. Le service `serveur/` garde cette liste en mémoire seulement (route `/presence`), sans elle le jeu marche normalement.
 
+## Mises à jour
+
+À l'ouverture, la page est toujours demandée au réseau ; la copie hors connexion ne sert que sans réseau. Un jeu resté ouvert ou rappelé de l'arrière-plan compare sa version à celle en ligne (`src/ui/update.ts`) : il se recharge seul au menu, et propose « Mettre le jeu à jour » dans la pause sinon.
+
 ## Récompenses
 
 Chaque grade offre une récompense (`src/player/prizes.ts`) : tenues à motif réservé, station de Serre-Eyraud, neige dorée ou arc-en-ciel. L'onglet « À débloquer » montre les étapes, le nombre de succès manquants et les figures à gagner.
