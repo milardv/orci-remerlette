@@ -22,6 +22,8 @@ export class Gesture {
   open = false;
   /** Rotation demandée à cette image. */
   spin: Spin | null = null;
+  /** Côté où elle part : 1 vers la gauche, -1 vers la droite. */
+  side = 1;
   /** Pose tenue. */
   style: Style | null = null;
   private hold: { t: number; thumb: boolean; swiped: boolean; steady: boolean } | null = null;
@@ -54,7 +56,7 @@ export class Gesture {
 
     if (!sk.airborne) {
       this.open = false; this.style = this.hold = null;
-      if (dir >= 0) { this.early = SPIN_DIRS[dir]; this.earlyFor = EARLY; }
+      if (dir >= 0) { this.early = SPIN_DIRS[dir]; this.earlyFor = EARLY; this.turn(dir); }
       else if ((this.earlyFor -= dt) <= 0) this.early = null;
       return;
     }
@@ -68,13 +70,13 @@ export class Gesture {
     const h = this.hold;
     if (dir >= 0) {
       if (h && !h.thumb) { this.style = STYLE_DIRS[dir]; h.t = HOLD; }
-      else this.ask(SPIN_DIRS[dir], sk, tricks);
+      else { this.turn(dir); this.ask(SPIN_DIRS[dir], sk, tricks); }
     }
     if (!h) return;
     if (h.thumb && !h.swiped && Math.hypot(thumb.x, thumb.y) > SWIPE) {
       const d = dirOf(thumb.x, thumb.y);
       if (this.style) this.style = STYLE_DIRS[d];
-      else { h.swiped = h.steady = true; h.t = -HOLD; this.ask(SPIN_DIRS[d], sk, tricks); }
+      else { h.swiped = h.steady = true; h.t = -HOLD; this.turn(d); this.ask(SPIN_DIRS[d], sk, tricks); }
     }
     if (h.thumb ? thumb.on : inp.down('jump')) {
       h.t += dt;
@@ -87,6 +89,9 @@ export class Gesture {
       this.hold = this.style = null;
     }
   }
+
+  /** La figure part du côté où on la demande ; vers le haut ou le bas, elle garde le dernier. */
+  private turn(dir: number) { if (dir % 4) this.side = dir < 4 ? -1 : 1; }
 
   /** Un appui déjà utilisé ne prépare pas de saut avant d'être relâché. */
   swallow() { this.spent = true; }

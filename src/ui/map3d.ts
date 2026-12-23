@@ -9,8 +9,8 @@ import { RESTAURANT, type PisteMap } from './map';
 const RELIEF = 1.3;                       // relief légèrement accentué, comme sur un plan peint
 const { clamp, lerp } = THREE.MathUtils;
 
-export type Destination = { lift: LiftRuntime } | { restaurant: true } | { jump: true } | { serre: true } | { friend: Friend } | { run: Piste };
-interface Label { el: HTMLElement; at: THREE.Vector3; rank: number; go?: Destination; w: number; h: number; hidden: boolean; far: number; }
+export type Destination = { lift: LiftRuntime } | { restaurant: true } | { jump: true } | { line: true } | { serre: true } | { friend: Friend } | { run: Piste };
+interface Label { el: HTMLElement; at: THREE.Vector3; rank: number; go?: Destination; w: number; h: number; hidden: boolean; far: number; drift?: [number, number]; }
 
 /** Carte du domaine en relief, plein écran : glisser pour se déplacer, clic droit pour tourner, molette pour zoomer. */
 export class Map3D {
@@ -30,7 +30,7 @@ export class Map3D {
   private tick = 0;
   private site: { x: number; z: number };
 
-  constructor(private L: Loaded, private lifts: LiftRuntime[], map: PisteMap, buildings: THREE.Object3D[], chalet: Chalet, jump: THREE.Vector3, sun: THREE.Vector3, private view: HTMLElement, private layer: HTMLElement) {
+  constructor(private L: Loaded, private lifts: LiftRuntime[], map: PisteMap, buildings: THREE.Object3D[], chalet: Chalet, jump: THREE.Vector3, line: { x: number; y: number; z: number }, sun: THREE.Vector3, private view: HTMLElement, private layer: HTMLElement) {
     const { scene } = this, hf = L.near;
     scene.background = new THREE.Color(0x9fbad6);
     scene.fog = new THREE.Fog(0x9fbad6, 9000, 21000);
@@ -106,6 +106,8 @@ export class Map3D {
     this.me = new THREE.Mesh(new THREE.ConeGeometry(26, 74, 4).rotateX(Math.PI / 2).scale(1, 0.4, 1), new THREE.MeshStandardMaterial({ color: 0xff5a1f, emissive: 0x7a2200, roughness: 0.6 }));
     scene.add(this.me);
     this.label('food jump', 'Le Grand Saut', 'Quatre secondes en l\'air', this.v.set(jump.x + 100, jump.y + 30, jump.z).clone(), 1, { jump: true }, 12000);
+    // écartée de sa face à mesure qu'on s'éloigne, sinon les noms voisins la recouvrent
+    this.label('food jump', 'La Grande Ligne', 'Sept passages engagés', this.v.set(line.x, line.y + 20, line.z).clone(), 0, { line: true }, 30000).drift = [0.046, 0.094];
     this.meLabel = this.label('me', 'Vous êtes ici', '', new THREE.Vector3(), 0, undefined, 60000);
     this.drone = this.label('me', 'Drone', '', new THREE.Vector3(), 0, undefined, 60000);
     const go = document.createElement('button'); go.textContent = 'Rejoindre';
@@ -403,7 +405,7 @@ export class Map3D {
     }
     for (const l of this.labels.sort((a, b) => a.rank - b.rank)) {
       if (!l.w) { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; }
-      const d = eye.distanceTo(l.at), p = this.v.copy(l.at).project(this.camera);
+      const d = eye.distanceTo(l.at), p = this.v.copy(l.at); if (l.drift) { p.x += l.drift[0] * d; p.y += l.drift[1] * d; } p.project(this.camera);
       if (check) l.hidden = !this.clear(l.at, eye);
       const x = (p.x + 1) / 2 * width, y = (1 - p.y) / 2 * height, below = l === this.meLabel;
       const box = below ? [x - l.w / 2 - 4, y, x + l.w / 2 + 4, y + l.h + 4] : [x - l.w / 2 - 4, y - l.h - 4, x + l.w / 2 + 4, y];

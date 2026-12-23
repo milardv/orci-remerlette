@@ -252,9 +252,10 @@ export class SnowCover {
           + 0.24 * smoothstep(side, 0.55, 1) - (1 - side) * (0.06 + 0.42 * smoothstep(slope, 0.22, 0.5));
         cover = THREE.MathUtils.lerp(depth, worn, smoothstep(-edge[k], 0, 3));
       }
+      const bare = clear(world(ix), world(iz));
+      if (bare > 0) cover = Math.max(cover, smoothstep(bare, 0.004, 0.045) * (0.56 + (wide(u, v) - 0.5) * 0.3));
       map[k * 4] = clamp(cover, 0, 1) * 255;
       map[k * 4 + 1] = clamp(edge[k] / (EDGE * 2) + 0.5, 0, 1) * 255;
-      const bare = clear(world(ix), world(iz));
       map[k * 4 + 2] = 255 * (1 - bare);
       // bit réservé : relief à ombrer d'après le terrain modifié
       if (bare > 0) map[k * 4 + 3] |= 8;

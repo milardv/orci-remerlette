@@ -9,7 +9,7 @@ const KEY = 'om.persos', MAX = 12;
 /** Chiffres d'un skieur ; tous ne font que monter. Ordre fixe pour le réseau : ajouter à la fin. */
 const ZERO = {
   time: 0, distance: 0, drop: 0, speed: 0, air: 0, height: 0, tricks: 0, combo: 0, best: 0, points: 0, falls: 0, botched: 0, shaky: 0, trees: 0, crashes: 0, tumble: 0,
-  rides: 0, perfect: 0, lost: 0, powder: 0, beers: 0, flights: 0, mates: 0, shared: 0, races: 0, wins: 0,
+  rides: 0, perfect: 0, lost: 0, powder: 0, beers: 0, flights: 0, mates: 0, shared: 0, races: 0, wins: 0, passes: 0, lines: 0,
 };
 export type Stats = typeof ZERO;
 export const STAT_KEYS = Object.keys(ZERO) as (keyof Stats)[];

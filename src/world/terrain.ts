@@ -294,7 +294,13 @@ void main() {`)
             * (1.0 - smoothstep(11.0, 15.0, lateral));
           wn = normalize(mix(wn, faceNormal, park));
           int code = int(texelFetch(uSnowMap, ivec2(tuv * vec2(textureSize(uSnowMap, 0))), 0).a * 255.0 + 0.5);
-          if ((code & 8) != 0 && park <= 0.0) wn = reliefNormal(vWP.xz);
+          float steepness = nt.z * 1.8;
+          if ((code & 8) != 0 && park <= 0.0) {
+            // relief façonné : chargé de neige, la roche d'origine ne ressort plus
+            float loaded = smoothstep(0.004, 0.045, 1.0 - texture(uSnowMap, tuv).b);
+            wn = reliefNormal(vWP.xz);
+            steepness = mix(steepness, (1.0 - wn.y) * 0.9, loaded); gSp.b *= 1.0 - loaded; gSp.a *= 1.0 - loaded;
+          }
           vec3 gFlat = wn;
           gSp.r = max(gSp.r, park);
 ${relief}
@@ -332,7 +338,7 @@ ${relief}
           gSunVis = mix(li.r, 1.0, 0.0) * uSunVis;
           gAO = mix(0.55, 1.0, li.g);
           float rough;
-          vec3 alb = snowAlbedo(vWP, gSp, texture(uOrtho, tuv).rgb, nt.z * 1.8, dist, ${light ? 'noise(vWP.xz * 0.045), lump.b, 0.0' : 'fbm(vWP.xz * 0.045), noise(vWP.xz * 0.6), noise(vWP.xz * vec2(0.08, 0.5))'}, rough);
+          vec3 alb = snowAlbedo(vWP, gSp, texture(uOrtho, tuv).rgb, steepness, dist, ${light ? 'noise(vWP.xz * 0.045), lump.b, 0.0' : 'fbm(vWP.xz * 0.045), noise(vWP.xz * 0.6), noise(vWP.xz * vec2(0.08, 0.5))'}, rough);
           if (park > 0.0 && lateral < 5.0) {
             vec3 along = vWP.x - uMarkers.xyz - lateral * 0.58;
             vec3 chevrons = min(abs(along - 2.5), abs(along - 5.0));

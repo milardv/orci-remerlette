@@ -32,7 +32,7 @@ export class Path {
   }
   at(s: number, out = new THREE.Vector3(), dir?: THREE.Vector3, cable?: number[]) {
     s = Math.max(0, Math.min(this.length, s));
-    let i = 1; while (i < this.cum.length - 1 && this.cum[i] < s) i++;
+    let i = 1, end = this.cum.length - 1; while (i < end) { const mid = (i + end) >> 1; if (this.cum[mid] < s) i = mid + 1; else end = mid; }
     const a = this.pts[i - 1], b = this.pts[i], t = (s - this.cum[i - 1]) / Math.max(1e-6, this.cum[i] - this.cum[i - 1]);
     out.lerpVectors(a, b, t);
     if (cable) out.y = THREE.MathUtils.lerp(cable[i - 1], cable[i], t);

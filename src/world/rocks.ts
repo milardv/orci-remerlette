@@ -29,7 +29,7 @@ export class Rocks {
   private radius: number; private light: boolean;
   private uniforms = { uFocus: { value: new THREE.Vector3() }, uNear: { value: 0 } };
 
-  constructor(private L: Loaded, models: Map<string, THREE.BufferGeometry>, quality: number) {
+  constructor(private L: Loaded, private models: Map<string, THREE.BufferGeometry>, quality: number) {
     const t = L.rocks; this.count = t.length / STRIDE;
     this.light = !quality;
     this.radius = quality > 1 ? 105 : quality > 0 ? 75 : 30;
@@ -67,18 +67,35 @@ export class Rocks {
     }
   }
 
+  /** Blocs posés à la main, toujours détaillés. */
+  place(list: { m: THREE.Matrix4; kind: number }[]) {
+    const mat = this.fixed ??= this.material(false, this.light, true);
+    return Array.from({ length: MODELS }, (_, k) => list.filter(b => b.kind === k)).flatMap((own, k) => {
+      if (!own.length) return [];
+      const mesh = new THREE.InstancedMesh(this.models.get('Roche' + k)!, mat, own.length);
+      own.forEach((b, i) => mesh.setMatrixAt(i, b.m)); mesh.castShadow = mesh.receiveShadow = true;
+      return [mesh];
+    });
+  }
+  /** Volume de roche sur mesure, dans la même matière. */
+  carve(geometry: THREE.BufferGeometry) {
+    const mesh = new THREE.InstancedMesh(geometry, this.fixed ??= this.material(false, this.light, true), 1);
+    mesh.setMatrixAt(0, new THREE.Matrix4()); mesh.castShadow = mesh.receiveShadow = true; return mesh;
+  }
+  private fixed?: THREE.Material;
+
   private key(x: number, z: number) { return (Math.floor((x + 6000) / CELL) << 16) | Math.floor((z + 6000) / CELL); }
 
-  private material(far: boolean, light: boolean) {
+  private material(far: boolean, light: boolean, fixed = false) {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94 });
-    mat.customProgramCacheKey = () => 'rocher' + far;
+    mat.customProgramCacheKey = () => 'rocher' + far + fixed;
     mat.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, this.uniforms, { uGrit, uLightT: { value: this.L.tex.light }, uHalf: { value: this.L.near.half } });
       sh.vertexShader = 'uniform vec3 uFocus; uniform float uNear; varying vec3 vRock, vPlace;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
         vec4 spot = instanceMatrix * vec4(0., 0., 0., 1.);
         vPlace = (instanceMatrix * vec4(transformed, 1.)).xyz;
         vRock = position * length(instanceMatrix[0].xyz);
-        ${far ? 'if (distance(spot.xz, uFocus.xz) < uNear) gl_Position = vec4(0., 0., -2., 1.);' : 'if (distance(spot.xz, uFocus.xz) >= uNear) gl_Position = vec4(0., 0., -2., 1.);'}`);
+        ${fixed ? '' : far ? 'if (distance(spot.xz, uFocus.xz) < uNear) gl_Position = vec4(0., 0., -2., 1.);' : 'if (distance(spot.xz, uFocus.xz) >= uNear) gl_Position = vec4(0., 0., -2., 1.);'}`);
       sh.fragmentShader = `uniform sampler2D uLightT; uniform float uHalf; varying vec3 vRock, vPlace;
         ${NOISE_GLSL}
         float weather(vec3 p, vec3 n, float f) {

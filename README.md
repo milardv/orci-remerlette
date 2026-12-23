@@ -69,6 +69,12 @@ Les navigateurs se parlent directement (WebRTC, `src/net/`), sans serveur de jeu
 
 À côté de la piste Manrouse (menu **Skier**, ou étiquette du plan). Lancé en schuss, il donne environ quatre secondes de vol. `src/world/bigair.ts` façonne l'élan, le tremplin et la réception.
 
+## La Grande Ligne
+
+Un kilomètre de hors-piste sous le Drouvet, de 2 648 à 2 290 m (menu **Skier**, ou étiquette du plan) : corniche, couloir, grotte, paroi, grand vide, dameuse et barrière. Chaque passage rapporte des points ; les sept d'affilée donnent un chrono et un succès. Tracé, profil et décor sont dans `src/world/line.ts`, qui façonne le relief et écarte les arbres et rochers gênants ; le bandeau est dans `src/ui/passes.ts`.
+
+La vue « Dans le masque » (touche C) montre la descente à travers un masque de ski (`src/ui/goggles.ts`).
+
 ## Joueurs et parties en ligne
 
 Le menu indique combien de joueurs sont connectés et propose de rejoindre les parties ouvertes. Une partie est « ouverte à tous » par défaut : son code, le nom de l'hôte et le nombre de joueurs sont alors visibles de tous ; décocher la case la rend privée, et rien n'est envoyé. Le service `serveur/` garde cette liste en mémoire seulement (route `/presence`), sans elle le jeu marche normalement.
@@ -198,6 +204,8 @@ En qualité légère (celle des téléphones), les matières perdent leurs refle
 Quand un téléphone peine, le jeu baisse d'abord la netteté, puis raccourcit les distances d'affichage, et ne passe à 30 images qu'en dernier. La netteté trouvée est gardée pour la partie suivante. « Afficher les performances », dans les options graphiques, donne la cadence, la pire image, le temps de calcul et la puce graphique : une capture de cette ligne suffit pour savoir ce qui freine un appareil.
 
 Les loggias et fenêtres du village sont triées une par une (`Fronts` dans `village.ts`) : détaillées de près, allégées plus loin, simples panneaux au-delà. Un téléphone qui peine en qualité équilibrée ou élevée repasse en légère au lancement suivant.
+
+L'image est dessinée à la finesse que l'appareil tient, puis agrandie avec un filtre net (`src/display.ts`) ; textes et boutons restent à pleine définition. Tout rendu à l'écran passe par `display.render()`. Un décor immobile à plusieurs matières doit passer par `sortMaterials()` et `singlePass()` (`matte.ts`), qui évitent des changements d'état inutiles.
 
 Essayé sans gain mesurable, donc absent : ne calculer les détails de la neige que de près, écarter ce qui passe derrière une crête, découper les anneaux de neige en relief. Le coût restant est celui des pixels de neige.
 

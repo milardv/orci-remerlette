@@ -12,11 +12,13 @@ export interface SkiEnv {
   snow?(x: number, z: number): number;             // épaisseur de la couche et de ses bosses sous les skis (m)
   /** Réception préparée : tolérance multipliée. */
   soft?(x: number, z: number): number;
+  deep?(x: number, z: number): number;             // neige profonde qui retient, 0..1
   groomed(x: number, z: number): number;           // 0 hors piste (poudreuse) .. 1 damé
   obstacle(p: THREE.Vector3, r: number): THREE.Vector3 | null; // normale de sortie si collision
 }
 
 const G = 9.81, MASS = 82, RHO = 0.98;
+const DEEP = 0.0075;           // résistance de la neige profonde (1/m)
 const R_SIDECUT = 15;          // rayon de taille des skis (m)
 const AHEAD = 0.4, LEGS = 0.6;  // rupture de pente : temps observé devant soi (s), creux que les jambes absorbent (m)
 const SHARP = 2;               // le relief relevé d'avion arrondit les ruptures de pente : on les accentue
@@ -114,7 +116,8 @@ export class Skier {
       if (above < -0.06) return false;
     }
     if (above < LEGS + 0.1 * this.tuckAmt) return false;
-    v.y = rise + kick + (SHARP - 1) * Math.max(0, gap) / AHEAD;
+    // au bord d'une barre le sol manque de plusieurs mètres : l'élan reste celui d'une bosse
+    v.y = rise + kick + Math.min(2.5, (SHARP - 1) * Math.max(0, gap) / AHEAD);
     return true;
   }
 
@@ -262,6 +265,7 @@ export class Skier {
     mu += this.powder * (0.03 + 0.09 * Math.max(0, 1 - speed / 15));
     if (Math.abs(vs) > 0.05) a.addScaledVector(s, -Math.sign(vs) * mu * N);
     else if (a.dot(s) * a.dot(s) < (0.06 * N) ** 2) a.addScaledVector(s, -a.dot(s));   // adhérence statique
+    const thick = this.env.deep?.(p.x, p.z) ?? 0; if (thick > 0) a.addScaledVector(v, -DEEP * thick * speed);
     // chasse-neige à basse vitesse
     if (inp.brake && speed <= 2.5) a.addScaledVector(v, -2.2 / Math.max(speed, 0.4));
     // poussée simultanée sur les bâtons : chaque poussée coûte de l'énergie ; fatigué, on pousse moins fort et moins vite

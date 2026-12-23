@@ -54,10 +54,38 @@ export function medal(f: Feat, part: number, got: boolean, hue = hueOf(f.group))
   return `<svg class="medal" viewBox="0 0 100 100" aria-hidden="true" fill="${ink}">${back}${face}</svg>`;
 }
 
-/** Écusson d'un grade : flocon à six branches qui s'enrichit de grade en grade. */
+/** Étoile à cinq branches ; `side` ne garde que les facettes à l'ombre. */
+const star = (x: number, y: number, r: number, side = false) => {
+  const at = (k: number) => { const a = k * Math.PI / 5, d = k % 2 ? r * 0.46 : r; return `${(x + d * Math.sin(a)).toFixed(1)} ${(y - d * Math.cos(a)).toFixed(1)}`; };
+  return side ? [0, 2, 4, 6, 8].map(k => `M${x} ${y}L${at(k)}L${at(k + 1)}z`).join('') : `M${Array.from({ length: 10 }, (_, k) => at(k)).join('L')}z`;
+};
+const turned = (count: number, d: string) => Array.from({ length: count }, (_, k) => `<path d="${d}" transform="rotate(${k * 360 / count} 50 50)"/>`).join('');
+const twice = (body: string) => body + `<g transform="matrix(-1 0 0 1 100 0)">${body}</g>`;
+
+/** Un emblème par grade : teinte, puis dessin à trois tons (`c` couleur, `d` sombre, `l` clair). */
+const EMBLEMS: [string, (c: string, d: string, l: string) => string][] = [
+  // Débutant : les skis en chasse-neige
+  ['#9fb2c4', (c, d, l) => `<circle cx="50" cy="50" r="45" fill="${c}"/>${twice(`<path d="M45 20L25 76" stroke="${d}" stroke-width="11" stroke-linecap="round"/><path d="M38.500 38.500l-6 17" stroke="${l}" stroke-width="4.500" stroke-linecap="round"/>`)}`],
+  // Ourson
+  ['#c98f5f', (c, d, l) => `${twice(`<circle cx="22" cy="25" r="17" fill="${c}"/><circle cx="23" cy="26" r="8" fill="${d}"/>`)}<ellipse cx="50" cy="55" rx="42" ry="39" fill="${c}"/><ellipse cx="50" cy="70" rx="21" ry="17" fill="${l}"/>${twice(`<circle cx="33" cy="47" r="5.500" fill="${d}"/>`)}<path d="M41 61h18l-9 10z" fill="${d}" stroke="${d}" stroke-width="4" stroke-linejoin="round"/>`],
+  // Flocon : le cristal seul
+  ['#7fd4ff', (c, _, l) => `<g fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="${c}" stroke-width="11">${turned(6, 'M50 50V8M50 27L37 14M50 27L63 14')}</g><g stroke="${l}" stroke-width="3.500">${turned(6, 'M50 50V10')}</g></g>`],
+  // Première, deuxième, troisième étoile : autant d'étoiles, trois formes
+  ['#35d07f', (c, d) => `<path d="M50 3l41 12v36c0 25-19 39-41 46C28 90 9 76 9 51V15z" fill="${c}"/><path d="${star(50, 50, 31)}" fill="${d}"/>`],
+  ['#2f8dff', (c, d) => `<path d="M50 2l48 48-48 48L2 50z" fill="${c}" stroke="${c}" stroke-width="3" stroke-linejoin="round"/><path d="${star(30, 51, 19)}${star(70, 51, 19)}" fill="${d}"/>`],
+  ['#ff4d6d', (c, d) => `<path d="M50 9L95 89H5z" fill="${c}" stroke="${c}" stroke-width="9" stroke-linejoin="round"/><path d="${star(50, 41, 16)}${star(29, 74, 16)}${star(71, 74, 16)}" fill="${d}"/>`],
+  // Étoile de bronze : médaille au ruban
+  ['#d08a54', (c, d, l) => `<path d="M24 2h20l8 26H34zM76 2H56l-8 26h18z" fill="${l}"/><circle cx="50" cy="62" r="36" fill="${c}"/><circle cx="50" cy="62" r="30" fill="none" stroke="${d}" stroke-width="2.500"/><path d="${star(50, 63, 24)}" fill="${d}"/>`],
+  // Étoile d'or : l'étoile à facettes, entourée d'éclats
+  ['#ffd021', (c, d, l) => `<g stroke="${l}" stroke-width="6" stroke-linecap="round">${turned(5, 'M50 95V84')}</g><path d="${star(50, 50, 49)}" fill="${c}" stroke="${c}" stroke-width="3" stroke-linejoin="round"/><path d="${star(50, 50, 47, true)}" fill="${d}" fill-opacity="0.32"/>`],
+  // Chamois d'or : cornes crochues et bandeau sombre
+  ['#ffb31a', (c, d, l) => `${twice(`<path d="M42 40C43 22 40 6 29 6c-7 0-9 7-5 11" fill="none" stroke="${c}" stroke-width="8" stroke-linecap="round"/><path d="M34 45C22 32 10 33 5 37c5 11 16 17 29 16z" fill="${c}"/>`)}<path d="M29 43q21-14 42 0L65 72q-3 25-15 25T35 72z" fill="${l}"/>${twice(`<path d="M36 41l7 34" stroke="${d}" stroke-width="9" stroke-linecap="round"/>`)}<path d="M43 85h14l-7 8z" fill="${d}" stroke="${d}" stroke-width="3" stroke-linejoin="round"/>`],
+  // Légende : le soleil derrière le Drouvet
+  ['#ff6a2b', (c, d, l) => `<g stroke="${c}" stroke-width="7" stroke-linecap="round"><path d="M50 4v8M22 12l5 7M78 12l-5 7M5 36l8 3M95 36l-8 3"/></g><circle cx="50" cy="48" r="29" fill="${c}"/><path d="M2 92L36 40l14 20 12-14 36 46z" fill="${d}" stroke="${l}" stroke-width="3" stroke-linejoin="round"/><path d="M36 40L22 62l8-3 6 7 7-8 5 1zM62 46L51 60l9-1 5 6 7-6z" fill="${l}"/>`],
+];
+
+/** Écusson d'un grade ; à gagner, le même dessin en filigrane dans sa teinte. */
 export function crest(i: number, on: boolean) {
-  const hue = ['#9fb2c4', '#c98f5f', '#7fd4ff', '#35d07f', '#29b6ff', '#ff5277', '#d9935b', '#ffd021', '#ffb31a', '#ff7a2e'][i] ?? '#ffd021', ink = on ? '#0c1520' : 'rgba(244,247,250,0.4)';
-  const twig = `M50 50V24${i > 0 ? 'M50 36l-7-7M50 36l7-7' : ''}${i > 2 ? 'M50 44l-6-6M50 44l6-6' : ''}`, arms = [0, 60, 120, 180, 240, 300].map(a => `<path d="${twig}" transform="rotate(${a} 50 50)"/>`).join('');
-  return `<svg class="crest" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 3l40.700 23.500v47L50 97 9.300 73.500v-47z" fill="${on ? hue : 'rgba(255,255,255,0.05)'}" stroke="${on ? 'none' : 'rgba(255,255,255,0.18)'}" stroke-width="3" stroke-linejoin="round"/>`
-    + `<g fill="none" stroke="${ink}" stroke-width="${i > 5 ? 5.5 : 5}" stroke-linecap="round" stroke-linejoin="round">${arms}</g>${i > 6 ? `<circle cx="50" cy="50" r="7" fill="${ink}"/>` : ''}</svg>`;
+  const [hue, draw] = EMBLEMS[i] ?? EMBLEMS[EMBLEMS.length - 1], mix = (k: number) => `color-mix(in srgb, ${hue} ${k}%, #152231)`;
+  return `<svg class="crest" viewBox="0 0 100 100" aria-hidden="true">${on ? draw(hue, '#0c1520', '#fff6e6') : draw(mix(34), mix(74), mix(56))}</svg>`;
 }

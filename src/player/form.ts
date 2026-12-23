@@ -25,6 +25,8 @@ class Stick {
  */
 export class Form {
   flex = 0.2; lean = 0; twist = 0; gaze = 0; wedge = 0; shake = 0; chatter = 0; spread = 0;
+  /** Appel d'un saut : ramassé bras derrière, buste armé à l'opposé du virage, bras lancés, puis choc encaissé. */
+  load = 0; coil = 0; toss = 0; absorb = 0;
   readonly sticks = [new Stick(), new Stick()];      // droite, gauche
   readonly cues: Cue[] = [];
   /** Pointes qui viennent de toucher la neige. */
@@ -39,6 +41,7 @@ export class Form {
   private cue(beat: Beat, force: number, side = 0, after = 0) { this.cues.push({ beat, force: clamp(force, 0, 1), side, after: Math.max(0, after) }); }
 
   private reset(sk: Skier) {
+    this.load = this.coil = this.toss = this.absorb = 0;
     this.lean = this.leanV = this.twist = this.gaze = this.wedge = this.shake = this.chatter = this.spread = 0;
     this.turn = this.rest = this.edge = this.skidding = this.squash = this.squashV = this.air = this.phase = this.stepped = 0;
     this.armed = this.announced = false; this.airborne = sk.airborne; this.flex = sk.crouch; this.speed = sk.speed; this.vel.copy(sk.vel);
@@ -70,6 +73,13 @@ export class Form {
     this.gaze = ease(this.gaze, skew * 0.85 - (ground ? sk.edge : 0) * 0.32, 9);
     this.spread = ease(this.spread, ground ? Math.min(1, sk.skid) : 0, 12);
     this.wedge = ease(this.wedge, ground && inp.brake && v > 0.15 && v <= 2.6 && Math.abs(skew) < 0.6 ? 1 : 0, 9);
+
+    // ----- appel : les bras reculent pendant que les jambes se chargent, puis montent avec la détente
+    const lip = ground && v > 6 && !!sk.env.lip?.(sk.pos, sk.vel), charged = Math.max(sk.jumpCharge, lip ? 1 : 0);
+    this.load = ease(this.load, ground ? charged : 0, ground ? 9 : 22);
+    this.coil = ease(this.coil, ground && charged > 0.15 && Math.abs(inp.steer) > 0.3 ? Math.sign(inp.steer) * 0.5 * charged : 0, ground ? 8 : 16);
+    this.toss = ease(this.toss, sk.airborne && !sk.lifted && sk.airTime < 0.26 ? 1 : 0, sk.airborne && sk.airTime < 0.26 ? 24 : 6);
+    this.absorb = ease(this.absorb, ground ? Math.min(1, sk.landed * (1.2 + 1.8 * sk.impact)) : 0, 14);
 
     // ----- changement de carre, puis la carre mord
     const steer = Math.abs(inp.aim) > 0.3 ? Math.sign(inp.aim) : 0;
@@ -108,7 +118,7 @@ export class Form {
     this.squash = clamp(this.squash + this.squashV * dt, -0.14, 0.4);
     const load = ground ? sk.carveLoad : 0;
     const swinging = this.sticks.some(s => s.state === 'swing') && !poling && !sk.stepping ? 0.08 : 0;
-    const want = 0.13 + Math.abs(sk.edge) * 0.2 + load * 0.34 + this.spread * 0.26 + this.wedge * 0.2 + sk.landed * (0.8 + sk.impact * 1.6) + sk.jumpCharge * 0.6 - swinging;
+    const want = 0.13 + Math.abs(sk.edge) * 0.2 + load * 0.34 + this.spread * 0.26 + this.wedge * 0.2 + sk.landed * (0.8 + sk.impact * 1.6) + Math.max(sk.jumpCharge, this.load * 0.8) * 0.6 - swinging;
     this.flex = ground ? ease(this.flex, clamp(want, 0.02, 1), 13) : sk.popped > 0.12 ? ease(this.flex, 0.02, 24) : ease(this.flex, sk.crouch, 12);
     this.chatter = ground ? Math.min(1, ss(v, 14, 27) * (0.4 + 0.6 * load) * firm + sk.skid * ss(v, 5, 14) * 0.5 * firm) : 0;
     this.phase = (this.phase + dt * TAU * RATTLE * this.rattle(v)) % TAU;

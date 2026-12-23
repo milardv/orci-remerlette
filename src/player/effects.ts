@@ -49,6 +49,8 @@ export class Effects {
   private airMat: THREE.LineBasicMaterial;
 
   private snowMat: THREE.PointsMaterial;
+  /** Grains à la bonne taille quand la scène est calculée moins fine que l'écran. */
+  fine(ratio: number) { this.snowMat.size = 0.3 * ratio; }
   /** Couleur de la neige soulevée : récompense choisie, vide pour de la neige. */
   dye = ''; private arc = { value: 0 };
 
