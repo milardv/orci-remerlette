@@ -27,8 +27,11 @@ export function feats(lifts: { name: string; label: string }[], runs: string[]):
     stat('b9000', 'Figures', 'best', 9000, 'On en parlera au bar', 'Marque 9 000 points en un saut', 'pts'),
     stat('a15', 'Figures', 'air', 1.5, 'Décollage', 'Reste 1,5 s en l\'air', 's'),
     stat('a25', 'Figures', 'air', 2.5, 'Permis de voler', 'Reste 2,5 s en l\'air', 's'),
+    stat('a35', 'Figures', 'air', 3.5, 'Vue sur la vallée', 'Reste 3,5 s en l\'air : va voir le Grand Saut', 's'),
     stat('h4', 'Figures', 'height', 4, 'Premier étage', 'Saute à 4 m de haut', 'm'),
     stat('h8', 'Figures', 'height', 8, 'Troisième étage', 'Saute à 8 m de haut', 'm'),
+    stat('h15', 'Figures', 'height', 15, 'Cinquième étage', 'Saute à 15 m de haut', 'm'),
+    stat('b15000', 'Figures', 'best', 15000, 'Légende du Grand Saut', 'Marque 15 000 points en un saut', 'pts'),
     ...FIGURE_IDS.filter(id => FIGURES[id].fun).map((id): Feat => ({ id: 'x-' + id, group: 'Figures', title: FIGURES[id].name, note: `${FIGURES[id].note}. À réussir une fois`, goal: 1, value: s => s.figures[id] ?? 0 })),
     { id: 'tout', group: 'Figures', title: 'Répertoire complet', note: 'Réussis chaque figure au moins une fois', goal: FIGURE_IDS.length, value: s => FIGURE_IDS.filter(id => s.figures[id]).length },
 

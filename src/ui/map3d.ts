@@ -9,7 +9,7 @@ import { RESTAURANT, type PisteMap } from './map';
 const RELIEF = 1.3;                       // relief légèrement accentué, comme sur un plan peint
 const { clamp, lerp } = THREE.MathUtils;
 
-export type Destination = { lift: LiftRuntime } | { restaurant: true } | { friend: Friend } | { run: Piste };
+export type Destination = { lift: LiftRuntime } | { restaurant: true } | { jump: true } | { serre: true } | { friend: Friend } | { run: Piste };
 interface Label { el: HTMLElement; at: THREE.Vector3; rank: number; go?: Destination; w: number; h: number; hidden: boolean; far: number; }
 
 /** Carte du domaine en relief, plein écran : glisser pour se déplacer, clic droit pour tourner, molette pour zoomer. */
@@ -30,7 +30,7 @@ export class Map3D {
   private tick = 0;
   private site: { x: number; z: number };
 
-  constructor(private L: Loaded, private lifts: LiftRuntime[], map: PisteMap, buildings: THREE.Object3D[], chalet: Chalet, sun: THREE.Vector3, private view: HTMLElement, private layer: HTMLElement) {
+  constructor(private L: Loaded, private lifts: LiftRuntime[], map: PisteMap, buildings: THREE.Object3D[], chalet: Chalet, jump: THREE.Vector3, sun: THREE.Vector3, private view: HTMLElement, private layer: HTMLElement) {
     const { scene } = this, hf = L.near;
     scene.background = new THREE.Color(0x9fbad6);
     scene.fog = new THREE.Fog(0x9fbad6, 9000, 21000);
@@ -93,7 +93,8 @@ export class Map3D {
     this.tip.className = 'tip off'; layer.append(this.tip);
     for (const k of L.world.peaks) if (Math.abs(k.x) < hf.half && Math.abs(k.z) < hf.half)
       this.label('peak', k.name, k.ele ? `${Math.round(k.ele).toLocaleString('fr-FR')} m` : '', this.v.set(k.x, this.y(k.x, k.z) + 40, k.z).clone(), 4, undefined, 14000);
-    for (const k of L.world.places) if (Math.abs(k.x) < hf.half && Math.abs(k.z) < hf.half)
+    for (const k of L.world.places) if (k.name === 'Serre-Eyraud') this.serre = this.label('food serre', k.name, ' ', this.v.set(k.x, this.y(k.x, k.z) + 60, k.z).clone(), 0, { serre: true }, 30000);
+    else if (Math.abs(k.x) < hf.half && Math.abs(k.z) < hf.half)
       this.label('place', k.name, '', this.v.set(k.x, this.y(k.x, k.z) + 60, k.z).clone(), k.name.includes('Merlette') ? 1 : 6, undefined, k.name.includes('Merlette') ? 16000 : 5000);
 
     // le restaurant, agrandi comme une vignette posée sur le relief
@@ -104,6 +105,7 @@ export class Map3D {
 
     this.me = new THREE.Mesh(new THREE.ConeGeometry(26, 74, 4).rotateX(Math.PI / 2).scale(1, 0.4, 1), new THREE.MeshStandardMaterial({ color: 0xff5a1f, emissive: 0x7a2200, roughness: 0.6 }));
     scene.add(this.me);
+    this.label('food jump', 'Le Grand Saut', 'Quatre secondes en l\'air', this.v.set(jump.x + 100, jump.y + 30, jump.z).clone(), 1, { jump: true }, 12000);
     this.meLabel = this.label('me', 'Vous êtes ici', '', new THREE.Vector3(), 0, undefined, 60000);
     this.drone = this.label('me', 'Drone', '', new THREE.Vector3(), 0, undefined, 60000);
     const go = document.createElement('button'); go.textContent = 'Rejoindre';
@@ -111,6 +113,10 @@ export class Map3D {
     this.card.className = 'mate-card off'; this.card.append(document.createElement('b'), document.createElement('small'), go); layer.append(this.card);
     this.bind();
   }
+
+  private serre?: Label;
+  /** Ce qu'il reste à faire pour ouvrir Serre-Eyraud, vide une fois ouverte. */
+  lock(text: string) { const e = this.serre?.el; if (!e) return; e.classList.toggle('locked', !!text); e.querySelector('small')!.textContent = text || 'Station voisine, 1 995 m'; this.serre!.w = 0; }
 
   private pins = new Map<string, { label: Label; pin: THREE.Mesh; friend: Friend }>();
   private card = document.createElement('div'); private picked = '';

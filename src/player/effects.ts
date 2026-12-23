@@ -23,6 +23,9 @@ function sprite() {
 }
 
 /** Gerbes de neige sous les skis et traces laissées dans la neige. */
+/** Matériau non éclairé : compenser l'exposition. */
+const PLAIN = new THREE.Color(1.24, 1.27, 1.33);
+
 export class Effects {
   private pos = new Float32Array(N * 3);
   private vel = new Float32Array(N * 3);
@@ -45,16 +48,23 @@ export class Effects {
   private airGeo = new THREE.BufferGeometry();
   private airMat: THREE.LineBasicMaterial;
 
+  private snowMat: THREE.PointsMaterial;
+  /** Couleur de la neige soulevée : récompense choisie, vide pour de la neige. */
+  dye = ''; private arc = { value: 0 };
+
   constructor(scene: THREE.Scene, private hf: HeightField, private tracks: SnowTracks) {
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('alpha', new THREE.BufferAttribute(this.life, 1).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('grain', new THREE.BufferAttribute(this.grain, 1).setUsage(THREE.DynamicDrawUsage));
     const mat = new THREE.PointsMaterial({ size: 0.3, map: sprite(), transparent: true, depthWrite: false, sizeAttenuation: true });
-    mat.color.setRGB(1.24, 1.27, 1.33); // matériau non éclairé : compenser l'exposition
+    mat.color.copy(PLAIN); this.snowMat = mat;
     mat.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute float alpha, grain; varying float vA, vG, vR;\nvoid main() { vA = alpha; vG = grain; vR = float(gl_VertexID) * 2.4;')
         .replace('gl_PointSize = size;', 'gl_PointSize = size * grain * (0.6 + (1.0 - vA) * 1.6);');
-      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vA, vG, vR;\nvoid main() {')
+      sh.uniforms.uArc = this.arc;
+      // arc-en-ciel : la teinte avance d'un flocon au suivant
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'uniform float uArc; varying float vA, vG, vR;\nvoid main() {')
+        .replace('#include <color_fragment>', '#include <color_fragment>\nif (uArc > 0.5) diffuseColor.rgb *= mix(vec3(0.12), vec3(1.25), clamp(abs(fract(vR * 0.0028 + vec3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0));')
         // chaque bouffée tourne différemment ; les grains fins sont nets, les nuages translucides
         .replace('#include <map_particle_fragment>', `vec2 pc = gl_PointCoord - 0.5; float cr = cos(vR), sr = sin(vR);
           float puffA = texture2D(map, vec2(pc.x * cr - pc.y * sr, pc.x * sr + pc.y * cr) + 0.5).a;
@@ -127,6 +137,7 @@ export class Effects {
   }
 
   update(dt: number, sk: Skier, active: boolean) {
+    this.arc.value = this.dye === 'neige-arc' ? 1 : 0; if (this.dye === 'neige-or') this.snowMat.color.setRGB(1.6, 1.0, 0.16); else this.snowMat.color.copy(PLAIN);
     // gerbes
     const burst = active && sk.landed > 0 && !this.landing;
     this.landing = sk.landed > 0;

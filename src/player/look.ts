@@ -16,17 +16,17 @@ export const SECTIONS: { id: string; label: string; slots: Slot[] }[] = [
     pick('body', 'Morphologie', ['Homme', 'Femme']), tint('skin', 'Peau', 'skin'), pick('hair', 'Coiffure', ['Courte', 'Longue', 'Queue de cheval', 'Nuque longue', 'Tresses', 'Rasée']),
     tint('hairColor', 'Couleur des cheveux', 'hair'), pick('beard', 'Barbe', ['Aucune', 'Moustache', 'Barbe'])] },
   { id: 'top', label: 'Haut', slots: [
-    pick('top', 'Modèle', ['Veste freeride', 'Doudoune', 'Pull ou combi', 'Débardeur']), pick('topMotif', 'Motif', ['Freeride', 'Uni', 'Rétro 80', 'Jacquard', 'Rayures', 'Course', 'Moniteur', 'Damier', 'Camouflage', 'Survêtement']),
+    pick('top', 'Modèle', ['Veste freeride', 'Doudoune', 'Pull ou combi', 'Débardeur']), pick('topMotif', 'Motif', ['Freeride', 'Uni', 'Rétro 80', 'Jacquard', 'Rayures', 'Course', 'Moniteur', 'Damier', 'Camouflage', 'Survêtement', 'Léopard', 'Brasier', 'Paillettes', 'Squelette', 'Voie lactée', 'Or']),
     tint('top1', 'Couleur principale'), tint('top2', 'Deuxième couleur'), tint('top3', 'Détails')] },
   { id: 'bottom', label: 'Bas', slots: [
-    pick('bottom', 'Modèle', ['Pantalon ample', 'Fuseau', 'Short']), pick('bottomMotif', 'Motif', ['Renforts', 'Uni', 'Bande latérale', 'Damier', 'Camouflage', 'Jean']), tint('bottom1', 'Couleur principale'), tint('bottom2', 'Deuxième couleur')] },
+    pick('bottom', 'Modèle', ['Pantalon ample', 'Fuseau', 'Short']), pick('bottomMotif', 'Motif', ['Renforts', 'Uni', 'Bande latérale', 'Damier', 'Camouflage', 'Jean', 'Léopard', 'Brasier', 'Paillettes', 'Squelette', 'Voie lactée', 'Or']), tint('bottom1', 'Couleur principale'), tint('bottom2', 'Deuxième couleur')] },
   { id: 'extras', label: 'Accessoires', slots: [
     pick('hat', 'Tête', ['Casque', 'Bonnet à pompon', 'Bob', 'Bandeau', 'Casquette', 'Rien']), tint('hat1', 'Couleur'), tint('hat2', 'Deuxième couleur'),
     pick('eyes', 'Yeux', ['Masque', 'Lunettes de soleil', 'Lunettes rondes', 'Rien']), tint('eyes1', 'Reflet du verre'),
     pick('back', 'Bagage', ['Sac à dos', 'Banane', 'Rien']), tint('back1', 'Couleur du bagage'), pick('neck', 'Cou et buste', ['Rien', 'Écharpe', 'Dossard']), tint('neck1', 'Couleur')] },
   { id: 'boots', label: 'Chaussures', slots: [pick('boots', 'Modèle', ['Quatre crochets', 'Entrée arrière', 'Cuir à lacets']), tint('boots1', 'Coque'), tint('boots2', 'Boucles')] },
   { id: 'skis', label: 'Skis', slots: [
-    pick('ski', 'Modèle', ['Piste', 'Freeride large', 'Longs et droits', 'Course']), pick('skiMotif', 'Décor', ['Bandes', 'Chevrons', 'Bois', 'Flammes', 'Damier', 'Éclairs']), tint('ski1', 'Couleur principale'), tint('ski2', 'Deuxième couleur')] },
+    pick('ski', 'Modèle', ['Piste', 'Freeride large', 'Longs et droits', 'Course']), pick('skiMotif', 'Décor', ['Bandes', 'Chevrons', 'Bois', 'Flammes', 'Damier', 'Éclairs', 'Léopard', 'Brasier', 'Paillettes', 'Squelette', 'Voie lactée', 'Or']), tint('ski1', 'Couleur principale'), tint('ski2', 'Deuxième couleur')] },
 ];
 const SLOTS = SECTIONS.flatMap(s => s.slots);
 const count = (s: Slot) => s.options?.length ?? (s.kind === 'skin' ? SKINS : s.kind === 'hair' ? HAIRS : PALETTE).length;

@@ -65,6 +65,18 @@ Les navigateurs se parlent directement (WebRTC, `src/net/`), sans serveur de jeu
 
 **Faire une course** (menu, pause ou écran des potes, dès qu'on est deux) : choisir une piste et le but, contre la montre ou score de figures ; les autres reçoivent l'invitation où qu'ils soient. Chevrons, fanions et arches marquent le tracé (`src/world/track.ts`), calculé pour 48 pistes dans `src/world/courses.ts`. Hors piste, 2,5 s de tolérance puis on est freiné ; R ramène sur le tracé. Après la première arrivée, les autres ont 45 s pour finir. En figures, le temps est limité et il faut avancer entre deux figures pour qu'elles comptent. Règles et messages : `src/net/race.ts` ; tous les joueurs doivent avoir la même version du jeu.
 
+## Le Grand Saut
+
+À côté de la piste Manrouse (menu **Skier**, ou étiquette du plan). Lancé en schuss, il donne environ quatre secondes de vol. `src/world/bigair.ts` façonne l'élan, le tremplin et la réception.
+
+## Joueurs et parties en ligne
+
+Le menu indique combien de joueurs sont connectés et propose de rejoindre les parties ouvertes. Une partie est « ouverte à tous » par défaut : son code, le nom de l'hôte et le nombre de joueurs sont alors visibles de tous ; décocher la case la rend privée, et rien n'est envoyé. Le service `serveur/` garde cette liste en mémoire seulement (route `/presence`), sans elle le jeu marche normalement.
+
+## Récompenses
+
+Chaque grade offre une récompense (`src/player/prizes.ts`) : tenues à motif réservé, station de Serre-Eyraud, neige dorée ou arc-en-ciel. L'onglet « À débloquer » montre les étapes, le nombre de succès manquants et les figures à gagner.
+
 ## Persos, succès et figures
 
 `src/player/career.ts` garde jusqu'à 12 persos dans le navigateur (`om.persos`) : tenue, chiffres, remontées, pistes, figures choisies. « Progrès et persos », au menu comme en pause, montre les stats (avec celles des potes de la partie), les succès, les figures et les persos. Un perso se reprend par son nom sur le même navigateur ; un lien ou un QR code, qui contient toute la sauvegarde, l'emporte sur un autre appareil.

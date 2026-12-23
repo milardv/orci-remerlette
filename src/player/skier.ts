@@ -10,6 +10,8 @@ export interface SkiEnv {
   lip?(position: THREE.Vector3, velocity: THREE.Vector3): boolean;
   hf: HeightField;
   snow?(x: number, z: number): number;             // épaisseur de la couche et de ses bosses sous les skis (m)
+  /** Réception préparée : tolérance multipliée. */
+  soft?(x: number, z: number): number;
   groomed(x: number, z: number): number;           // 0 hors piste (poudreuse) .. 1 damé
   obstacle(p: THREE.Vector3, r: number): THREE.Vector3 | null; // normale de sortie si collision
 }
@@ -174,7 +176,7 @@ export class Skier {
         const f = this.forward(this.tmp); const vh = Math.hypot(v.x, v.z) || 1;
         const align = Math.abs((f.x * v.x + f.z * v.z) / vh);
         // la poudreuse amortit ; un saut qui retombe dans la pente est doux, sur le plat il est dur
-        const tol = 1 + 0.4 * (1 - this.env.groomed(p.x, p.z));
+        const tol = (1 + 0.4 * (1 - this.env.groomed(p.x, p.z))) * (this.env.soft?.(p.x, p.z) ?? 1);
         this.impact = Math.min(1, impact / (9 * tol));
         if (this.airTime > 0.15) this.landed = 0.25 + this.impact * 0.3;
         if (impact > 12.5 * tol || (vh > 7 && align < 0.68 && this.airTime > 0.3)) this.crash();

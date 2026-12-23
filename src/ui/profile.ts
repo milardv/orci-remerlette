@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Avatar } from '../player/avatar';
 import { COLOR_NAMES, DEFAULT, HAIRS, PALETTE, SECTIONS, SKINS, STYLES, cleanLook, decode, encode, type Look } from '../player/look';
+import { PRIZES, RARE, gradeName } from '../player/prizes';
 import { cleanName } from '../net/party';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -23,6 +24,8 @@ export class Profile {
   onName: (name: string) => void = () => { };
   onClose: () => void = () => { };
   onClick: () => void = () => { };
+  /** Succès qui manquent pour une récompense, 0 si elle est gagnée. */
+  missing: (id: string) => number = () => 0;
   private avatar: Avatar | null = null;
   private tab = 'styles';
   private turn = 0.45; private spin = 0; private tilt = 0.05; private zoom = 1; private held = false; private t = 0;
@@ -59,6 +62,9 @@ export class Profile {
 
   /** Reprend la tenue enregistrée d'un autre perso. */
   wear() { this.look = decode(savedLook()); this.avatar?.dress(this.look); this.onLook(this.look); }
+
+  /** Enfile une tenue gagnée. */
+  put(set: Look) { this.apply(set); }
 
   /** Tourner le skieur en glissant, rapprocher à la molette ou à deux doigts. */
   private bindView() {
@@ -101,8 +107,9 @@ export class Profile {
     };
     if (this.tab === 'styles') {
       const list = el('div', 'look-styles');
-      STYLES.forEach((s, i) => {
-        const on = Object.entries(s.set).every(([k, v]) => this.look[k] === v), b = button('s' + i, on, 'look-style', () => this.apply(s.set));
+      const won = PRIZES.flatMap(p => p.set ? [{ name: p.name, note: this.missing(p.id) ? `Grade ${gradeName(p)}, encore ${this.missing(p.id)} succès` : p.note, set: p.set, left: this.missing(p.id) }] : []);
+      [...STYLES.map(s => ({ ...s, left: 0 })), ...won.sort((a, b) => a.left - b.left)].forEach((s, i) => {
+        const on = Object.entries(s.set).every(([k, v]) => this.look[k] === v), b = button('s' + i, on, 'look-style', () => this.apply(s.set)); (b as HTMLButtonElement).disabled = s.left > 0;
         const dots = el('i');
         for (const k of ['top1', 'bottom1', 'hat1', 'ski1']) { const d = el('u'); d.style.background = PALETTE[s.set[k] ?? 0]; dots.append(d); }
         b.append(el('b', '', s.name), el('small', '', s.note), dots); list.append(b);
@@ -115,6 +122,8 @@ export class Profile {
       row.setAttribute('role', 'group'); row.setAttribute('aria-label', slot.label);
       row.append(el('span', '', slot.label), set);
       values.forEach((v, i) => {
+        // les motifs des récompenses n'apparaissent qu'une fois gagnés
+        const rare = i - (RARE[slot.id] ?? 1e3), prize = rare < 0 ? undefined : PRIZES.filter(p => p.set)[rare]; if (prize && i !== now && this.missing(prize.id)) return;
         const b = button(slot.id + i, i === now, '', () => this.apply({ [slot.id]: i }));
         if (slot.kind === 'choice') b.textContent = v;
         else { b.style.setProperty('--c', v); b.title = slot.kind === 'color' ? COLOR_NAMES[i] : `${slot.label} ${i + 1}`; b.setAttribute('aria-label', b.title); }

@@ -55,7 +55,7 @@ export function updateTiles(camera: THREE.Vector3) {
   const k = sharp();
   for (const { o, c, radius, size, all } of items) {
     const d = c.distanceTo(camera) - radius; o.visible = d < size * REACH * k;
-    if (all) (o as THREE.InstancedMesh).count = Math.ceil(all * Math.min(1, DENSE * k / Math.max(1, d)));
+    if (all) (o as THREE.InstancedMesh).count = Math.ceil(all * Math.min(1, DENSE * Math.max(k, 0.5) / Math.max(1, d)));
   }
 }
 

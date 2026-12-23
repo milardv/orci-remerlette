@@ -37,7 +37,7 @@ export class Fall {
   private skis: Ski[] = [0, 1].map(() => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), spin: new THREE.Vector3(), free: false, rest: new THREE.Matrix4() }));
   private calm = 0; private rest = 0; private left = 0; private quiet = 0;
   private x = new THREE.Vector3(); private y = new THREE.Vector3(); private z = new THREE.Vector3();
-  private a = new THREE.Vector3(); private b = new THREE.Vector3(); private n = new THREE.Vector3(); private one = new THREE.Vector3(1, 1, 1);
+  private up0 = new THREE.Vector3(); private a = new THREE.Vector3(); private b = new THREE.Vector3(); private n = new THREE.Vector3(); private one = new THREE.Vector3(1, 1, 1);
   private q = new THREE.Quaternion(); private inv = new THREE.Quaternion(); private m = new THREE.Matrix4();
   private stance: Stance = { hip: new THREE.Vector3(0, HIP, 0), fwd: 0.1, twist: 0, side: 0, feet: [0, 1].map(() => ({ p: new THREE.Vector3(), q: new THREE.Quaternion() })) };
   private from: { pos: THREE.Vector3; rot: THREE.Quaternion; bones: THREE.Quaternion[]; places: THREE.Vector3[] } | null = null;
@@ -61,11 +61,11 @@ export class Fall {
     for (const i of [0, 1]) { dots[HAND + i].p.setFromMatrixPosition(avatar.grip(i)); dots[FOOT + i].p.setFromMatrixPosition(avatar.boot(i)); }
     this.way.copy(v).setY(0); if (this.way.lengthSq() < 0.5) sk.forward(this.way); this.way.normalize();
     // les pieds restent pris dans la neige, le buste part en avant
-    const axis = this.y.crossVectors(UP, this.way), turn = clamp(1.6 + speed * 0.3, 2, 8.5), side = (Math.random() - 0.5) * 2;
+    const axis = this.y.crossVectors(UP, this.way), turn = clamp(1.6 + speed * 0.27, 2, 7.5), side = (Math.random() - 0.5) * 2;
     const spin = this.z.copy(axis).multiplyScalar(turn).addScaledVector(UP, side * turn * 0.45).addScaledVector(this.way, (Math.random() - 0.5) * turn * 0.7);
     for (const d of dots) {
       d.v.crossVectors(spin, this.a.copy(d.p).sub(hip)).add(v); d.push = 0;
-      d.v.y += Math.min(2.6, 0.5 + speed * 0.09);
+      d.v.y += Math.min(1.1, 0.4 + speed * 0.035);
     }
     this.phase = 'tumble'; this.t = this.calm = this.rest = this.slide = 0; this.quiet = 0.12; this.released = this.clicked = false; this.from = null;
     this.force = clamp(speed / 20, 0.15, 1);
@@ -117,7 +117,9 @@ export class Fall {
   }
 
   private step() {
-    const { dots, env, links } = this, late = Math.max(0, this.t - 1.25);
+    const { dots, env, links } = this, late = Math.max(0, this.t - 1.25), powder = env.powder(this.center.x, this.center.z);
+    // le corps s'enfonce un peu dans la neige, davantage hors-piste
+    const sink = lerp(0.03, 0.1, powder), up = env.hf.normal(this.center.x, this.center.z, this.up0), before = this.rising(up);
     this.quiet -= H;
     for (const d of dots) { d.o.copy(d.p); d.v.y -= G * H; d.p.addScaledVector(d.v, H); d.push = 0; }
     for (let k = 0; k < 6; k++) {
@@ -130,27 +132,30 @@ export class Fall {
       }
       this.tie(FOOT, FOOT + 1, 0.2, 1.25); this.tie(HAND, HAND + 1, 0.16, 9);
       for (const d of dots) {
-        const deep = env.height(d.p.x, d.p.z) + d.r - d.p.y;
+        const deep = env.height(d.p.x, d.p.z) + d.r - sink - d.p.y;
         if (deep > 0) { d.p.y += deep; d.push += deep; }
       }
     }
-    const powder = env.powder(this.center.x, this.center.z);
-    let worst = 0, where: Dot | null = null;
+    let worst = 0, where: Dot | null = null, touching = false;
     dots.forEach((d, i) => {
       const vn0 = d.push > 0 ? d.v.dot(env.hf.normal(d.p.x, d.p.z, this.n)) : 0;
       d.v.copy(d.p).sub(d.o).divideScalar(H);
       if (d.push > 0) {
-        // la neige rend un peu du choc et retient ce qui frotte
-        const vn = d.v.dot(this.n), hard = Math.max(0, -vn0), back = hard > 1.8 ? hard * lerp(0.34, 0.12, powder) : 0;
+        // la neige absorbe presque tout le choc et retient ce qui frotte
+        touching = true;
+        const vn = d.v.dot(this.n), hard = Math.max(0, -vn0), back = hard > 1.8 ? hard * lerp(0.12, 0.03, powder) : 0;
         d.v.addScaledVector(this.n, back - vn);
         const tangent = this.a.copy(d.v).addScaledVector(this.n, -d.v.dot(this.n)), vt = tangent.length();
-        const mu = (i >= FOOT ? 0.62 : i >= HAND ? 0.5 : 0.36) + 0.25 * powder + late * 0.35;
+        const mu = (i >= FOOT ? 0.46 : i >= HAND ? 0.36 : 0.36) + 0.25 * powder + late * 0.35;
         if (vt > 0.001) d.v.addScaledVector(tangent, -Math.min(1, mu * (hard + back + G * H) / vt));
         if (i < HAND && hard > worst) { worst = hard; where = d; }
       }
       if (late > 0) d.v.multiplyScalar(1 - Math.min(0.5, late * 1.3) * H * 4);
       if (d.v.lengthSq() > 45 ** 2) d.v.setLength(45);
     });
+    // un pied ou une main qui accroche fait rouler le corps, sans le catapulter
+    const most = touching ? Math.max(before, lerp(0.7, 0.3, powder) + Math.min(0.9, worst * 0.09)) : before, extra = this.rising(up) - most;
+    if (extra > 0) for (const d of dots) d.v.addScaledVector(up, -extra);
     if (worst > 1.7 && this.quiet <= 0 && where) { this.quiet = 0.13; this.hits.push({ at: (where as Dot).p.clone(), force: clamp((worst - 1) / 7, 0.08, 1) }); }
     // arbre, rocher, mur
     const c = this.a.set(0, 0, 0); for (let i = 0; i < 4; i++) c.addScaledVector(dots[i].p, 0.25);
@@ -161,6 +166,12 @@ export class Fall {
       if (vn < -2) this.hits.push({ at: old.clone(), force: clamp(-vn / 9, 0.2, 1) });
     }
     this.skis.forEach((s, i) => { if (s.free) this.skid(s, powder, late, i); });
+  }
+
+  /** Vitesse d'ensemble du corps, membres compris, dans la direction `n`. */
+  private rising(n: THREE.Vector3) {
+    let v = 0, mass = 0; for (const d of this.dots) { v += d.v.dot(n) / d.w; mass += 1 / d.w; }
+    return v / mass;
   }
 
   /** Repère du bassin : x à gauche, y vers la tête, z devant. */

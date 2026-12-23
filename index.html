@@ -46,6 +46,12 @@
       <div class="install"><button id="install" type="button" hidden>Installer sur l'écran d'accueil</button><p id="install-how" hidden>Dans Safari : bouton Partager, puis « Sur l'écran d'accueil ».</p></div>
       <div class="menu-foot">Domaine 1 850 – 2 650 m · <span id="stat-pistes"></span> pistes · <span id="stat-lifts"></span> remontées</div>
     </div>
+    <section class="live" id="live" hidden>
+      <h2><i></i><span id="live-count"></span></h2>
+      <div id="live-list" class="rooms"></div>
+      <p id="live-none">Aucune partie ouverte pour l'instant.</p>
+      <button id="live-new" type="button">Ouvrir une partie</button>
+    </section>
     <div class="menu-panel hidden" id="panel-play">
       <h2>Point de départ</h2>
       <div id="starts" class="starts"></div>
@@ -161,14 +167,18 @@
 
   <div id="career" class="screen dim hidden">
     <div class="career-box">
-      <header>
-        <div class="career-who"><h2 id="career-name"></h2><p id="career-grade"></p></div>
-        <div class="career-level"><span id="career-next"></span><i><u id="career-fill"></u></i></div>
-        <button id="career-close" class="shut" type="button" aria-label="Fermer">×</button>
-      </header>
-      <nav id="career-tabs" class="opt-tabs"></nav>
-      <div id="career-body" class="career-body" tabindex="-1"></div>
+      <aside class="rank">
+        <div id="career-crest"></div>
+        <div class="rank-who"><h2 id="career-name"></h2><p id="career-grade"></p></div>
+        <div class="rank-next"><i><u id="career-fill"></u></i><span id="career-next"></span></div>
+        <ol id="career-ladder"></ol>
+      </aside>
+      <div class="career-main">
+        <header><nav id="career-tabs"></nav><button id="career-close" class="shut" type="button" aria-label="Fermer">×</button></header>
+        <div id="career-body" class="career-body" tabindex="-1"></div>
+      </div>
     </div>
+  </div>
   </div>
 
   <div id="party" class="screen dim hidden">
@@ -182,6 +192,7 @@
         <button id="party-new" type="button" class="link">Créer plutôt une nouvelle partie</button>
         <button type="button" class="link look-open">Habiller mon skieur</button>
         <p id="party-error" role="alert"></p>
+        <section id="party-rooms" hidden><h3>Parties ouvertes</h3><div id="party-rooms-list" class="rooms"></div></section>
       </form>
       <p id="party-wait" hidden>Connexion à la partie…</p>
       <div id="party-room" hidden>
@@ -196,6 +207,7 @@
         </div>
         <h3 id="party-count"></h3>
         <ul id="party-list"></ul>
+        <label class="party-open" id="party-open"><input id="party-listed" type="checkbox" /><span><b>Partie ouverte à tous</b><small>Elle s'affiche au menu des autres joueurs. Décoche pour ne garder que ceux qui ont le lien.</small></span></label>
         <div class="party-foot"><div class="party-send"><button id="party-done" type="button">C'est parti</button><button id="party-race" type="button" class="race-open" hidden>Faire une course</button><button id="party-chat" type="button" class="chat-open">Discussion <b class="unread" hidden></b></button></div><button type="button" class="link look-open">Habiller mon skieur</button><button id="party-leave" type="button" class="link">Quitter la partie</button></div>
       </div>
     </div>
@@ -229,7 +241,7 @@
 
   <div id="bigmap" class="screen hidden">
     <div id="map-view" class="map-view"><div id="map-tags"></div></div>
-    <div class="map-head"><h2>Plan du domaine</h2><p>Clique une remontée, une piste, un pote ou le restaurant pour t’y rendre<br><span class="by-mouse">Survole une piste pour voir son nom</span><span class="by-touch">Touche une piste pour voir son nom, encore une fois pour y aller</span></p></div>
+    <div class="map-head"><h2>Plan du domaine</h2><p>Clique une remontée, une piste, un pote, le Grand Saut ou le restaurant pour t’y rendre<br><span class="by-mouse">Survole une piste pour voir son nom</span><span class="by-touch">Touche une piste pour voir son nom, encore une fois pour y aller</span></p></div>
     <button id="map-close" class="map-close">Fermer <kbd>M</kbd></button>
     <div class="map-foot">
       <div id="map-legend" class="map-legend"></div>

@@ -22,7 +22,11 @@ interface Run {
   count: number;
 }
 
-export interface Neighbour { id: number; x: number; y: number; z: number; vx: number; vz: number; }
+/** `loose` : libre de tomber, ni tiré par une perche ni enfant de l'école. */
+export interface Neighbour { id: number; x: number; y: number; z: number; vx: number; vz: number; heading: number; jacket: number; coat: number; legs: number; loose: boolean; }
+
+/** Suites d'un choc : écart à la trajectoire prévue (m), vitesse de cet écart, temps perdu. */
+interface Knock { x: number; z: number; vx: number; vz: number; bx: number; bz: number; slow: number; age: number; sway: number; down: boolean; seen: number; }
 
 export class Crowd {
   readonly group = new THREE.Group();
@@ -45,6 +49,34 @@ export class Crowd {
   readonly around: Neighbour[] = [];
   private before = new Map<number, { x: number; z: number }>();
   private dt = 1 / 60;
+  private knocks = new Map<number, Knock>();
+  /** Retard pris sur l'horaire, rattrapé peu à peu (s). */
+  private lags = new Map<number, number>();
+  private towed = false;
+  /** Où en est le corps d'un skieur tombé ; rien une fois debout. */
+  fallen: (id: number) => THREE.Vector3 | undefined = () => undefined;
+
+  /** Un skieur est heurté : dévié et ralenti, ou à terre si `down`. */
+  strike(id: number, vx: number, vz: number, down: boolean) {
+    const old = this.knocks.get(id), side = Math.random() < 0.5 ? -1 : 1;
+    this.knocks.set(id, { x: old?.x ?? 0, z: old?.z ?? 0, vx, vz, bx: 0, bz: 0, slow: down ? 1 : Math.min(0.85, 0.25 + Math.hypot(vx, vz) * 0.14), age: 0, sway: side * Math.min(1, 0.3 + Math.hypot(vx, vz) * 0.2), down, seen: this.time });
+  }
+
+  /** Les écarts s'amortissent, puis chacun reprend sa trace. */
+  private settle(dt: number) {
+    if (dt <= 0) return;
+    for (const [id, lag] of this.lags) if (!this.knocks.has(id)) { if (lag <= 0.02) this.lags.delete(id); else this.lags.set(id, lag - dt * 0.12); }
+    for (const [id, k] of this.knocks) {
+      this.lags.set(id, (this.lags.get(id) ?? 0) + dt * k.slow);
+      if (k.down) {
+        const at = this.fallen(id); if (at) { k.x = at.x - k.bx; k.z = at.z - k.bz; k.seen = this.time; continue; }
+        k.down = false; k.age = 0; k.vx = k.vz = k.sway = 0;
+      }
+      k.age += dt; const grip = Math.exp(-dt * 2.4), back = Math.exp(-dt * 0.55 * THREE.MathUtils.smoothstep(k.age, 0.5, 2.5));
+      k.x = (k.x + k.vx * dt) * back; k.z = (k.z + k.vz * dt) * back; k.vx *= grip; k.vz *= grip; k.slow *= Math.exp(-dt * 0.9);
+      if ((k.age > 2 && Math.hypot(k.x, k.z) < 0.06 && k.slow < 0.03) || this.time - k.seen > 6) this.knocks.delete(id);
+    }
+  }
 
   constructor(private data: Loaded, private lifts: LiftSystem, private forest: Forest, private buildings: Buildings, private queues: Queues) {
     this.group.add(this.extras.group);
@@ -64,21 +96,30 @@ export class Crowd {
   }
 
   private person(heading: number, jacket: number, lean: number, child: boolean, seat: number, size: number, id: number, guide = false) {
+    const coat = child ? 4 : guide ? 1 : id % 4, legs = guide ? 1 : (id >> 2) % 4, k = this.knocks.get(id);
+    if (k) {
+      k.seen = this.time;
+      if (k.down) { k.bx = this.pos.x; k.bz = this.pos.z; return; }
+      this.pos.x += k.x; this.pos.z += k.z;
+      if (seat < 0.3) this.pos.y = this.data.near.height(this.pos.x, this.pos.z);
+      // bras écartés, il se rattrape d'une carre sur l'autre
+      const reel = k.sway * Math.exp(-k.age * 1.7); lean = THREE.MathUtils.clamp(lean + Math.cos(k.age * 9) * reel * 0.75, -0.8, 0.8); heading += Math.sin(k.age * 6) * reel * 0.55;
+    }
     if (this.people >= capacity || this.hidden(this.near)) return;
     this.people++;
     if (this.near < 16 && size > 0.6 && seat < 0.3) {
       const old = this.before.get(id), { x, y, z } = this.pos, k = old && this.dt > 0 ? 1 / this.dt : 0;
-      this.around.push({ id, x, y, z, vx: (x - (old?.x ?? x)) * k, vz: (z - (old?.z ?? z)) * k });
+      this.around.push({ id, x, y, z, vx: (x - (old?.x ?? x)) * k, vz: (z - (old?.z ?? z)) * k, heading, jacket, coat, legs, loose: !child && !this.towed && size > 0.95 });
     }
     this.root.position.copy(this.pos);
     this.root.scale.setScalar(size * (child ? 0.74 : 1));
     this.root.quaternion.setFromUnitVectors(up, this.normal).multiply(this.yaw.setFromAxisAngle(up, heading));
     this.root.updateMatrix();
-    this.extras.add(this.root.matrix, this.near, jacket, lean, seat, child ? 4 : guide ? 1 : id % 4, guide ? 1 : (id >> 2) % 4);
+    this.extras.add(this.root.matrix, this.near, jacket, lean, seat, coat, legs);
   }
 
-  private downhill(run: Run, along: number, lane: number, phase: number, jacket: number, member: number, focus: THREE.Vector3) {
-    const path = run.path;
+  private downhill(run: Run, planned: number, pace: number, lane: number, phase: number, jacket: number, member: number, focus: THREE.Vector3) {
+    const { path } = run, id = 1e6 + run.seed * 512 + Math.round(phase - run.seed) * 8 + member + 1, lag = this.lags.get(id), along = lag ? THREE.MathUtils.euclideanModulo(planned - lag * pace, path.length) : planned;
     path.at(along, this.pos);
     if (Math.abs(this.pos.x - focus.x) > 500 * this.far || Math.abs(this.pos.z - focus.z) > 500 * this.far) return;
     path.at(along + 5, this.dir).sub(path.at(along - 5, this.probe)).normalize();
@@ -94,7 +135,7 @@ export class Crowd {
     const angle = Math.atan2(this.dir.x, this.dir.z) + Math.cos(turn) * 0.34;
     const size = THREE.MathUtils.smoothstep(Math.min(along, path.length - along), 0, 7)
       * (1 - THREE.MathUtils.smoothstep(distance, 440 * this.far, 500 * this.far));
-    this.person(angle, jacket, Math.sin(turn) * (member >= 0 ? 0.22 : 0.56), member > 0, 0, size, 1e6 + run.seed * 512 + Math.round(phase - run.seed) * 8 + member + 1, member === 0);
+    this.person(angle, jacket, Math.sin(turn) * (member >= 0 ? 0.22 : 0.56), member > 0, 0, size, id, member === 0);
   }
 
   /** Remontée prise par le joueur : sa perche ne porte personne d'autre. */
@@ -124,7 +165,9 @@ export class Crowd {
           this.pos.y = this.data.near.height(this.pos.x, this.pos.z); this.near = this.pos.distanceTo(focus);
           if (this.near > 420 * this.far) continue;
           this.data.near.normal(this.pos.x, this.pos.z, this.normal);
+          this.towed = true;
           this.person(Math.atan2(this.dir.x, this.dir.z), coat(i, 0), 0, false, 0, 1 - THREE.MathUtils.smoothstep(this.near, 365 * this.far, 420 * this.far), id);
+          this.towed = false;
           continue;
         }
         const past = THREE.MathUtils.euclideanModulo(this.lifts.carrierS(lift, i), this.lifts.loopLen(lift)) - lift.up.length + 3;
@@ -143,6 +186,7 @@ export class Crowd {
   update(dt: number, focus: THREE.Vector3, view: View | null = null) {
     this.view = view;
     this.time += dt; this.dt = dt;
+    this.settle(dt);
     if (dt > 0) { this.before.clear(); for (const p of this.around) this.before.set(p.id, p); }
     this.around.length = 0;
     this.people = 0; this.far = reach();
@@ -196,13 +240,13 @@ export class Crowd {
       for (let index = 0; index < count; index++) {
         const id = seed + index * 13;
         const along = (this.time * (7 + id % 8) + seed + index * path.length / count) % path.length;
-        this.downhill(run, along, id % 11 - 5, id, jackets[id % jackets.length], -1, focus);
+        this.downhill(run, along, 7 + id % 8, id % 11 - 5, id, jackets[id % jackets.length], -1, focus);
       }
       if (run.school) {
         const leader = (this.time * 4.6 + seed) % path.length;
         for (let member = 0; member <= 5; member++) {
           const along = THREE.MathUtils.euclideanModulo(leader - member * 5, path.length);
-          this.downhill(run, along, 4, seed, member ? 0x1171e1 : 0xe41e27, member, focus);
+          this.downhill(run, along, 4.6, 4, seed, member ? 0x1171e1 : 0xe41e27, member, focus);
         }
       }
     }

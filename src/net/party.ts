@@ -30,6 +30,8 @@ export class Party {
   code = '';
   error = '';
   host = false;
+  /** Partie visible dans la liste des parties ouvertes ; décidé par celui qui relaie. */
+  listed = false;
   me: Player = { uid: random(10), id: 0, name: 'Skieur', color: -1, look: '' };
   readonly players = new Map<string, Player>();
   onChange: () => void = () => { };
@@ -50,6 +52,8 @@ export class Party {
   /** Fiche d'un joueur, et la nôtre. */
   onCard: (p: Player, m: Record<string, unknown>) => void = () => { };
   card: () => object = () => ({});
+  /** Un joueur nous a heurtés : élan reçu (m/s). */
+  onBump: (p: Player, x: number, z: number) => void = () => { };
   /** Position des remontées, envoyée par celui qui relaie. */
   lifts: () => number[] = () => [];
 
@@ -64,8 +68,9 @@ export class Party {
     addEventListener('pagehide', () => this.close());
   }
 
-  create(name: string) { return this.enter(random(8), name, true); }
-  join(code: string, name: string) { return this.enter(code, name, false); }
+  create(name: string, listed = false) { this.listed = listed; return this.enter(random(8), name, true); }
+  /** `listed` : choisie dans la liste des parties ouvertes. */
+  join(code: string, name: string, listed = false) { this.listed = listed; return this.enter(code, name, false); }
 
   leave() { this.run++; this.close(); this.players.clear(); this.code = ''; this.host = false; this.set('off'); }
 
@@ -92,6 +97,16 @@ export class Party {
 
   /** Envoie nos progrès aux autres. */
   shareCard() { if (this.status === 'on' && this.players.size) this.tell({ ...this.card(), t: 'card', uid: this.me.uid }); }
+
+  /** Montre ou cache la partie dans la liste. */
+  list(on: boolean) { this.listed = on; if (this.status === 'on' && this.host) this.tell({ t: 'open', o: on }); this.onChange(); }
+
+  /** Prévient un joueur qu'on vient de le heurter. */
+  bump(to: string, x: number, z: number) { if (this.status === 'on') this.tell({ t: 'bump', uid: this.me.uid, to, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100 }); }
+  private bumped(p: Player | undefined, m: Record<string, unknown>) {
+    const x = Number(m.x), z = Number(m.z), l = Math.hypot(x, z); if (!p || m.to !== this.me.uid || !Number.isFinite(l)) return;
+    const k = Math.min(1, 9 / (l || 1)); this.onBump(p, x * k, z * k);
+  }
 
   race(m: object) { if (this.status === 'on') this.tell({ ...m, t: 'race', uid: this.me.uid }); }
 
@@ -163,7 +178,7 @@ export class Party {
           const m = this.parse(raw); if (!m) return;
           if (m.t === 'no') { this.run++; this.close(); this.set('failed', m.why === 'full' ? `La partie est complète (${MAX_PLAYERS} joueurs).` : 'Versions du jeu différentes : rechargez tous la page.'); end('refused'); }
           else if (m.t === 'in') {
-            this.host = false; this.me.id = Number(m.id); this.me.color = Number(m.color);
+            this.host = false; this.me.id = Number(m.id); this.me.color = Number(m.color); this.listed = m.o === true;
             const list = this.roster(m.players);
             for (const p of [...this.players.values()]) if (!list.some(q => q.uid === p.uid)) this.remove(p);
             for (const p of list) this.players.set(p.uid, p);
@@ -174,7 +189,9 @@ export class Party {
           else if (m.t === 'say') this.heard(this.players.get(String(m.uid)), m);
           else if (m.t === 'look') this.dressed(this.players.get(String(m.uid)), m);
           else if (m.t === 'race') { const p = this.players.get(String(m.uid)); if (p) this.onRace(p, m); }
+          else if (m.t === 'bump') this.bumped(this.players.get(String(m.uid)), m);
           else if (m.t === 'card') { const p = this.players.get(String(m.uid)); if (p) this.onCard(p, m); }
+          else if (m.t === 'open') { this.listed = m.o === true; this.onChange(); }
           else if (m.t === 'lifts' && Array.isArray(m.s)) this.onLifts(m.s.map(Number));
           else if (m.t === 'log' && Array.isArray(m.m)) this.onLog(this.lines(m.m));
         });
@@ -212,14 +229,14 @@ export class Party {
         return;
       }
       const m = this.parse(raw);
-      if ((m?.t === 'say' || m?.t === 'race' || m?.t === 'look' || m?.t === 'card') && link.player) {
+      if ((m?.t === 'say' || m?.t === 'race' || m?.t === 'look' || m?.t === 'card' || m?.t === 'bump') && link.player) {
         // au plus une dizaine d'envois par seconde et par joueur
         const now = performance.now(); link.words = Math.max(0, link.words - (now - link.spoke) / 100); link.spoke = now;
         if (link.words > 12) return;
         link.words++;
-        const uid = link.player.uid, s = JSON.stringify(m.t === 'race' || m.t === 'card' ? { ...m, uid } : m.t === 'look' ? { t: 'look', uid, name: cleanName(m.name), look: cleanLook(m.look) } : { t: 'say', uid, x: cleanText(m.x), d: m.d === true });
+        const uid = link.player.uid, s = JSON.stringify(m.t === 'race' || m.t === 'card' || m.t === 'bump' ? { ...m, uid } : m.t === 'look' ? { t: 'look', uid, name: cleanName(m.name), look: cleanLook(m.look) } : { t: 'say', uid, x: cleanText(m.x), d: m.d === true });
         for (const l of this.links) if (l !== link && l.player) this.push(l, s);
-        if (m.t === 'race') this.onRace(link.player, m); else if (m.t === 'card') this.onCard(link.player, m); else if (m.t === 'look') this.dressed(link.player, m); else this.heard(link.player, m);
+        if (m.t === 'race') this.onRace(link.player, m); else if (m.t === 'bump') this.bumped(link.player, m); else if (m.t === 'card') this.onCard(link.player, m); else if (m.t === 'look') this.dressed(link.player, m); else this.heard(link.player, m);
         return;
       }
       if (m?.t !== 'hi' || link.player) return;
@@ -232,7 +249,7 @@ export class Party {
       const others = [this.me, ...this.players.values()], free = (key: 'id' | 'color', from: number) => { let n = from; while (others.some(p => p[key] === n)) n++; return n; };
       const wish = Number(m.color), color = Number.isInteger(wish) && wish >= 0 && wish < MAX_PLAYERS && !others.some(p => p.color === wish) ? wish : free('color', 0);
       const p: Player = { uid, id: free('id', 1), name: cleanName(m.name), color, look: cleanLook(m.look) };
-      this.push(link, JSON.stringify({ t: 'in', id: p.id, color, players: others }));
+      this.push(link, JSON.stringify({ t: 'in', id: p.id, color, players: others, o: this.listed }));
       this.push(link, JSON.stringify({ t: 'lifts', s: this.lifts() }));
       // en ancienneté plutôt qu'en heure : les horloges diffèrent d'un appareil à l'autre
       const past = this.log().slice(-48).map(l => ({ u: l.uid, n: l.name, c: l.color, x: l.text, a: Math.round(Date.now() - l.at) }));

@@ -1,9 +1,11 @@
 import qrcode from 'qrcode-generator';
-import { FIGURES, FIGURE_IDS, SPIN_SLOTS, STYLE_SLOTS, type FigureId, type Slot } from '../player/figures';
-import { GRADES, GROUPS, gradeOf } from '../player/feats';
+import { FIGURES, FIGURE_IDS, LEVELS, levelOf, SPIN_SLOTS, STYLE_SLOTS, type FigureId, type Slot } from '../player/figures';
+import { GRADES, GROUPS, gradeOf, type Feat } from '../player/feats';
 import { seal, unseal, type Card, type Career, type News, type Save, type Stats } from '../player/career';
 import { cleanName } from '../net/party';
 import * as cloud from '../net/cloud';
+import { PRIZES, gradeName, needOf, type Prize } from '../player/prizes';
+import { crest, hueOf, medal } from './medals';
 import { TOUCH } from './touch';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -39,8 +41,18 @@ const PLACES: Record<Slot, [string, string]> = {
   front: ['Vers le haut', 'rotation'], flip: ['Vers le bas', 'rotation'], spin: ['Sur les côtés', 'rotation'], cork: ['En diagonale', 'rotation'],
   superman: ['Appui, puis vers le haut', 'pose'], eagle: ['Appui, puis vers le bas', 'pose'], daffy: ['Appui, puis sur les côtés', 'pose'], grab: ['Appui tenu', 'pose'],
 };
-type Tab = 'stats' | 'feats' | 'figures' | 'heroes';
-const TABS: [Tab, string][] = [['stats', 'Stats'], ['feats', 'Succès'], ['figures', 'Figures'], ['heroes', 'Persos']];
+/** Familles à collectionner : un tampon par remontée, par piste. */
+const STAMPS = ['Remontées', 'Pistes'];
+/** Dernière visite de la page des succès : ceux gagnés depuis sont mis en avant. */
+const store = (v?: string) => { try { if (v === undefined) return localStorage.getItem('om.vus') ?? ''; localStorage.setItem('om.vus', v); } catch { /* stockage refusé */ } return ''; };
+/** Geste d'une direction : flèche, avec un point quand il faut appuyer d'abord. */
+const way = (slot: Slot) => {
+  const turn: Partial<Record<Slot, number[]>> = { front: [0], superman: [0], flip: [180], eagle: [180], spin: [-90, 90], daffy: [-90, 90], cork: [45] };
+  const press = STYLE_SLOTS.includes(slot as typeof STYLE_SLOTS[number]);
+  return `<svg viewBox="0 0 40 40" aria-hidden="true">${press ? '<circle cx="20" cy="20" r="4.5" fill="currentColor"/>' : ''}${(turn[slot] ?? []).map(a => `<path d="M20 ${press ? 12 : 26}V5M14 11l6-6 6 6" transform="rotate(${a} 20 20)"/>`).join('')}</svg>`;
+};
+type Tab = 'prizes' | 'stats' | 'feats' | 'figures' | 'heroes';
+const TABS: [Tab, string][] = [['prizes', 'À débloquer'], ['feats', 'Succès'], ['stats', 'Stats'], ['figures', 'Figures'], ['heroes', 'Persos']];
 export interface Rival { name: string; color: string; card: Card | null; }
 
 /** Écran des progrès : chiffres comparés aux potes, succès, figures à choisir, persos gardés. */
@@ -48,7 +60,15 @@ export class CareerBoard {
   onClose: () => void = () => { };
   onClick: () => void = () => { };
   rivals: () => Rival[] = () => [];
-  private tab: Tab = 'stats'; private queue: News[] = []; private busy = false; private note = '';
+  /** Couleur d'une piste, vide si inconnue. */
+  tint: (run: string) => string = () => '';
+  /** Image d'une récompense. */
+  picture: (p: Prize, img: HTMLImageElement) => void = () => { };
+  /** Porter la tenue, partir à la station, changer la neige. */
+  onPrize: (p: Prize) => void = () => { };
+  using: (p: Prize) => boolean = () => false;
+  private seen = Number(store()) || Date.now();
+  private tab: Tab = 'prizes'; private queue: News[] = []; private busy = false; private note = '';
 
   constructor(private career: Career) {
     for (const [id, label] of TABS) {
@@ -66,68 +86,133 @@ export class CareerBoard {
     const body = $('career-body'), at = still || tab === this.tab ? body.scrollTop : 0, { career } = this, n = career.done, i = gradeOf(n), next = GRADES[i + 1];
     this.tab = tab;
     document.querySelectorAll<HTMLElement>('#career-tabs button').forEach(b => { b.classList.toggle('on', b.dataset.tab === tab); b.setAttribute('aria-pressed', String(b.dataset.tab === tab)); });
-    $('career-name').textContent = career.me.name; $('career-grade').textContent = GRADES[i][1];
-    $('career-next').textContent = next ? `${n} succès, ${GRADES[i + 1][1]} à ${next[0]}` : `${n} succès`;
+    $('career-name').textContent = career.me.name; $('career-grade').textContent = GRADES[i][1]; $('career-crest').innerHTML = crest(i, true);
+    const left = next ? next[0] - n : 0;
+    const gift = PRIZES.find(p => p.grade === i + 1);
+    $('career-next').textContent = next ? `Encore ${left} succès pour ${next[1]}` : 'Tu es au sommet'; if (gift) $('career-next').append(el('em', '', `À gagner : ${gift.name}`));
     $('career-fill').style.width = `${next ? (n - GRADES[i][0]) / (next[0] - GRADES[i][0]) * 100 : 100}%`;
-    body.replaceChildren(...{ stats: () => this.stats(), feats: () => this.list(), figures: () => this.figures(), heroes: () => this.heroes() }[tab]());
+    $('career-ladder').replaceChildren(...GRADES.map(([need, name], k) => {
+      const li = el('li', k === i ? 'now' : k < i ? 'past' : ''); li.innerHTML = crest(k, k <= i); li.append(el('b', '', name), el('small', '', k <= i ? '' : `${need}`)); return li;
+    }).reverse());
+    body.className = `career-body in-${tab}`;
+    body.replaceChildren(...{ prizes: () => this.prizes(), stats: () => this.stats(), feats: () => this.list(), figures: () => this.figures(), heroes: () => this.heroes() }[tab]());
     body.scrollTop = at;
   }
 
   // ------------------------------------------------------------ chiffres
   private stats() {
-    const rivals = this.rivals(), cards = [{ name: rivals.length ? 'Toi' : this.career.me.name, color: '', card: this.career.card as Card | null }, ...rivals];
-    const table = el('table', rivals.length ? 'versus' : 'versus solo'), head = el('tr'); head.append(el('th'));
-    for (const c of cards) { const th = el('th', '', c.name); if (c.color) th.style.setProperty('--c', c.color); head.append(th); }
-    const top = el('thead'), rows = el('tbody'); top.append(head); table.append(top, rows);
-    for (const [label, value, show, rule] of ROWS) {
-      const tr = el('tr'), th = el('th', '', label), all = cards.map(c => c.card ? value(c.card) : -1), best = Math.max(...all); th.setAttribute('scope', 'row'); tr.append(th);
-      cards.forEach((c, i) => {
-        const [value, note] = (c.card ? show(all[i], c.card) : '…').split('|'), td = el('td', rule && cards.length > 1 && best > 0 && all[i] === best ? 'best' : '', value);
-        if (note) td.append(el('small', '', note)); tr.append(td);
-      });
-      rows.append(tr);
+    const rivals = this.rivals(), cards = [{ name: 'Toi', color: '#ff7a2e', card: this.career.card as Card | null }, ...rivals];
+    const tile = ([label, value, show, rule]: typeof ROWS[number], big: boolean) => {
+      const box = el('div', big ? 'stat big' : 'stat'), mine = value(this.career.card), [text, note] = show(mine, this.career.card).split('|'), at = text.search(/ (?=[^\d ])/), all = cards.map(c => c.card ? value(c.card) : 0), top = Math.max(...all);
+      const figure = el('strong', '', at < 0 ? text : text.slice(0, at)); if (at >= 0) figure.append(el('u', '', text.slice(at + 1)));
+      box.append(el('small', '', label), figure); if (note) box.append(el('em', '', note));
+      if (rivals.length) {
+        const duel = el('ul');
+        cards.map((c, i) => ({ c, v: all[i] })).sort((a, b) => b.v - a.v).forEach(({ c, v }) => {
+          const li = el('li', rule && v > 0 && v === top ? 'best' : ''), bar = el('i'), fill = el('u'); fill.style.width = `${top ? v / top * 100 : 0}%`; li.style.setProperty('--c', c.color); bar.append(fill);
+          li.append(el('b', '', c.name), bar, el('span', '', c.card ? show(v, c.card).split('|')[0] : '…')); duel.append(li);
+        });
+        box.append(duel);
+      }
+      return box;
+    };
+    const grid = (rows: typeof ROWS, big: boolean) => { const g = el('div', big ? 'stats big' : 'stats'); g.append(...rows.map(r => tile(r, big))); return g; };
+    return [grid(ROWS.slice(0, 4), true), grid(ROWS.slice(4), false), ...(rivals.length ? [] : [el('p', 'hint', 'Skie avec des potes pour comparer vos chiffres ici.')])];
+  }
+
+  // ------------------------------------------------------------ récompenses
+  /** Une récompense par grade, la prochaine en grand, puis les figures à gagner. */
+  private prizes() {
+    const { career } = this, { me } = career, done = career.done, next = PRIZES.find(p => career.missing(p.id));
+    const bar = (part: number) => { const b = el('i'), u = el('u'); u.style.width = `${Math.min(1, part) * 100}%`; b.append(u); return b; };
+    const shot = (p: Prize) => { const i = el('img') as HTMLImageElement; i.alt = ''; i.decoding = 'async'; this.picture(p, i); return i; };
+    const out: HTMLElement[] = [];
+    if (next) {
+      const box = el('section', 'next-prize'), text = el('div'), from = GRADES[next.grade - 1][0], how = el('ul');
+      text.append(el('small', '', 'Prochaine récompense'), el('h3', '', next.name), el('p', '', next.note), bar((done - from) / (needOf(next) - from)), el('strong', '', `${done} / ${needOf(next)} succès, encore ${career.missing(next.id)}`));
+      for (const f of this.nearest()) { const li = el('li'); li.innerHTML = medal(f, Math.min(1, f.value(me) / f.goal), false); const words = el('div'); words.append(el('b', '', f.title), el('small', '', f.note)); li.append(words); how.append(li); }
+      text.append(el('h4', '', 'Les succès les plus proches'), how); box.append(shot(next), text); out.push(box);
     }
-    const box = el('div', 'versus-box'); box.append(table);
-    return [box, el('p', 'hint', rivals.length ? 'Les meilleurs chiffres de la partie sont en orange.' : 'Skie avec des potes pour comparer vos chiffres ici.')];
+    const road = el('section', 'road'), steps = el('ol'), won = PRIZES.filter(p => !career.missing(p.id)).length, title = el('h3', '', 'Les étapes'); title.append(el('span', '', `${won} / ${PRIZES.length}`)); road.append(title, steps);
+    for (const p of PRIZES) {
+      const left = career.missing(p.id), li = el('li', left ? p === next ? 'step now' : 'step' : 'step won'), face = el('div', 'step-face'), words = el('div', 'step-words'); face.append(shot(p));
+      const mark = el('span', 'step-mark'); mark.innerHTML = crest(p.grade, !left); face.append(mark);
+      words.append(el('b', '', p.name), el('small', '', p.note)); li.append(face, words);
+      if (left) words.append(bar(done / needOf(p)), el('em', '', `Grade ${gradeName(p)}, ${done} / ${needOf(p)} succès`));
+      else { const on = this.using(p), go = el('button', on ? 'on' : '', p.kind === 'place' ? 'Y aller' : p.kind === 'snow' ? on ? 'Remettre la neige' : 'Activer' : on ? 'Portée' : 'Porter') as HTMLButtonElement; go.type = 'button'; go.onclick = () => { this.onClick(); this.onPrize(p); if (p.kind !== 'place') this.show('prizes', true); }; words.append(go); }
+      steps.append(li);
+    }
+    out.push(road);
+    const secret = FIGURE_IDS.filter(id => FIGURES[id].how), part = (id: FigureId) => career.has(id) ? 2 : FIGURES[id].how!.value(me) / FIGURES[id].how!.goal, tricks = el('section', 'road'), grid = el('div', 'moves'), head = el('h3', '', 'Les figures');
+    head.append(el('span', '', `${secret.filter(id => career.has(id)).length} / ${secret.length}`)); tricks.append(head, grid);
+    for (const id of secret.sort((a, b) => part(b) % 2 - part(a) % 2 || part(a) - part(b))) {
+      const f = FIGURES[id], got = career.has(id), card = el('div', got ? 'move got' : 'move locked'), now = Math.min(f.how!.goal, Math.floor(f.how!.value(me)));
+      card.append(el('b', '', f.name), el('small', '', got ? f.note : f.how!.text)); if (!got) card.append(bar(now / f.how!.goal)); card.append(el('em', '', got ? `Débloquée, ${fmt(f.points)} pts` : `${now} / ${f.how!.goal}, ${fmt(f.points)} pts à la clé`)); grid.append(card);
+    }
+    out.push(tricks); return out;
+  }
+
+  /** Les trois succès les plus proches, chacun dans sa famille. */
+  private nearest() {
+    const { career } = this, { me } = career, part = (f: Feat) => Math.min(1, f.value(me) / f.goal), near: Feat[] = [];
+    for (const f of career.feats.filter(f => !me.done[f.id] && !STAMPS.includes(f.group)).sort((a, b) => part(b) - part(a))) if (near.length < 3 && !near.some(n => n.group === f.group)) near.push(f);
+    return near;
   }
 
   // ------------------------------------------------------------ succès
   private list() {
-    const { career } = this, { me } = career;
-    return GROUPS.map(group => {
-      const all = career.feats.filter(f => f.group === group), box = el('section', 'feats'), head = el('h3', '', group), small = group === 'Remontées' || group === 'Pistes';
-      head.append(el('span', '', `${all.filter(f => me.done[f.id]).length} / ${all.length}`)); box.append(head);
-      const grid = el('div', small ? 'feat-grid small' : 'feat-grid');
+    const { career } = this, { me } = career, part = (f: Feat) => Math.min(1, f.value(me) / f.goal), fresh = this.seen; this.seen = Date.now(); store(String(this.seen));
+    const left = (f: Feat) => {
+      const now = Math.min(f.goal, f.value(me));
+      return f.unit === 'm' && f.goal >= 2000 ? `${metres(now)} / ${metres(f.goal)}` : f.unit === 's' && f.goal > 60 ? `${lasting(now)} / ${lasting(f.goal)}` : `${fmt(now, f.goal % 1 ? 1 : 0)} / ${fmt(f.goal, f.goal % 1 ? 1 : 0)}${f.unit ? ` ${f.unit}` : ''}`;
+    };
+    const near = this.nearest();
+    const goals = el('section', 'goals'); goals.append(el('h3', '', 'À ta portée'));
+    const row = el('div', 'goal-row');
+    for (const f of near) {
+      const card = el('div', 'goal'), text = el('div'), bar = el('i'), fill = el('u'); card.style.setProperty('--c', hueOf(f.group)); card.innerHTML = medal(f, part(f), false);
+      fill.style.width = `${part(f) * 100}%`; bar.append(fill); text.append(el('b', '', f.title), el('small', '', f.note), bar, el('em', '', f.goal > 1 ? left(f) : 'À faire une fois')); card.append(text); row.append(card);
+    }
+    goals.append(row);
+    return [...(near.length ? [goals] : []), ...GROUPS.map(group => {
+      const all = career.feats.filter(f => f.group === group), box = el('section', 'feats'), head = el('h3', '', group), stamps = STAMPS.includes(group), won = all.filter(f => me.done[f.id]).length;
+      head.append(el('span', won === all.length ? 'full' : '', `${won} / ${all.length}`)); box.append(head);
+      const grid = el('div', stamps ? 'stamps' : 'medals');
       for (const f of all) {
-        const got = !!me.done[f.id], now = Math.min(f.goal, f.value(me)), item = el('div', got ? 'feat got' : 'feat'); item.append(el('b', '', f.title));
-        if (!small || !got) item.append(el('small', '', small ? f.note === 'Skie la piste' ? 'À skier' : f.note : f.note));
-        if (!got && f.goal > 1) {
-          const bar = el('i'), fill = el('u'); fill.style.width = `${now / f.goal * 100}%`; bar.append(fill);
-          item.append(bar, el('em', '', f.unit === 'm' && f.goal >= 2000 ? `${metres(now)} / ${metres(f.goal)}` : f.unit === 's' && f.goal > 60 ? `${lasting(now)} / ${lasting(f.goal)}` : `${fmt(now, f.goal % 1 ? 1 : 0)} / ${fmt(f.goal, f.goal % 1 ? 1 : 0)} ${f.unit ?? ''}`));
-        }
-        grid.append(item);
+        const got = !!me.done[f.id], item = el('div', got ? 'feat got' : 'feat'), hue = this.tint(f.title) && group === 'Pistes' ? this.tint(f.title) : hueOf(group); item.style.setProperty('--c', hue);
+        if (got && me.done[f.id] > fresh) item.classList.add('new');
+        if (stamps) { item.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/>${got ? '<path d="M7.5 12.500l3 3 6-6.500"/>' : ''}</svg>`; item.append(el('b', '', f.title)); if (group === 'Remontées') item.append(el('small', '', f.note)); }
+        else { item.innerHTML = medal(f, part(f), got); item.append(el('b', '', f.title), el('small', '', f.note)); if (!got && f.goal > 1 && part(f) > 0) item.append(el('em', '', left(f))); }
+        item.setAttribute('aria-label', `${f.title}, ${got ? 'gagné' : 'à gagner'}`); grid.append(item);
       }
       box.append(grid); return box;
-    });
+    })];
   }
 
   // ------------------------------------------------------------ figures
   private figures() {
-    const { career } = this, { me } = career;
-    const intro = el('p', 'hint', TOUCH ? 'En vol, glisse le pouce pour lancer la figure de cette direction. Si le saut est trop court pour elle, la plus simple part à sa place.' : 'En vol, une flèche lance la figure de cette direction. Si le saut est trop court pour elle, la plus simple part à sa place.');
-    return [intro, ...[...SPIN_SLOTS, ...STYLE_SLOTS].map(slot => {
-      const row = el('section', 'moves'), head = el('h3', '', PLACES[slot][0]); head.append(el('span', '', PLACES[slot][1])); row.append(head);
-      const set = el('div', 'move-set'); set.setAttribute('role', 'radiogroup'); set.setAttribute('aria-label', PLACES[slot][0]);
-      for (const id of FIGURE_IDS.filter(f => FIGURES[f].slot === slot)) set.append(this.figure(id, me.kit[slot] === id));
-      row.append(set); return row;
-    })];
+    const { me } = this.career;
+    const board = (title: string, slots: Slot[]) => {
+      const box = el('section', 'kit'), cols = el('div', 'kit-cols'); box.append(el('h3', '', title));
+      for (const slot of slots) {
+        const col = el('div', 'kit-col'), head = el('h4'), set = el('div', 'move-set'); set.setAttribute('role', 'radiogroup'); set.setAttribute('aria-label', PLACES[slot][0]);
+        head.innerHTML = way(slot); head.append(PLACES[slot][0]);
+        for (const id of FIGURE_IDS.filter(f => FIGURES[f].slot === slot)) set.append(this.figure(id, me.kit[slot] === id));
+        col.append(head, set); cols.append(col);
+      }
+      box.append(cols); return box;
+    };
+    return [board('Rotations', SPIN_SLOTS), board('Poses', STYLE_SLOTS)];
   }
 
   private figure(id: FigureId, on: boolean) {
     const f = FIGURES[id], open = this.career.has(id), n = this.career.me.figures[id] ?? 0, b = el('button', open ? 'move' : 'move locked') as HTMLButtonElement; b.type = 'button';
     b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(on)); b.disabled = !open;
-    b.append(el('b', '', f.name), el('small', '', open ? f.note : f.how!.text), el('em', '', open ? `${fmt(f.points)} pts${n ? ` · réussie ${n} fois` : ''}` : `${Math.min(f.how!.goal, Math.floor(f.how!.value(this.career.me)))} / ${f.how!.goal}`));
-    b.onclick = () => { this.onClick(); this.career.equip(id); this.show('figures'); };
+    const level = levelOf(id), pips = el('span', 'pips', LEVELS[level]); pips.style.setProperty('--n', `${level + 1}`); pips.prepend(el('s'));
+    b.append(el('b', '', f.name), pips, el('small', '', open ? f.note : f.how!.text));
+    if (open) b.append(el('em', '', `${fmt(f.points)} pts${n ? ` · réussie ${n} fois` : ''}`));
+    else { const now = Math.min(f.how!.goal, Math.floor(f.how!.value(this.career.me))), bar = el('i'), fill = el('u'); fill.style.width = `${now / f.how!.goal * 100}%`; bar.append(fill); b.append(bar, el('em', '', `${now} / ${f.how!.goal} · ${fmt(f.points)} pts à la clé`)); }
+    b.onclick = () => { this.onClick(); this.career.equip(id); this.show('figures', true); };
     return b;
   }
 
@@ -168,7 +253,9 @@ export class CareerBoard {
       };
       named.push(el('h3', '', 'Donne un nom à ton perso'), form);
     }
-    return [say, list, el('p', 'hint', 'Tout s\'enregistre au fur et à mesure dans ce navigateur.'), ...named, el('h3', '', 'Reprendre ou créer un perso'), find, el('h3', '', `Emporter ${career.me.name} ailleurs`), ...this.carry()];
+    const left = el('div', 'half'), right = el('div', 'half');
+    left.append(say, list, el('p', 'hint', 'Tout s\'enregistre au fur et à mesure dans ce navigateur.')); right.append(...named, el('h3', '', 'Reprendre ou créer un perso'), find, el('h3', '', `Emporter ${career.me.name} ailleurs`), ...this.carry());
+    return [left, right];
   }
   private tell(text: string) { this.note = text; this.show('heroes'); $('career-body').scrollTop = 0; }
 
@@ -230,8 +317,9 @@ export class CareerBoard {
     const box = $('feat'), all = this.queue.filter(n => n.kind === 'feat'); let n: News | undefined;
     if (all.length > 3) { this.queue = this.queue.filter(q => q.kind !== 'feat'); n = { title: `${all.length} succès`, sub: all.map(a => a.title).slice(0, 3).join(', ') + '…', kind: 'feat' }; } else n = this.queue.shift();
     this.busy = !!n; if (!n) return;
-    if (n.kind === 'grade') { const i = gradeOf(this.career.done); n = { ...n, title: GRADES[i][1], sub: 'Nouveau grade' }; }
-    box.dataset.kind = n.kind; box.replaceChildren(el('b', '', n.title), el('small', '', n.sub)); box.classList.add('show'); this.onShow(n);
+    if (n.kind === 'grade') { const i = gradeOf(this.career.done); n = { ...n, title: GRADES[i][1], sub: `Tu gagnes : ${PRIZES.find(p => p.grade === i)?.name ?? 'le respect'}` }; }
+    box.dataset.kind = n.kind; const won = n.kind === 'feat' ? this.career.feats.find(f => f.title === n!.title) : undefined; box.innerHTML = won ? medal(won, 1, true) : n.kind === 'grade' ? crest(gradeOf(this.career.done), true) : '';
+    const words = el('div'); words.append(el('b', '', n.title), el('small', '', n.sub)); box.append(words); box.classList.add('show'); this.onShow(n);
     setTimeout(() => { box.classList.remove('show'); setTimeout(() => this.next(), 350); }, n.kind === 'feat' ? 2800 : 3600);
   }
   onShow: (n: News) => void = () => { };

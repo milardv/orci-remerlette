@@ -1,10 +1,11 @@
 // Fait tourner le service en local, en mémoire : `node serveur/essai.mjs` contrôle les règles, `node serveur/essai.mjs 5191` le laisse ouvert.
 import { createServer } from 'node:http';
 import assert from 'node:assert/strict';
-import app, { Perso } from './persos.js';
+import app, { Perso, Salle } from './persos.js';
 
 const all = new Map();
-const env = { PERSOS: { idFromName: n => n, get: n => { if (!all.has(n)) { const m = new Map(); all.set(n, new Perso({ storage: { get: async k => structuredClone(m.get(k)), put: async (k, v) => { m.set(k, structuredClone(v)); }, delete: async k => m.delete(k) } })); } const o = all.get(n); return { fetch: (u, i) => o.fetch(new Request(u, i)) }; } } };
+const rooms = new Map();
+const env = { SALLE: { idFromName: n => n, get: n => { if (!rooms.has(n)) rooms.set(n, new Salle()); return { fetch: (u, o) => rooms.get(n).fetch(new Request(u, o)) }; } }, PERSOS: { idFromName: n => n, get: n => { if (!all.has(n)) { const m = new Map(); all.set(n, new Perso({ storage: { get: async k => structuredClone(m.get(k)), put: async (k, v) => { m.set(k, structuredClone(v)); }, delete: async k => m.delete(k) } })); } const o = all.get(n); return { fetch: (u, i) => o.fetch(new Request(u, i)) }; } } };
 const ask = async (path, body) => { const r = await app.fetch(new Request('https://x' + path, { method: 'POST', headers: { origin: 'https://milardv.github.io' }, body: JSON.stringify(body) }), env); return [r.status, await r.json(), r.headers.get('access-control-allow-origin')]; };
 const port = Number(process.argv[2]);
 if (port) createServer(async (q, s) => {
@@ -30,5 +31,16 @@ else {
   for (let i = 0; i < 10; i++) await ask('/ouvrir', { nom: 'zoe', code: 'xxxx' + i });
   assert.equal((await ask('/ouvrir', { nom: 'zoe', code: 'soleil' }))[0], 429);
   assert.ok(!JSON.stringify([...all]).includes('soleil'));
+  // joueurs et parties
+  const here = (moi, more) => ask('/presence', { moi, ...more }).then(r => r[1]), a = 'a'.repeat(10), b = 'b'.repeat(10), c = 'c'.repeat(10);
+  assert.deepEqual(await here(a), { joueurs: 1, parties: [] });
+  assert.deepEqual(await here(b, { partie: { code: 'neige222', nom: '<b>Léa</b>', n: 1 } }), { joueurs: 2, parties: [{ code: 'neige222', nom: 'b Léa /b', n: 1 }] });
+  assert.equal((await here(c, { partie: { code: 'poudre33', nom: 'Tom', n: 3 } })).parties[0].nom, 'Tom');
+  // une partie déjà annoncée n'est pas prise par un autre
+  assert.deepEqual((await here(a, { partie: { code: 'poudre33', nom: 'Faux', n: 9 } })).parties.map(p => p.nom), ['Tom', 'b Léa /b']);
+  for (const partie of [{ code: 'x', nom: 'A', n: 1 }, { code: 'neige222', nom: 'A', n: 99 }]) assert.equal((await here(a, { partie })).parties.length, 2);
+  assert.deepEqual((await here(c, { fin: true })), { joueurs: 2, parties: [{ code: 'neige222', nom: 'b Léa /b', n: 1 }] });
+  const clock = Date.now, t = clock(); Date.now = () => t + 101e3; assert.deepEqual(await here(a), { joueurs: 1, parties: [] }); Date.now = clock;
+  assert.equal((await ask('/presence', { moi: 'court' }))[0], 400);
   console.log('Service des persos : tout est bon');
 }

@@ -4,7 +4,7 @@ import { cleanSave, merge, slug, type Save } from '../player/career';
 const HOST = (import.meta.env.VITE_PERSOS as string | undefined) ?? '';
 export const ready = HOST !== '';
 
-const ask = async (path: string, body: object) => {
+export const ask = async (path: string, body: object) => {
   const stop = new AbortController(), late = setTimeout(() => stop.abort(), 9000);
   try { const r = await fetch(HOST + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: stop.signal, keepalive: true }); const data = await r.json().catch(() => null) as Record<string, unknown> | null; return { status: data ? r.status : 0, data }; }
   catch { return { status: 0, data: null }; } finally { clearTimeout(late); }

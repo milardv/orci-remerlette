@@ -48,6 +48,9 @@ export const SPIN_SLOTS: SpinSlot[] = ['front', 'flip', 'spin', 'cork'], STYLE_S
 export const FIGURES: Record<FigureId, Figure> = { ...SPINS, ...STYLES };
 export const FIGURE_IDS = [...SPIN_IDS, ...STYLE_IDS] as FigureId[];
 export const turnOf = (id: Spin): Turn => SPINS[id];
+/** Difficulté, de 0 à 3 : le temps de vol qu'une rotation demande ; une pose se tient sur n'importe quel saut. */
+export const LEVELS = ['Facile', 'Moyen', 'Difficile', 'Expert'];
+export const levelOf = (id: FigureId) => id in SPINS ? [1, 1.25, 1.45].filter(s => SPINS[id as Spin].time >= s).length : 0;
 export const isSpin = (id: FigureId): id is Spin => id in SPINS;
 
 /** Figure choisie pour chaque direction. */

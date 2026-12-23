@@ -193,9 +193,9 @@ export class Forest {
   }
 
   update(cam: THREE.Vector3, focus: THREE.Vector3) {
-    this.farUniforms.uCam.value.copy(focus);
     if (Math.hypot(focus.x - this.lastX, focus.z - this.lastZ) < 15) return;
-    this.lastX = focus.x; this.lastZ = focus.z;
+    // même centre pour les arbres proches et lointains : aucun ne manque à la limite
+    this.lastX = focus.x; this.lastZ = focus.z; this.farUniforms.uCam.value.copy(focus);
     const t = this.L.trees, R = this.nearRadius, R2 = R * R;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const c = KINDS.map(() => 0);

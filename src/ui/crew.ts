@@ -8,6 +8,7 @@ import { keyLabel, settings } from '../settings';
 import { put } from './dom';
 import { TOUCH } from './touch';
 import { readCard, type Card } from '../player/career';
+import { ready } from '../net/cloud';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const PERIOD = 1 / 14;
@@ -35,7 +36,9 @@ export class Crew {
   readonly cards = new Map<string, Card>();
   onCards: () => void = () => { };
   onStats: () => void = () => { };
-  private invited = '';
+  /** La partie a changé : entrée, sortie, nombre de joueurs. */
+  onRoom: () => void = () => { };
+  private invited = ''; private fromList = false;
   private clock = 0; private listClock = 0;
   private tags = new Map<Friend, { root: HTMLElement; far: HTMLElement; bubble: Bubble }>();
   private mine = { root: el('div', 'mate me off'), bubble: bubble() };
@@ -76,9 +79,10 @@ export class Crew {
       e.preventDefault();
       const n = cleanName(name.value); name.value = n; party.me.name = n;
       try { localStorage.setItem('om.name', n); } catch { /* stockage refusé */ }
-      if (this.invited) void party.join(this.invited, n); else void party.create(n);
+      if (this.invited) void party.join(this.invited, n, this.fromList); else void party.create(n, Crew.open);
     };
-    $('party-new').onclick = () => { this.invited = ''; this.address(''); this.render(); };
+    $<HTMLInputElement>('party-listed').onchange = () => { const on = $<HTMLInputElement>('party-listed').checked; try { localStorage.setItem('om.open', on ? '1' : '0'); } catch { /* stockage refusé */ } party.list(on); };
+    $('party-new').onclick = () => { this.invited = ''; this.fromList = false; this.address(''); this.render(); };
     $('party-copy').onclick = async () => {
       const b = $('party-copy'), field = $<HTMLInputElement>('party-link');
       try { await navigator.clipboard.writeText(field.value); } catch { field.select(); document.execCommand('copy'); }
@@ -86,7 +90,7 @@ export class Crew {
     };
     $('party-share').hidden = !navigator.share;
     $('party-share').onclick = () => { navigator.share({ title: 'Orcières Merlette', text: 'Viens skier avec moi à Orcières', url: this.link }).catch(() => { }); };
-    $('party-leave').onclick = () => { party.leave(); this.invited = ''; this.address(''); };
+    $('party-leave').onclick = () => { party.leave(); this.invited = ''; this.fromList = false; this.address(''); };
     $('party-done').onclick = $('party-close').onclick = () => this.onClose();
     addEventListener('hashchange', () => { const c = Crew.codeFrom(location.hash); if (c && c !== party.code) location.reload(); });
     this.render();
@@ -224,6 +228,16 @@ export class Crew {
     while (this.log.length && this.log[0].left <= 0) this.log.shift()!.row.remove();
   }
 
+  /** Une nouvelle partie s'affiche chez les autres, sauf choix contraire. */
+  private static get open() { try { return localStorage.getItem('om.open') !== '0'; } catch { return true; } }
+  /** Entre dans une partie de la liste ; sans nom, on le demande d'abord. */
+  enter(code: string) {
+    const { party } = this, name = $<HTMLInputElement>('party-name').value.trim();
+    if (code === party.code && party.status !== 'off' && party.status !== 'failed') return;
+    if (party.status !== 'off') party.leave();
+    this.invited = code; this.fromList = true; this.address('');
+    if (name) void party.join(code, cleanName(name), true); else { this.render(); if (!TOUCH) $('party-name').focus(); }
+  }
   /** Arrivée par un lien d'invitation. */
   get asked() { return !!this.invited && this.party.status === 'off'; }
   private static codeFrom(hash: string) { const c = new URLSearchParams(hash.slice(1)).get('partie') ?? ''; return validCode(c) ? c : ''; }
@@ -247,8 +261,9 @@ export class Crew {
       if (field.value !== this.link) { field.value = this.link; this.address(party.code); this.draw(this.link); }
       $('party-local').hidden = !/^(localhost|127\.|\[::1\])/.test(location.hostname);
     }
+    $('party-open').hidden = !ready || !party.host || s !== 'on'; $<HTMLInputElement>('party-listed').checked = party.listed;
     this.listClock = 0;
-    this.list();
+    this.list(); this.onRoom();
   }
 
   private draw(text: string) {

@@ -20,12 +20,15 @@ import { PisteNetwork, DIFF_COLOR, DIFF_NAME } from './world/pistes';
 import { Skier } from './player/skier';
 import { Avatar } from './player/avatar';
 import { Fall } from './player/fall';
+import { PRIZES, SERRE, gradeName, inSerre, type Prize } from './player/prizes';
+import { Victims } from './player/victims';
 import { Effects } from './player/effects';
 import { Input } from './input';
 import { Audio } from './audio';
 import { Drone } from './player/drone';
 import { Crowd } from './world/crowd';
 import { Slalom } from './world/slalom';
+import { BigAir } from './world/bigair';
 import { Snowpark } from './world/snowpark';
 import { Details } from './world/details';
 import { SnowCover } from './world/snow';
@@ -42,8 +45,10 @@ import { Tow } from './player/tow';
 import { Gesture } from './player/gesture';
 import { Tricks } from './player/tricks';
 import { Crew } from './ui/crew';
+import { Lounge } from './ui/lounge';
 import { Profile, savedLook } from './ui/profile';
-import { encode } from './player/look';
+import { decode, encode } from './player/look';
+import { Bearing } from './player/bearing';
 import { buildCourses, LINE, type Course } from './world/courses';
 import { Track } from './world/track';
 import { Race, type RaceMode } from './net/race';
@@ -102,10 +107,11 @@ class Game {
   drone = new Drone();
   crowd!: Crowd;
   slalom!: Slalom;
-  park!: Snowpark; kickers!: Kickers;
+  park!: Snowpark; bigair!: BigAir; kickers!: Kickers;
   town!: THREE.Group; private fronts!: Awaited<ReturnType<typeof village>>['fronts']; chalet!: Chalet; visit!: Visit; rocks!: Rocks; relief: Map3D | null = null;
   snow!: SnowCover; tracks!: SnowTracks;
-  crew!: Crew; private tandem!: Tandem; private pad: TouchPad | null = null; private promptKey = ''; private partyFrom: State = 'menu';
+  private victims!: Victims;
+  crew!: Crew; private lounge!: Lounge; private tandem!: Tandem; private pad: TouchPad | null = null; private promptKey = ''; private partyFrom: State = 'menu';
   private profile!: Profile; private profileFrom: State = 'menu';
   private courses!: Course[]; private race!: Race; private track!: Track; private raceUi!: RaceBoard; private raceFrom: State = 'menu'; private lining = false;
   private lift = 0;               // hauteur des skis dans la couche de neige
@@ -174,10 +180,11 @@ class Game {
     await step(76, 'Relief IGN…', () => {
       prepareSite(L);
       this.park = new Snowpark(L.near);
-      this.kickers = new Kickers(L, (x, z) => this.park.contains(x, z));
-      this.scene.add(this.park.group, this.kickers.group);
+      this.bigair = new BigAir(L.near);
+      this.kickers = new Kickers(L, (x, z) => this.park.contains(x, z) || this.bigair.claims(x, z, 6));
+      this.scene.add(this.park.group, this.bigair.group, this.kickers.group);
       const mid = new THREE.Box3().setFromObject(this.park.group).getBoundingSphere(new THREE.Sphere()); fade(this.park.group, mid.center, mid.radius, 1.2);
-      this.snow = new SnowCover(L, (x, z) => this.park.contains(x, z) ? 1 : 0.85 * this.kickers.smoothed(x, z));
+      this.snow = new SnowCover(L, (x, z) => this.park.contains(x, z) ? 1 : 0.85 * Math.max(this.kickers.smoothed(x, z), this.bigair.smoothed(x, z)));
       this.tracks = new SnowTracks(this.renderer);
       this.snow.uniforms.uTrack.value = this.tracks.target.texture;
       this.snow.uniforms.uTrackC.value = this.tracks.center;
@@ -200,7 +207,7 @@ class Game {
     await step(92, 'Remontées mécaniques…', async () => { this.lifts = await LiftSystem.load(L); this.scene.add(this.lifts.group); });
     await step(95, 'Balisage des pistes…', () => { 
       this.pistes = new PisteNetwork(L);
-      this.details = new Details(L, this.lifts.models, this.lifts.lifts, this.pistes, (x, z, r) => this.park.contains(x, z) || !!this.forest.hit(x, z, r) || !!this.rocks.hit(x, z, r)
+      this.details = new Details(L, this.lifts.models, this.lifts.lifts, this.pistes, (x, z, r) => this.park.contains(x, z) || this.bigair.claims(x, z, r) || !!this.forest.hit(x, z, r) || !!this.rocks.hit(x, z, r)
         || !!this.buildings.collide(this.v1.set(x, L.near.height(x, z), z), r) || this.kickers.list.some(k => Math.hypot(k.x - x, k.z - z) < 14 + r));
       this.scene.add(this.pistes.group, this.details.group);
     });
@@ -210,11 +217,12 @@ class Game {
       groomed: (x, z) => {
         if (this.park.contains(x, z)) return 1;
         // une fine couche soufflée se skie presque comme une piste, une congère freine
-        return 1 - (1 - Math.max(this.pistes.grooming(x, z), this.kickers.smoothed(x, z))) * (0.55 + 0.45 * this.snow.depth(x, z));
+        return 1 - (1 - Math.max(this.pistes.grooming(x, z), this.kickers.smoothed(x, z), this.bigair.smoothed(x, z))) * (0.55 + 0.45 * this.snow.depth(x, z));
       },
-      takeoff: (from, position, velocity) => this.park.takeoff(from, position, velocity) || this.kickers.takeoff(from, position, velocity),
+      takeoff: (from, position, velocity) => this.park.takeoff(from, position, velocity) || this.bigair.takeoff(from, position, velocity) || this.kickers.takeoff(from, position, velocity),
       snow: (x, z) => this.snow.surface(x, z, 0.95),
-      lip: (position, velocity) => this.park.lip(position, velocity) || this.kickers.lip(position, velocity),
+      soft: (x, z) => this.bigair.soft(x, z),
+      lip: (position, velocity) => this.park.lip(position, velocity) || this.bigair.lip(position, velocity) || this.kickers.lip(position, velocity),
       obstacle: (p, r) => {
         const tree = this.forest.hit(p.x, p.z, r), t = tree ?? this.rocks.hit(p.x, p.z, r) ?? this.details.hit(p.x, p.z, r) ?? this.queues?.hit(p.x, p.z, r);
         if (tree && p === this.skier?.pos && this.skier.speed > 2.5 && this.t > this.barked) { this.barked = this.t + 2.5; this.career.add('trees'); }
@@ -258,14 +266,20 @@ class Game {
     this.attendant = new Attendant(this.scene, L.near, this.lifts, this.queues, (x, z) => this.snow.surface(x, z, 0.85));
     this.scene.add(this.queues.group);
     this.slalom = new Slalom(L, $('slalom'));
-    this.scene.add(this.crowd.group, this.slalom.group);
+    this.victims = new Victims(this.skier.env, {
+      hf: L.near, height: (x, z) => L.near.height(x, z) + this.snow.surface(x, z, 0.6), powder: (x, z) => 1 - this.pistes.grooming(x, z),
+      obstacle: (p, r) => this.buildings.collide(p, r),
+    }, (x, z) => L.near.height(x, z) + this.snow.surface(x, z, 0.95));
+    this.victims.onHit = (at, force) => { this.fx.puff(at, 4 + Math.round(force * 14)); if (force > 0.2) this.audio.play('fall-hit-3', 0.35 * force, 0.95 + Math.random() * 0.2); };
+    this.crowd.fallen = id => this.victims.find(id)?.pos;
+    this.scene.add(this.crowd.group, this.slalom.group, this.victims.group);
     this.scene.add(this.avatar.root, this.visit.gear.group);
     this.scene.add(this.drone.model);
     this.fx = new Effects(this.scene, L.near, this.tracks);
     if (!Q) matteAll(this.scene);
     lighten(this.scene);
     this.renderer.compile(this.scene, this.camera);
-    for (const o of [this.terrain.group, this.forest.group, this.rocks.group, this.buildings.mesh, this.town.parent!, this.pistes.group, this.details.group, this.kickers.group]) freeze(o);
+    for (const o of [this.terrain.group, this.forest.group, this.rocks.group, this.buildings.mesh, this.town.parent!, this.pistes.group, this.details.group, this.kickers.group, this.bigair.group]) freeze(o);
     $('stat-pistes').textContent = String(new Set(L.world.pistes.filter(p => p.name && p.kind === 'downhill').map(p => p.name)).size);
     $('stat-lifts').textContent = String(this.lifts.lifts.length);
     $('sources').textContent = L.world.sources + '. Sons : ElevenLabs.';
@@ -274,7 +288,12 @@ class Game {
     this.crew.notify = (title, sub) => { if (this.state === 'play') this.toast(title, sub); };
     this.crew.onClose = () => this.setState(this.partyFrom);
     this.crew.onVisit = f => this.join(f);
-    this.bindProfile(); this.bindCareer();
+    this.crew.party.onBump = (p, x, z) => this.struck(p.name, x, z);
+    this.lounge = new Lounge(this.crew);
+    this.lounge.onClick = () => this.audio.play('click', 0.5);
+    this.lounge.onEnter = code => { if (this.state !== 'party') this.openParty(); if (code) this.crew.enter(code); };
+    $('live-new').onclick = () => { this.audio.play('click', 0.5); this.openParty(); };
+    this.bindProfile(); this.bindCareer(); this.bindPrizes();
     this.map.mates = () => this.crew.marks;
     this.bindRace();
     this.crew.focus = () => { this.input.clear(); this.pad?.release(); };
@@ -289,7 +308,7 @@ class Game {
     this.buildStarts();
     this.bindUI();
     $('loading').classList.add('hidden');
-    this.setState('menu');
+    this.setState('menu'); this.victims.warm(true); requestAnimationFrame(() => requestAnimationFrame(() => this.victims.warm(false)));
     if (this.crew.asked) this.setState('party');
     this.arrive(); addEventListener('hashchange', () => this.arrive());
     let last = 0, ticks = 0, from = 0;
@@ -315,18 +334,59 @@ class Game {
   // ------------------------------------------------------------ progrès
   private bindCareer() {
     const { career, crew } = this, board = this.progress = new CareerBoard(career), { party } = crew;
+    const tints = new Map(this.L.world.pistes.flatMap(p => p.name ? [[p.name, p.difficulty > 2 ? '#dfe7ee' : DIFF_COLOR[p.difficulty]] as const] : [])); board.tint = run => tints.get(run) ?? '';
     board.onClick = () => this.audio.play('click', 0.4);
     board.onClose = () => this.setState(this.careerFrom);
-    board.onShow = n => this.audio.play(n.kind === 'feat' ? 'gate' : 'cheer', n.kind === 'feat' ? 0.5 : 0.6);
+    board.onShow = n => n.kind === 'lock' ? this.audio.play('click', 0.6) : this.audio.play(n.kind === 'feat' ? 'gate' : 'cheer', n.kind === 'feat' ? 0.5 : 0.6);
     board.rivals = () => [...party.players.values()].map(p => ({ name: p.name, color: COLORS[Math.max(0, p.color) % COLORS.length], card: crew.cards.get(p.uid) ?? null }));
     career.onNews = n => board.announce(n);
     career.onKit = () => { this.tricks.kit = career.me.kit; this.compass?.show(career.me.kit); };
-    career.onSwap = () => { this.profile.wear(); this.profile.onName(career.me.name === 'Skieur' ? '' : career.me.name); this.tricks.reset(); this.cloudAt = 0; };
+    career.onSwap = () => { this.profile.wear(); this.profile.onName(career.me.name === 'Skieur' ? '' : career.me.name); this.tricks.reset(); this.cloudAt = 0; this.dyeBack(); this.buildStarts(); };
     party.card = () => packCard(career.card); crew.onCards = () => board.refresh(); crew.onStats = () => this.openCareer('stats');
     this.tricks.kit = career.me.kit;
     if (cloud.ready && career.me.code) void cloud.sync(career.me).then(s => { if (s && s.id === career.me.id) career.adopt(s); });
     if (!TOUCH) this.commands = new Commands(() => this.actions(), a => { this.input.touch(a, true); this.input.touch(a, false); });
   }
+  // ------------------------------------------------------------ récompenses
+  private bindPrizes() {
+    const { career, progress: board, profile } = this, shots = new Map<string, string>();
+    let model: Avatar | undefined; const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 30), key = new THREE.DirectionalLight(0xfff0dc, 4.2), rim = new THREE.DirectionalLight(0x7fc4ff, 3.4);
+    key.position.set(2.5, 4, 5); rim.position.set(-4, 3, -3.5); scene.add(new THREE.HemisphereLight(0xc4d8ff, 0x3a4658, 1.5), key, rim); scene.background = new THREE.Color(0x27445f);
+    // chaque tenue est photographiée une fois sur le skieur du joueur
+    const queue: (() => void)[] = [], turn = () => { queue.shift()?.(); if (queue.length) setTimeout(turn, 30); };
+    board.picture = (p, img) => {
+      if (!p.set) { img.src = `data/${p.id}.jpg`; return; }
+      const look = { ...decode(encode(profile.look)), ...p.set }, id = encode(look), old = shots.get(id); if (old) { img.src = old; return; }
+      // une photo à la fois, pour que l'écran s'ouvre tout de suite
+      queue.push(() => { img.src = shots.get(id) ?? shoot(look, id); }); if (queue.length === 1) setTimeout(turn, 30);
+    };
+    const shoot = (look: ReturnType<typeof decode>, id: string) => {
+      if (!model) { model = new Avatar(look); scene.add(model.root); } else model.dress(look);
+      model.root.rotation.y = -0.5; model.pose({ mode: 'ski', crouch: 0.16, lean: 0, tuck: 0, pole: 0, t: 1 });
+      const from = this.renderer.domElement, side = Math.min(from.width, from.height), out = document.createElement('canvas'); out.width = out.height = 420;
+      cam.aspect = from.width / from.height; cam.fov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(11)) * from.height / side) * 180 / Math.PI; cam.position.set(0, 1.25, 5.4); cam.lookAt(0, 1.0, 0); cam.updateProjectionMatrix();
+      this.renderer.render(scene, cam);
+      out.getContext('2d')!.drawImage(from, (from.width - side) / 2, (from.height - side) / 2, side, side, 0, 0, 420, 420);
+      const url = out.toDataURL('image/jpeg', 0.86); shots.set(id, url); return url;
+    };
+    const wears = (p: Prize) => !!p.set && Object.entries(p.set).every(([k, v]) => profile.look[k] === v);
+    board.using = p => p.kind === 'snow' ? this.fx.dye === p.id : wears(p);
+    board.onPrize = p => {
+      if (p.kind === 'place') { this.goToSerre(); return; }
+      if (p.set) { profile.put(p.set); career.save(true); return; }
+      this.fx.dye = this.fx.dye === p.id ? '' : p.id; try { localStorage.setItem('om.neige', this.fx.dye); } catch { /* stockage refusé */ }
+    };
+    profile.missing = id => career.missing(id); this.dyeBack();
+  }
+  /** Neige choisie, si le perso l'a gagnée. */
+  private dyeBack() { let id = ''; try { id = localStorage.getItem('om.neige') ?? ''; } catch { /* stockage refusé */ } this.fx.dye = PRIZES.some(p => p.kind === 'snow' && p.id === id) && !this.career.missing(id) ? id : ''; }
+  private get serreLock() { const n = this.career.missing(SERRE.id); return n ? `Grade ${gradeName(SERRE)}, encore ${n} succès` : ''; }
+  private goToSerre() {
+    if (this.serreLock) { this.progress.announce({ title: 'Serre-Eyraud est fermée', sub: this.serreLock, kind: 'lock' }); return; }
+    const l = this.lifts.lifts.find(l => l.data.name === 'La Croix du Louret')!;
+    this.begin(l.exit.x, l.exit.z, Math.atan2(-l.exitDir.x, -l.exitDir.z)); this.toast('Serre-Eyraud', `${fmt(Math.round(l.exit.y))} m, 530 m à descendre`);
+  }
+
   /** Perso apporté par un lien. */
   private arrive() { if (/^#perso=/.test(location.hash)) void this.progress.receive(location.hash).then(() => { if (this.state !== 'career') { this.careerFrom = this.under; this.setState('career'); } }); }
   private openCareer(tab?: 'stats') { this.careerFrom = this.state === 'party' ? this.partyFrom : this.state; this.setState('career'); this.progress.open(tab); }
@@ -340,7 +400,7 @@ class Game {
     career.add('distance', moved); if (down > 0 && down < 4) career.add('drop', down);
     career.most('speed', Math.floor(sk.speed * 3.6));
     if (sk.airborne) return;
-    if (!p && !this.park.contains(sk.pos.x, sk.pos.z)) career.add('powder', moved);
+    if (!p && !this.park.contains(sk.pos.x, sk.pos.z) && !this.bigair.contains(sk.pos.x, sk.pos.z)) career.add('powder', moved);
     else if (p?.name && p.kind === 'downhill') { const d = (this.runFor.get(p.name) ?? 0) + moved; this.runFor.set(p.name, d); if (d >= 120 && d - moved < 120) career.count('runs', p.name); }
   }
   private share(dt: number) {
@@ -521,11 +581,22 @@ class Game {
     freestyle.innerHTML = '<div><b>Snowpark · Freestyle</b><small>Trois tremplins pour travailler tes figures</small></div><span>Figures</span>';
     freestyle.onclick = () => this.begin(this.park.start.x, this.park.start.z, this.park.heading);
     box.insertBefore(freestyle, box.children[2]);
+    const big = document.createElement('button');
+    big.className = 'start';
+    big.innerHTML = '<div><b>Le Grand Saut</b><small>Quatre secondes en l\'air pour enchaîner tes figures</small></div><span>Figures</span>';
+    big.onclick = () => this.begin(this.bigair.start.x, this.bigair.start.z, this.bigair.heading);
+    box.insertBefore(big, box.children[2]);
     const lunch = document.createElement('button');
     lunch.className = 'start';
     lunch.innerHTML = '<div><b>Restaurant de Rocherousse</b><small>Déchausse, bière en terrasse face au soleil</small></div><span>2 280 m</span>';
     lunch.onclick = () => this.goToChalet();
-    box.insertBefore(lunch, box.children[3]);
+    box.insertBefore(lunch, box.children[4]);
+    const next = document.createElement('button'), shut = this.serreLock;
+    next.className = shut ? 'start locked' : 'start';
+    next.innerHTML = '<div><b>Serre-Eyraud</b><small></small></div><span></span>';
+    next.querySelector('small')!.textContent = shut || 'La petite station voisine, départ au sommet'; next.querySelector('span')!.textContent = shut ? 'À débloquer' : '1 995 m';
+    next.onclick = () => this.goToSerre();
+    box.insertBefore(next, box.children[5]);
   }
 
   begin(x: number, z: number, h: number, race = false, exact = false, foot = false) {
@@ -533,7 +604,7 @@ class Game {
     if (this.mode === 'walk') this.offFoot();
     if (this.mode === 'drone') this.stopDrone();
     this.slalom.reset(race);
-    const parkStart = x === this.park.start.x && z === this.park.start.z;
+    const { park, bigair } = this, bigStart = x === bigair.start.x && z === bigair.start.z, parkStart = bigStart || (x === park.start.x && z === park.start.z);
     this.tricks.reset(); this.gesture.reset();
     this.air = this.still = 0;
     this.jumpReadout = 0;
@@ -561,7 +632,8 @@ class Game {
     this.skier.place(x, z, race || parkStart || exact ? h : this.downhillHeading(x, z, h));
     this.snapCamera();
     this.setState('play');
-    if (parkStart) this.toast('Snowpark', 'Garde le cap · Décollage automatique');
+    if (bigStart) this.toast('Le Grand Saut', TOUCH ? 'Tout droit, puis enchaîne les gestes en l\'air' : 'Tout schuss, puis enchaîne les figures en l\'air');
+    else if (parkStart) this.toast('Snowpark', 'Garde le cap · Décollage automatique');
     else this.toast(race ? 'Slalom du Goulet' : 'Orcières Merlette', race ? this.slalom.label : 'Bonne glisse');
   }
 
@@ -638,7 +710,9 @@ class Game {
       if (a === 'career') { this.openCareer(); return; }
       if (a === 'race') { this.openRace(); return; }
       document.querySelectorAll('.menu-nav button').forEach(x => x.classList.toggle('on', x === b));
+      if (a === 'play') this.buildStarts();
       for (const p of panels) $(`panel-${p}`).classList.toggle('hidden', p !== a);
+      $('live').classList.add('hidden');
     });
     // flèches du clavier : d'une ligne à l'autre
     $('pause').onkeydown = e => {
@@ -796,6 +870,8 @@ class Game {
   }
 
   setState(s: State) {
+    // retour au menu : on y voit d'abord qui est en ligne
+    if (s === 'menu' && (this.state === 'play' || this.state === 'pause')) { for (const p of ['play', 'credits']) $(`panel-${p}`).classList.add('hidden'); $('live').classList.remove('hidden'); document.querySelectorAll('.menu-nav button.on').forEach(b => b.classList.remove('on')); }
     if (s === 'menu' && this.mode === 'drone') this.stopDrone();
     if (s === 'menu' && this.race?.active) this.race.quit();
     if (s !== 'play') { this.pad?.release(); this.crew?.rest(); }
@@ -821,6 +897,7 @@ class Game {
     // Échap : on coupe les sons du jeu (la musique du menu reste)
     this.audio.setPaused(s !== 'play' && this.under !== 'menu');
     if (s === 'map') this.openMap();
+    if (s === 'menu' || s === 'party') this.lounge?.lobby.refresh();
   }
 
   /** En pause, le skieur est recentré dans la place laissée par le menu. */
@@ -832,15 +909,15 @@ class Game {
 
   /** Où l'on est et la sortie en cours, en tête du menu pause. */
   private summary() {
-    const sk = this.skier, p = this.curPiste, lift = this.ride?.lift, foot = this.mode === 'walk', park = !lift && !foot && this.park.contains(sk.pos.x, sk.pos.z), on = !lift && !foot && !park && p;
-    $('pause-place').textContent = lift ? lift.data.name : foot ? 'À pied' : park ? 'Snowpark' : on ? p.name ?? (p.kind === 'connection' ? 'Liaison' : 'Piste') : 'Hors-piste';
+    const sk = this.skier, p = this.curPiste, lift = this.ride?.lift, foot = this.mode === 'walk', big = !lift && !foot && this.bigair.contains(sk.pos.x, sk.pos.z), park = big || (!lift && !foot && this.park.contains(sk.pos.x, sk.pos.z)), on = !lift && !foot && !park && p;
+    $('pause-place').textContent = lift ? lift.data.name : foot ? 'À pied' : big ? 'Le Grand Saut' : park ? 'Snowpark' : on ? p.name ?? (p.kind === 'connection' ? 'Liaison' : 'Piste') : 'Hors-piste';
     $('pause-where').textContent = `${lift ? lift.label : foot ? 'Skis déchaussés' : park ? 'Freestyle' : on ? p.kind === 'connection' ? 'Liaison' : `Piste ${DIFF_NAME[p.difficulty].toLowerCase()}` : 'Neige non damée'} · ${fmt(Math.round(this.here.y))} m`;
     $('pause-mark').style.setProperty('--c', on ? DIFF_COLOR[p.difficulty] : park ? '#35caff' : 'transparent');
     const stat = (label: string, value: string, unit: string) => { const d = document.createElement('div'), t = document.createElement('dt'), v = document.createElement('dd'), u = document.createElement('small'); t.textContent = label; u.textContent = unit; v.append(value, u); d.append(t, v); return d; };
     $('pause-stats').replaceChildren(stat('Distance', fmt(sk.distance / 1000, 1), 'km'), stat('Vitesse max', fmt(Math.round(sk.maxSpeed * 3.6)), 'km/h'), stat('Figures', fmt(this.tricks.points), 'pts'));
     $('pause-map').textContent = keyLabel(settings.bindings.map[0]); $('pause-respawn').textContent = keyLabel(settings.bindings.respawn[0]);
     $('pause-feats').textContent = `${this.career.done} / ${this.career.feats.length}`;
-    const { party } = this.crew, n = party.players.size; $('pause-crew').textContent = party.status !== 'on' ? '' : n ? `${n} avec toi` : 'en attente';
+    const { party } = this.crew, n = party.players.size; $('pause-crew').textContent = party.status !== 'on' ? '' : n ? `${n} avec toi` : 'en attente'; if (party.status !== 'on') $('pause-crew').textContent = this.lounge.summary;
   }
 
   toast(title: string, sub = '') {
@@ -860,10 +937,14 @@ class Game {
     document.querySelector('#map-close kbd')!.textContent = keyLabel(settings.bindings.map[0]);
     // construite à la première ouverture
     if (!this.relief) {
-      this.relief = new Map3D(this.L, this.lifts.lifts, this.map, [this.buildings.mesh, this.town], this.chalet, this.atmo.sunDir, $('map-view'), $('map-tags'));
+      this.relief = new Map3D(this.L, this.lifts.lifts, this.map, [this.buildings.mesh, this.town], this.chalet, this.bigair.start, this.atmo.sunDir, $('map-view'), $('map-tags'));
       this.relief.onGo = d => {
         this.audio.play('click', 0.6);
         if ('restaurant' in d) { this.goToChalet(); return; }
+        if ('serre' in d) { this.goToSerre(); return; }
+        const spot = 'lift' in d ? d.lift.board : 'run' in d ? { x: d.run.pts[0][0], z: d.run.pts[0][1] } : null;
+        if (spot && inSerre(spot.x, spot.z) && this.serreLock) { this.goToSerre(); return; }
+        if ('jump' in d) { this.begin(this.bigair.start.x, this.bigair.start.z, this.bigair.heading); return; }
         if ('friend' in d) { this.join(d.friend); return; }
         if ('run' in d) { this.atTop(d.run); return; }
         const l = d.lift, h = Math.atan2(l.exitDir.x, l.exitDir.z);
@@ -873,6 +954,7 @@ class Game {
       };
     }
     const p = this.mode === 'walk' ? this.visit.pos : this.skier.pos;
+    this.relief.lock(this.serreLock);
     this.relief.open(p, this.mode === 'walk' ? this.visit.heading : this.skier.heading, this.mode === 'drone' ? this.drone.pos : null);
   }
 
@@ -942,7 +1024,7 @@ class Game {
 
     if (this.state === 'play' || this.state === 'menu') this.lifts.advance(dt, this.ride?.lift);
     if (this.state === 'play' && !(TOUCH && UPRIGHT.matches)) { this.real = dt; this.updatePlay(this.pace(dt)); }
-    else if (this.state === 'menu') this.updateMenuCam(dt);
+    else if (this.under === 'menu') this.updateMenuCam(dt);
 
     const ride = this.ride?.phase === 'ride' ? this.ride : null;
     if (this.loosePole && (this.state !== 'play' || !this.loosePole.recoil(dt))) this.loosePole = null;
@@ -958,13 +1040,13 @@ class Game {
       this.pad?.update(this.padMode, { drink: this.visit.level > 0, chat: this.crew.party.status === 'on' });
     }
     if (inp.hit('chat') && (this.state === 'play' || this.state === 'pause')) this.crew.toggle();
-    const focus = this.state === 'menu' ? this.camLook : this.here;
-    if (this.state !== 'menu') this.tracks.update(focus);
-    this.terrain.update(this.camera, focus, Q > 0 && this.state !== 'menu');
+    const focus = this.under === 'menu' ? this.camLook : this.here;
+    if (this.under !== 'menu') this.tracks.update(focus);
+    this.terrain.update(this.camera, focus, Q > 0 && this.under !== 'menu');
     const live = this.state === 'play' || this.state === 'menu' ? dt : 0;
     this.queues.mine = this.ride?.phase === 'approach' ? this.ride : null; this.crowd.own = this.ride;
     this.queues.update(live, focus);
-    this.crowd.update(live, focus, this.view3d);
+    this.victims.update(live); this.crowd.update(live, focus, this.view3d);
     this.watch(live, focus);
     if (this.state === 'play') {
       this.passCooldown -= dt;
@@ -1075,7 +1157,7 @@ class Game {
   }
 
   private freestyle(dt: number, wasFlying: boolean) {
-    const sk = this.skier, tr = this.tricks, inPark = this.park.contains(sk.pos.x, sk.pos.z);
+    const sk = this.skier, tr = this.tricks, inPark = this.park.contains(sk.pos.x, sk.pos.z) || this.bigair.contains(sk.pos.x, sk.pos.z);
     // les gestes gardent leur rythme pendant un ralenti
     this.gesture.update(this.real || dt, sk, this.input, tr);
     const landing = tr.update(dt, sk, this.input, this.gesture, wasFlying);
@@ -1189,7 +1271,7 @@ class Game {
       this.upright(q, dt, (1 - this.air) * (1 - THREE.MathUtils.smoothstep(sk.speed, 1.5, 7) * (inp.brake ? 0.4 : 1)));
       this.avatar.pose({
         crouch: this.fall.active ? 0.95 * (1 - THREE.MathUtils.smoothstep(rising, 0.4, 1)) + 0.1 : form.flex, lean: this.lean, tuck: sk.tuckAmt * (1 - this.air), pole: 0,
-        twist: form.twist, gaze: form.gaze, wedge: form.wedge, spread: form.spread, shake: form.shake, cross: this.cross * (1 - this.air), along: this.along,
+        twist: form.twist, gaze: form.gaze + (THREE.MathUtils.clamp(this.bearing.from(sk.heading), -0.95, 0.95) - form.gaze) * 0.75 * (1 - this.air), wedge: form.wedge, spread: form.spread, shake: form.shake, cross: this.cross * (1 - this.air), along: this.along,
         polePhase: sk.polePhase, stride: sk.stride, air: this.air, mode: 'ski', t: this.t,
         ...posture,
       });
@@ -1226,23 +1308,39 @@ class Game {
     const sk = this.skier, REACH = 0.58;
     this.bumped -= dt; this.steady -= dt; this.apart -= dt;
     if (sk.fallen > 0) return;
-    const touch = (x: number, y: number, z: number, vx: number, vz: number) => {
+    const touch = (x: number, y: number, z: number, vx: number, vz: number, hit: (ix: number, iz: number, force: number, luck: number) => void) => {
       const dx = x - sk.pos.x, dz = z - sk.pos.z, d = Math.hypot(dx, dz);
       if (d > REACH || d < 0.01 || Math.abs(y - sk.pos.y) > 1.3 || sk.fallen > 0) return;
       const nx = dx / d, nz = dz / d, own = sk.vel.x * nx + sk.vel.z * nz, closing = own - vx * nx - vz * nz;
       sk.pos.x -= nx * (REACH - d); sk.pos.z -= nz * (REACH - d);
-      if (own > 0) { sk.vel.x -= nx * own * 0.8; sk.vel.z -= nz * own * 0.8; }
+      // chacun prend sa part du choc : on ralentit de ce que l'autre reçoit
+      if (closing > 0) { sk.vel.x -= nx * closing * 0.6; sk.vel.z -= nz * closing * 0.6; }
       // bousculé à l'arrêt, on reste debout
-      if (this.bumped > 0 || own < 0.6 || closing < 0.8) return;
-      this.bumped = 1.2; this.career.add('crashes');
-      const risk = THREE.MathUtils.smoothstep(Math.max(own, closing * 0.6), 0.5, 5.5) * (this.steady > 0 ? 0.6 : 1);
+      if (this.bumped > 0 || closing < 0.8) return;
+      this.bumped = 1.2; if (own > 0.6) this.career.add('crashes');
+      const luck = Math.random(), risk = THREE.MathUtils.smoothstep(closing, 0.8, 5.5) * (this.steady > 0 ? 0.6 : 1);
+      hit(nx * closing * 0.6, nz * closing * 0.6, closing, luck);
       this.shock = Math.max(this.shock, 0.5); this.fx.puff(sk.pos, 12);
-      if (Math.random() < risk) { sk.crash(); this.toast('Collision', 'Garde tes distances'); }
+      if (own > 0.6 && luck < risk) { sk.crash(); this.toast('Collision', 'Garde tes distances'); }
       else { sk.landed = 0.5; sk.impact = 0.6; this.audio.play('fall-hit-3', 0.4, 1.1); this.toast('Accrochage', 'Rattrapé de justesse'); }
     };
-    for (const o of this.crowd.around) if (this.apart <= 0 || o.id >> 3 !== this.bench) touch(o.x, o.y, o.z, o.vx, o.vz);
+    for (const o of this.crowd.around) if (this.apart <= 0 || o.id >> 3 !== this.bench) touch(o.x, o.y, o.z, o.vx, o.vz, (ix, iz, force, luck) => {
+      // surpris, l'autre tombe un peu plus facilement que nous
+      const vel = new THREE.Vector3(o.vx + ix, 0, o.vz + iz), at = new THREE.Vector3(o.x, o.y, o.z);
+      const down = o.loose && luck < THREE.MathUtils.smoothstep(force, 0.6, 4.8) && this.victims.start({ ...o, at, vel });
+      this.crowd.strike(o.id, ix, iz, down);
+    });
     // en course, les positions reçues ont trop de retard pour faire tomber quelqu'un
-    if (!this.race.racing) for (const f of this.crew.friends.values()) if (f.present && !f.lift) touch(f.pos.x, f.pos.y, f.pos.z, Math.sin(f.heading) * f.speed / 3.6, Math.cos(f.heading) * f.speed / 3.6);
+    if (!this.race.racing) for (const f of this.crew.friends.values()) if (f.present && !f.lift) touch(f.pos.x, f.pos.y, f.pos.z, Math.sin(f.heading) * f.speed / 3.6, Math.cos(f.heading) * f.speed / 3.6, (ix, iz) => this.crew.party.bump(f.player.uid, ix, iz));
+  }
+
+  /** Un pote nous rentre dedans : il l'a vu chez lui, on encaisse ici. */
+  private struck(name: string, x: number, z: number) {
+    const sk = this.skier, force = Math.hypot(x, z) / 0.6;
+    if (this.bumped > 0 || this.state !== 'play' || this.mode !== 'ski' || sk.fallen > 0 || this.race.racing || force < 0.8) return;
+    this.bumped = 1.2; this.shock = Math.max(this.shock, 0.5); sk.vel.x += x; sk.vel.z += z; this.fx.puff(sk.pos, 12);
+    if (Math.random() < THREE.MathUtils.smoothstep(force, 0.6, 4.8)) { sk.crash(); this.toast('Collision', `${name} t'est rentré dedans`); }
+    else { sk.landed = 0.5; sk.impact = 0.6; this.audio.play('fall-hit-3', 0.4, 1.1); this.toast('Accrochage', `${name} t'a bousculé`); }
   }
 
   /** Chute en cours : corps, bruits et neige aux instants des chocs. */
@@ -1753,6 +1851,7 @@ class Game {
   }
   private view = 2.3;
 
+  private bearing = new Bearing(); private swivel = new THREE.Quaternion();
   updateCamera(dt: number) {
     if (this.kept) { this.camera.fov = this.kept; this.kept = 0; }
     const sk = this.skier, cam = this.camera, hf = this.L.near, inp = this.input;
@@ -1776,6 +1875,7 @@ class Game {
     // mélange vitesse / cap pour anticiper les virages
     const f = sk.forward(this.v2);
     dir.lerp(f, 0.35).normalize();
+    if (this.mode === 'ski' && !fall.active) { const yaw = this.bearing.update(dt, Math.atan2(dir.x, dir.z), speed, sk.airborne); dir.set(Math.sin(yaw), 0, Math.cos(yaw)); } else this.bearing.reset();
     // pendant une chute, la caméra passe sur le côté, bas sur la neige
     if (this.orbit > 0.01) dir.lerp(fall.way, fall.limp ? 1 : 0).normalize().applyAxisAngle(UP, this.orbit * 1.05 * this.fallSide);
     dir.applyAxisAngle(UP, this.camYaw);
@@ -1803,6 +1903,8 @@ class Game {
     if (helmetOn) {
       this.avatar.eyePose(this.camPos, cam.quaternion);
       cam.rotateY(Math.PI + this.camYaw);
+      // la tête reste tournée vers la vallée pendant que les skis virent
+      if (follows) { const ahead = this.v2.set(0, 0, -1).applyQuaternion(cam.quaternion); cam.quaternion.premultiply(this.swivel.setFromAxisAngle(UP, THREE.MathUtils.clamp(this.bearing.from(Math.atan2(ahead.x, ahead.z) - this.camYaw), -1.3, 1.3) * 0.85 * (1 - this.air) * THREE.MathUtils.smoothstep(speed, 2, 6))); }
       cam.rotateX(-this.camPitch);
       this.camLook.copy(p).addScaledVector(UP, look).addScaledVector(dir, 3);
     } else {
@@ -1866,10 +1968,10 @@ class Game {
     const pEl = $('piste');
     pEl.classList.toggle('hidden', this.mode === 'lift');
     if (this.mode === 'ski') {
-      const inPark = this.park.contains(sk.pos.x, sk.pos.z);
+      const big = this.bigair.contains(sk.pos.x, sk.pos.z), inPark = big || this.park.contains(sk.pos.x, sk.pos.z);
       const cm = Math.round((15 + 185 * this.snow.depth(sk.pos.x, sk.pos.z)) / 5) * 5;
       const n = inPark ? null : this.pistes.nearest(sk.pos.x, sk.pos.z);
-      const name = inPark ? 'Snowpark' : n ? (n.piste.name ?? (n.piste.kind === 'connection' ? 'Liaison' : 'Piste')) : 'Hors-piste';
+      const name = big ? 'Le Grand Saut' : inPark ? 'Snowpark' : n ? (n.piste.name ?? (n.piste.kind === 'connection' ? 'Liaison' : 'Piste')) : 'Hors-piste';
       (pEl.querySelector('i') as HTMLElement).style.background = inPark ? '#35caff' : n ? DIFF_COLOR[n.piste.difficulty] : 'rgba(255,255,255,0.35)';
       put(pEl.querySelector('b')!, name);
       put(pEl.querySelector('small')!, inPark ? 'Freestyle' : `${n ? (n.piste.kind === 'connection' ? 'Liaison' : `Piste ${DIFF_NAME[n.piste.difficulty].toLowerCase()}`) : 'Neige non damée'} · ${cm} cm`);

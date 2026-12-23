@@ -1,6 +1,7 @@
 /**
  * Garde les persos en ligne : un nom, un code secret, une sauvegarde.
  * Chaque nom a son propre objet durable ; seul un hachage salé du code est conservé.
+ * Tient aussi la liste des joueurs connectés et des parties ouvertes, en mémoire seulement.
  */
 const SITE = /^(https:\/\/milardv\.github\.io|http:\/\/localhost:\d+)$/;
 const MOST = 24000, TRIES = 10, HOUR = 3600e3;
@@ -13,10 +14,16 @@ export default {
   async fetch(request, env) {
     const origin = request.headers.get('origin'), site = SITE.test(origin ?? '') ? origin : '', { pathname } = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: reply(200, {}, site).headers });
-    if (request.method !== 'POST' || !['/ouvrir', '/garder'].includes(pathname)) return reply(404, {}, site);
-    if (env.LIMITE && !(await env.LIMITE.limit({ key: request.headers.get('cf-connecting-ip') ?? '' })).success) return reply(429, {}, site);
+    if (request.method !== 'POST' || !['/ouvrir', '/garder', '/presence'].includes(pathname)) return reply(404, {}, site);
+    const ip = request.headers.get('cf-connecting-ip') ?? '', present = pathname === '/presence', limit = present ? env.LIMITE_SALLE : env.LIMITE;
+    if (limit && !(await limit.limit({ key: ip })).success) return reply(429, {}, site);
     const text = await request.text(); if (text.length > MOST) return reply(413, {}, site);
     let m; try { m = JSON.parse(text); } catch { return reply(400, {}, site); }
+    if (present) {
+      // une salle par site : les essais en local n'y apparaissent pas
+      const r = await env.SALLE.get(env.SALLE.idFromName(site || 'ailleurs')).fetch('https://salle/', { method: 'POST', body: JSON.stringify({ ...m, ip }) });
+      return reply(r.status, await r.json(), site);
+    }
     const nom = String(m?.nom ?? ''), code = String(m?.code ?? '');
     if (!nom || nom.length > 32 || code.length < 4 || code.length > 24) return reply(400, {}, site);
     const r = await env.PERSOS.get(env.PERSOS.idFromName(nom)).fetch('https://perso' + pathname, { method: 'POST', body: JSON.stringify({ code, nouveau: String(m.nouveau ?? code), perso: m.perso }) });
@@ -59,5 +66,28 @@ export class Perso {
     const salt = kept?.salt ?? hex(crypto.getRandomValues(new Uint8Array(16)));
     await this.store.put('compte', { salt, hash: await hash(nouveau, salt), perso: kept ? merge(kept.perso, perso) : perso });
     return Response.json({});
+  }
+}
+
+const SILENCE = 100e3, CROWD = 3000, SHOWN = 20, EACH = 4;   // sans nouvelles (ms), joueurs suivis, parties montrées, parties par adresse
+const line = (v, most) => String(v ?? '').replace(/[\p{C}<>\s]+/gu, ' ').trim().slice(0, most);
+
+/** Joueurs connectés et parties ouvertes : chacun se signale, puis disparaît s'il se tait. */
+export class Salle {
+  people = new Map();
+
+  async fetch(request) {
+    const { moi, fin, partie, ip } = await request.json(), now = Date.now(), { people } = this;
+    if (!/^[a-z0-9]{10}$/.test(moi ?? '')) return Response.json({}, { status: 400 });
+    for (const [k, p] of people) if (now - p.at > SILENCE) people.delete(k);
+    const before = people.get(moi); people.delete(moi);
+    if (!fin) {
+      const n = Number(partie?.n), good = partie && /^[a-z0-9]{6,12}$/.test(partie.code ?? '') && Number.isInteger(n) && n > 0 && n <= 10
+        && [...people.values()].filter(p => p.room && ip && p.ip === ip).length < EACH;
+      const room = good ? { code: partie.code, nom: line(partie.nom, 16) || 'Skieur', n, since: before?.room?.code === partie.code ? before.room.since : now } : null;
+      if (people.size < CROWD) people.set(moi, { at: now, ip, room });
+    }
+    const rooms = new Map(); for (const { room } of people.values()) if (room && !(rooms.get(room.code)?.since <= room.since)) rooms.set(room.code, room);
+    return Response.json({ joueurs: people.size, parties: [...rooms.values()].sort((a, b) => b.n - a.n || b.since - a.since).slice(0, SHOWN).map(({ code, nom, n }) => ({ code, nom, n })) });
   }
 }

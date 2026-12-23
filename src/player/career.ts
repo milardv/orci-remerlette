@@ -2,6 +2,7 @@ import { cleanName } from '../net/party';
 import { BASIC, FIGURES, FIGURE_IDS, type FigureId, type Kit, type Slot } from './figures';
 import { feats, gradeOf, type Feat } from './feats';
 import { cleanLook } from './look';
+import { PRIZES, SERRE, SERRE_LIFTS, needOf } from './prizes';
 
 const KEY = 'om.persos', MAX = 12;
 
@@ -72,7 +73,7 @@ export async function unseal(line: string): Promise<Save | null> {
   } catch { return null; }
 }
 
-export interface News { title: string; sub: string; kind: 'feat' | 'figure' | 'grade'; }
+export interface News { title: string; sub: string; kind: 'feat' | 'figure' | 'grade' | 'lock'; }
 
 /** Progrès du skieur choisi, et les autres skieurs gardés sur cet appareil. */
 export class Career {
@@ -103,6 +104,11 @@ export class Career {
   has(id: FigureId) { const { how } = FIGURES[id]; return !how || how.value(this.me) >= how.goal || !!this.me.figures[id]; }
   /** Met une figure sur sa direction. */
   equip(id: FigureId) { if (!this.has(id)) return; this.me.kit[FIGURES[id].slot] = id; this.dirty = true; this.onKit(); }
+  /** Succès qui manquent pour une récompense, 0 si elle est gagnée. */
+  missing(id: string) {
+    const p = PRIZES.find(p => p.id === id)!; if (p === SERRE && SERRE_LIFTS.some(l => this.me.lifts[l])) return 0;
+    return Math.max(0, needOf(p) - this.done);
+  }
   get done() { return this.feats.filter(f => this.me.done[f.id]).length; }
 
   /** Toutes les secondes : succès et figures gagnés, puis enregistrement. */

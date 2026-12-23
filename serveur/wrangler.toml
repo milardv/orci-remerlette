@@ -15,3 +15,17 @@ new_sqlite_classes = ["Perso"]
 name = "LIMITE"
 namespace_id = "2101"
 simple = { limit = 30, period = 60 }
+
+# joueurs connectés et parties ouvertes, sans rien enregistrer
+[[durable_objects.bindings]]
+name = "SALLE"
+class_name = "Salle"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Salle"]
+
+[[ratelimits]]
+name = "LIMITE_SALLE"
+namespace_id = "2102"
+simple = { limit = 60, period = 60 }

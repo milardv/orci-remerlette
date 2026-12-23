@@ -28,6 +28,31 @@ float over(float d) { float f = fwidth(d) + 1e-5; return smoothstep(-f, f, d); }
 float grain(vec3 p) { return noise(p.xy * 90.0 + p.z * 70.0); }
 // maille en V
 float knit(vec2 g) { vec2 f = fract(g); return smoothstep(0.08, 0.3, abs(f.y - 0.5 - (0.5 - abs(f.x - 0.5)) * 0.7 + 0.18)); }
+float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+/** Motifs des récompenses. g : tissu à plat (m), rise : 0 en bas .. 1 en haut, bone : tracé des os. */
+vec3 rare(int k, vec2 g, float rise, float bone, float glance, inout float rough, inout float glow) {
+  if (k == 0) {
+    vec2 q = g / 0.05 + 0.35 * vec2(noise(g * 40.0), noise(g * 40.0 + 9.0)), f = floor(q); float d = 9.0, id = 0.0;
+    for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) { vec2 n = f + vec2(i, j), o = n + 0.25 + 0.5 * vec2(h21(n), h21(n + 7.0)) - q; float l = length(o); if (l < d) { d = l; id = h21(n); } }
+    float gap = noise(g * 95.0 + id * 9.0), ring = over(d - 0.2) * over(0.4 - d) * over(gap - 0.36);
+    rough = 0.9; return mix(mix(uA, uC, over(0.2 - d) * 0.75), uB, ring);
+  }
+  if (k == 1) {
+    float f = rise - 0.3 * noise(vec2(g.x * 26.0, g.y * 7.0)) - 0.16 * noise(vec2(g.x * 60.0, g.y * 16.0)); vec3 c = mix(uB, uA, over(f - 0.42)); c = mix(c, vec3(1.0, 0.42, 0.04), over(0.29 - f)); c = mix(c, uC, over(0.13 - f));
+    glow = 0.3 * over(0.42 - f); rough = 0.5; return c;
+  }
+  if (k == 2) {
+    vec2 q = g / 0.0135; q.x += 0.5 * step(1.0, mod(q.y, 2.0)); vec2 f = floor(q); float h = h21(f), flash = smoothstep(0.82, 1.0, fract(h * 7.0 + glance)); float disc = over(0.47 - length(fract(q) - 0.5));
+    float far_ = clamp(1.5 - fwidth(q.y) * 1.6, 0.0, 1.0); vec3 c = mix(uA, uB, h) * mix(0.8, 0.4 + 0.75 * disc * (0.5 + 0.8 * h21(f + 3.0)), far_); glow = flash * disc * 0.9; rough = 0.22; return mix(c, vec3(1.0), flash * 0.7);
+  }
+  if (k == 3) { rough = 0.75; glow = bone * 0.12; return mix(uA * 0.6, vec3(0.93, 0.92, 0.86), bone); }
+  if (k == 4) {
+    float a = fbm(g * 7.0 + 3.0), b = fbm(g.yx * 9.0 + 20.0); vec3 c = uA * 0.35; c = mix(c, uB, smoothstep(0.42, 0.72, a)); c = mix(c, uC, 0.65 * smoothstep(0.5, 0.78, b) * smoothstep(0.35, 0.6, a));
+    vec2 q = g / 0.028, f = floor(q); float h = h21(f), s = step(0.62, h) * (1.0 - smoothstep(0.02, 0.1 + 0.12 * h21(f + 5.0), length(fract(q) - 0.25 - 0.5 * vec2(h21(f + 1.0), h21(f + 2.0)))));
+    glow = s * 0.9 + 0.12 * smoothstep(0.5, 0.8, a); rough = 0.4; return mix(c, vec3(1.0), s);
+  }
+  rough = 0.24; return uA * (0.86 + 0.2 * noise(g * vec2(16.0, 160.0)));
+}
 vec3 camo(vec3 p) { float a = fbm(p.xy * 13.0 + p.z * 11.0), b = fbm(p.yx * 15.0 - p.z * 9.0 + 40.0); return a > 0.56 ? uC : b > 0.52 ? uB : uA; }
 `;
 
@@ -72,7 +97,14 @@ const PAINT: Record<string, string> = {
       c = mix(c, uC, max(neck, max(arm * over(0.09 - t), (1.0 - arm) * over(y - 1.445 + ax * 0.12))));
     } else if (uMotif == 7) { vec2 k = vec2(around, y) / 0.062; c = mix(uA, uB, over(sin(k.x * 3.1416) * sin(k.y * 3.1416)) * over(y - 1.13 + 0.3 * arm)); c = mix(c, uC, neck); }
     else if (uMotif == 8) c = camo(vRest);
-    else {
+    else if (uMotif > 9) {
+      float back = 1.0 - front, rib = line(fract((y - 0.35 * ax + 0.02) / 0.052) - 0.5, 0.17) * over(0.155 - ax) * over(ax - 0.022) * over(y - 1.13 - 0.45 * max(ax - 0.05, 0.0)) * over(1.43 - y - 0.4 * ax);
+      float spine = line(ax, 0.013) * max(back, over(y - 1.2)) * over(1.45 - y) * max(step(0.25, fract(y / 0.026)), front * over(y - 1.2)), hipb = line(length(vec2(ax - 0.075, y - 0.985)) - 0.045, 0.014);
+      float collar = line(y - 1.445 + ax * 0.12, 0.011) * over(ax - 0.02), joint = exp(-pow((t - 0.27) / 0.03, 2.0)) + exp(-pow((t - 0.03) / 0.035, 2.0)) + exp(-pow((t - 0.52) / 0.025, 2.0));
+      float limb = over(0.011 + 0.014 * joint - abs(vRest.z - 0.012)) * over(0.55 - t);
+      c = rare(uMotif - 10, vec2(around, y), arm > 0.5 ? 1.0 - t / 0.55 : (y - 0.86) / 0.6, mix(max(max(rib, spine), max(hipb, collar)), limb, arm), dot(normalize(vViewPosition), vec3(9.0, 13.0, 5.0)) * 0.35 + dot(vNormal, vec3(1.7, 2.3, 0.9)), rough, glow);
+      c = mix(c, uB * 0.8, neck);
+    } else {
       float outer = arm * step(0.0, (vRest.x - sign(vRest.x) * 0.19) * sign(vRest.x));
       c = mix(c, uC, (1.0 - arm) * over(y - 1.3 - vRest.x * 0.35)); c = mix(c, uB, (1.0 - arm) * line(y - 1.3 - vRest.x * 0.35, 0.008));
       c = mix(c, uB, outer * max(line(vRest.z - 0.013, 0.006), line(vRest.z + 0.013, 0.006))); c = mix(c, uB, arm * over(t - 0.54)); rough = 0.5;
@@ -95,6 +127,10 @@ const PAINT: Record<string, string> = {
       float worn = smoothstep(0.45, 0.75, fbm(vRest.xy * 9.0) + 0.35 * smoothstep(0.02, 0.09, vRest.z) * (0.5 + 0.5 * sin(y * 13.0)));
       c = mix(uA * 0.62, uA * 0.62 + 0.22, worn) * (0.86 + 0.2 * noise(vec2(vRest.x + vRest.z, y) * vec2(900.0, 500.0)));
       c = mix(c, vec3(0.75, 0.5, 0.2), side * line(abs(vRest.z) - 0.005, 0.0011) + line(y - 0.615, 0.0012)); rough = 0.95;
+    }
+    else if (uMotif > 5) {
+      float x = ax - 0.12, joint = exp(-pow((y - 0.5) / 0.045, 2.0)) + exp(-pow((y - 0.86) / 0.05, 2.0)) + exp(-pow((y - 0.2) / 0.04, 2.0)), bone = over(0.015 + 0.02 * joint - abs(x)) * (1.0 - 0.8 * line(y - 0.5, 0.004));
+      c = rare(uMotif - 6, vec2(atan(x, vRest.z) * 0.09, y), y / 1.0, bone, dot(normalize(vViewPosition), vec3(9.0, 13.0, 5.0)) * 0.35 + dot(vNormal, vec3(1.7, 2.3, 0.9)), rough, glow);
     }
     c = mix(c, c * 0.6, line(y - 1.035, 0.004));
     c *= 0.95 + 0.1 * grain(vRest);`,
@@ -145,6 +181,7 @@ const PAINT: Record<string, string> = {
     else if (uMotif == 2) { c = uA * (0.62 + 0.5 * noise(vec2(s * 14.0, l * 7.0)) + 0.18 * noise(vec2(s * 60.0, l * 20.0))); c = mix(c, uB, line(l - 0.72, 0.008) + line(l - 0.695, 0.003) + line(abs(s) - 0.05, 0.02) * step(l, 0.68)); rough = 0.45; }
     else if (uMotif == 3) { float f = l - 0.52 - 0.2 * noise(vec2(s * 3.4, l * 5.0)) - 0.13 * sin(s * 13.0); c = mix(uA, uB, over(f)); c = mix(c, vec3(1.0, 0.85, 0.2), over(f - 0.13)); c = mix(c, uB, over(-0.27 - (l - 0.52) + 0.08 * sin(s * 15.0))); }
     else if (uMotif == 4) c = mix(uA, mix(uA, uB, over(sin(s * 9.42) * sin(l * 110.0))), step(0.72, l) + step(l, 0.24));
+    else if (uMotif > 5) c = rare(uMotif - 6, vec2(s * 0.05, l * 1.7), l, max(line(s, 0.16), line(fract(l * 16.0) - 0.5, 0.17) * over(0.75 - abs(s))) * over(0.9 - l) * over(l - 0.08), dot(normalize(vViewPosition), vec3(9.0, 13.0, 5.0)), rough, glow);
     else { float z = s * 0.35 + 0.35 * (abs(fract(l * 5.0) - 0.5) * 2.0 - 0.5); c = mix(uA, uB, line(z, 0.13)); c = mix(c, vec3(0.05), line(abs(z) - 0.13, 0.02)); }
     c = mix(vec3(0.07, 0.08, 0.1), c, smoothstep(0.35, 0.6, vRestN.y));`,
   Fixation: `vec3 c = mix(vec3(0.06, 0.07, 0.085), uB, vPaint.b); if (uMotif == 2) c = vec3(0.5, 0.52, 0.55); rough = 0.4;`,
@@ -182,6 +219,7 @@ const CUT = [1.706, 1.757, 1.784, 9, 1.772, 9];
 export function material(kind: string, l: Look, shade: THREE.IUniform<number>, own?: THREE.Color) {
   const m = new THREE.MeshStandardMaterial({ name: kind }), [a, b, c, motif] = dyes(kind, l);
   if (kind === 'Ecran' || kind === 'Verre') m.metalness = 0.35;
+  if ((kind === 'Haut' && l.topMotif === 15) || (kind === 'Bas' && l.bottomMotif === 11) || (kind === 'Ski' && l.skiMotif === 11)) m.metalness = 0.55;
   if (own && kind === 'Haut') a.copy(own);
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, {
@@ -190,9 +228,10 @@ export function material(kind: string, l: Look, shade: THREE.IUniform<number>, o
     sh.vertexShader = sh.vertexShader.replace('void main() {', `attribute vec4 color; varying vec3 vRest, vRestN; varying vec4 vPaint;
 void main() { vRest = position * ${UNIT}; vRestN = normal; vPaint = color;`);
     sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nuniform float uZip;\nvoid main() {`)
-      .replace('#include <map_fragment>', `float rough = 0.7; { ${PAINT[kind]}
+      .replace('#include <map_fragment>', `float rough = 0.7, glow = 0.0; { ${PAINT[kind]}
         diffuseColor.rgb = c * mix(0.42, 1.0, vPaint.r) * uShade; }`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;');
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * glow;');
   };
   m.customProgramCacheKey = () => 'tenue-' + kind;
   return m;
