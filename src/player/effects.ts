@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { TOUCH } from '../ui/touch';
+import { resend } from '../world/tiles';
 import type { HeightField } from '../world/data';
 import type { Skier } from './skier';
 import type { SnowTracks } from './tracks';
@@ -94,6 +96,7 @@ export class Effects {
     scene.add(air);
   }
 
+  private flying = true;
   private emit(p: THREE.Vector3, v: THREE.Vector3, grain = 1, life = 0.6 + Math.random() * 0.6) {
     const i = this.next; this.next = (this.next + 1) % N;
     this.pos[i * 3] = p.x; this.pos[i * 3 + 1] = p.y; this.pos[i * 3 + 2] = p.z;
@@ -149,23 +152,25 @@ export class Effects {
       }
     }
     if (active && !sk.airborne && sk.fallen <= 0) this.skid(dt, sk);
+    let alive = false;
     for (let i = 0; i < N; i++) {
       if (this.life[i] <= 0) continue;
-      this.life[i] -= dt;
+      alive = true; this.life[i] -= dt;
       this.vel[i * 3 + 1] -= 6 * dt;
       const drag = 1 - 2.2 * dt;
       this.vel[i * 3] *= drag; this.vel[i * 3 + 1] *= drag; this.vel[i * 3 + 2] *= drag;
       this.pos[i * 3] += this.vel[i * 3] * dt; this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt; this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
       if (this.life[i] <= 0) this.pos[i * 3 + 1] = -1e4;
     }
-    this.geo.attributes.position.needsUpdate = true;
-    (this.geo.attributes.alpha as THREE.BufferAttribute).needsUpdate = this.geo.attributes.grain.needsUpdate = true;
+    // rien en l'air, ni à l'image d'avant : rien à renvoyer
+    if (alive || this.flying) for (const name of ['position', 'alpha', 'grain']) this.geo.attributes[name].needsUpdate = true;
+    this.flying = alive;
 
     this.print(sk, active, burst);
 
     // traces
     const separation = sk.pos.distanceTo(this.lastSample);
-    if (active && !sk.airborne && sk.fallen <= 0 && separation > 0.3) {
+    if (active && !sk.airborne && sk.fallen <= 0 && separation > (TOUCH ? 0.9 : 0.3)) {
       this.lastSample.copy(sk.pos);
       const f = sk.forward(this.tmp).clone();
       const side = new THREE.Vector3(f.z, 0, -f.x);
@@ -263,7 +268,7 @@ export class Effects {
       const fade = Math.min(1, (TRACK - n + i) / 60) * sm.a;
       a[k] = fade; a[k + 1] = fade;
     }
-    indices.needsUpdate = true;
+    resend(indices, count);
     this.trackGeo.setDrawRange(0, count);
     this.trackGeo.attributes.position.needsUpdate = true;
     this.trackGeo.attributes.alpha.needsUpdate = true;

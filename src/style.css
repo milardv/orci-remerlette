@@ -681,3 +681,5 @@ body:not(.touch) .by-touch, .touch .by-mouse { display: none; }
 .touch .look-dots button::before { width: 30px; height: 30px; margin: 6px; }
 .touch .look-chips button { min-height: 42px; }
 @media (max-width: 720px) and (orientation: portrait) { #profile { grid-template-columns: 1fr; grid-template-rows: 40vh 1fr; } }
+
+.perf { position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%); max-width: 96vw; padding: 2px 8px; border-radius: 4px; background: rgba(12, 21, 32, 0.8); color: #fff; font: 500 11px/1.4 ui-monospace, monospace; text-align: center; pointer-events: none; z-index: 5; }

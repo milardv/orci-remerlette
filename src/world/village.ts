@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, uGrit } from './noise';
 import { CHALET } from './chalet';
+import { reach } from './lighten';
 import { fade } from './tiles';
 
 function facade() {
@@ -124,7 +125,7 @@ export async function village(light = false) {
         proxy.instanceMatrix = mesh.instanceMatrix;
         proxy.position.copy(mesh.position);
         lod.addLevel(mesh,0);
-        lod.addLevel(proxy,440,.08);
+        lod.addLevel(proxy,light?130:440*reach(),.08);
         group.add(lod); fade(lod, center, ball.radius, size);
       } else { group.add(mesh); fade(mesh, ball.center, ball.radius, size); }
     }

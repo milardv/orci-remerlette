@@ -49,7 +49,7 @@ function random(seed: number) {
 }
 
 /** Bruit de valeur périodique sur le motif, `nx` × `nz` cellules. */
-function periodicNoise(nx: number, nz: number, seed: number) {
+export function periodicNoise(nx: number, nz: number, seed: number) {
   const rand = random(seed), v = Float32Array.from({ length: nx * nz }, rand);
   return (u: number, w: number) => {
     const x = u * nx, z = w * nz, ix = Math.floor(x), iz = Math.floor(z);
@@ -87,6 +87,24 @@ function lumps() {
     out[k] *= 0.92 + 0.08 * out[k + 3] * 2;
   }
   return out;
+}
+
+/** Pentes du motif calculées d'avance, par texel : congères (rg, × 12), vagues et grumeaux (ba, × 1,2). */
+function slopes(lump: Float32Array) {
+  const out = new Uint8Array(LUMP * LUMP * 4), at = (x: number, z: number, c: number) => lump[((z & (LUMP - 1)) * LUMP + (x & (LUMP - 1))) * 4 + c], fine = (x: number, z: number) => at(x, z, 2) + 0.4 * at(x, z, 3);
+  const pack = (v: number) => clamp(127.5 + 127.5 * v, 0, 255);
+  for (let z = 0, o = 0; z < LUMP; z++) for (let x = 0; x < LUMP; x++, o += 4) {
+    out[o] = pack((at(x + 1, z, 1) - at(x - 1, z, 1)) * 6); out[o + 1] = pack((at(x, z + 1, 1) - at(x, z - 1, 1)) * 6);
+    out[o + 2] = pack((fine(x + 1, z) - fine(x - 1, z)) * 0.6); out[o + 3] = pack((fine(x, z + 1) - fine(x, z - 1)) * 0.6);
+  }
+  return tile(out, LUMP);
+}
+
+/** Texture carrée répétable, avec ses réductions. */
+export function tile(data: Uint8Array, size: number) {
+  const t = new THREE.DataTexture(data, size, size); t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
+  return t;
 }
 
 const PASS_X = 24, PASS_Z = 48;   // motif de traces : largeur et longueur de piste (m)
@@ -277,7 +295,7 @@ export class SnowCover {
     lumpTex.magFilter = THREE.LinearFilter; lumpTex.minFilter = THREE.LinearMipmapLinearFilter;
     lumpTex.generateMipmaps = true;
     lumpTex.needsUpdate = true;
-    this.uniforms = { uSnowMap: { value: mapTex }, uLump: { value: lumpTex }, uTrack: { value: null }, uFlow: { value: flowTex }, uPass: { value: passes() }, uTrackC: { value: new THREE.Vector2(1e6, 1e6) } };
+    this.uniforms = { uSnowMap: { value: mapTex }, uLump: { value: lumpTex }, uLumpS: { value: slopes(this.lump) }, uTrack: { value: null }, uFlow: { value: flowTex }, uPass: { value: passes() }, uTrackC: { value: new THREE.Vector2(1e6, 1e6) } };
   }
 
   private mapAt(x: number, z: number, channel: number) {

@@ -6,13 +6,15 @@ interface Level { cell: number; start: number; count: number; }
 interface Levels { full: number; view: Level[]; shade: Level | null; radius: number; center: THREE.Vector3; }
 
 const known = new WeakMap<THREE.BufferGeometry, Levels | null>(), scales = new WeakMap<THREE.InstancedMesh, number>();
-const setup = { shadow: 0.07, height: 1080 };
+const setup = { shadow: 0.07, height: 1080, thrift: 1 };
 /** Taille d'un point de la carte d'ombre (m). */
 export const shadowGrain = (size: number) => { setup.shadow = size; };
 /** Hauteur de l'image rendue, en pixels. */
 export const imageHeight = (pixels: number) => { setup.height = pixels; };
 /** Part des distances d'affichage à garder : une image moins haute montre moins de détails. */
-export const reach = () => THREE.MathUtils.clamp(setup.height / 1080, 0.45, 1);
+export const reach = () => THREE.MathUtils.clamp(setup.height / 1080, 0.45, 1) * setup.thrift;
+/** Appareil à la peine : on raccourcit encore les distances. */
+export const spare = (part: number) => { setup.thrift = part; };
 
 /** Regroupe les sommets d'une même case ; `tag` sépare ceux qu'il ne faut pas confondre (orientation, couleur). */
 function cluster(p: Float32Array, index: ArrayLike<number>, cell: number, min: THREE.Vector3, tag: Uint32Array | null) {
@@ -76,6 +78,8 @@ function levels(g: THREE.BufferGeometry): Levels | null {
   // l'ombre du skieur se voit de près : on y garde les bâtons
   const shade = add(setup.shadow * (g.attributes.skinIndex ? 0.35 : 1), null);
   if (!extra.length) return null;
+  // `core` : début du modèle qui suffit de loin, ses petits éléments étant rangés à la fin
+  if (g.userData.core) view.push({ cell: 2.4, start: 0, count: g.userData.core });
   const all = n > 65535 ? new Uint32Array(start) : new Uint16Array(start); all.set(index); let at = total;
   for (const list of extra) { all.set(list, at); at += list.length; }
   g.setIndex(new THREE.BufferAttribute(all, 1)); g.setDrawRange(0, total);
@@ -107,7 +111,7 @@ THREE.Mesh.prototype.onBeforeRender = function (this: THREE.Mesh, _r, _s, camera
       } else near = at.copy(l.center).applyMatrix4(this.matrixWorld).distanceTo(eye.setFromMatrixPosition(camera.matrixWorld)) - l.radius;
     }
     const pixel = 2 * Math.max(0, near) / (camera.projectionMatrix.elements[5] * setup.height) / Math.max(1, k);
-    for (const v of l.view) if (v.cell <= pixel * 2) { start = v.start; count = v.count; }
+    for (const v of l.view) if (v.cell <= pixel * (setup.height < 600 ? 3 : 2)) { start = v.start; count = v.count; }
   }
   geometry.setDrawRange(start, count);
 };

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Loaded } from './data';
-import { split } from './tiles';
+import { resend, split } from './tiles';
 
 const STRIDE = 6; // x, y, z, échelle, type, rotation
 
@@ -120,18 +120,19 @@ export class Forest {
 
     // imposteurs : rendu des deux modèles dans un atlas
     const atlas = this.bakeAtlas(renderer, species.map(s => s[0]), species.map(s => s[1]));
-    const quad = (u0: number) => {
+    const quad = () => {
       const a = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
       const b = a.clone().rotateY(Math.PI / 2);
       const g = mergeGeometries([a, b])!;
       const uv = g.attributes.uv as THREE.BufferAttribute;
-      for (let i = 0; i < uv.count; i++) uv.setX(i, u0 + uv.getX(i) / KINDS.length);
+      for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) / KINDS.length);
       return g;
     };
     const farMat = new THREE.MeshBasicMaterial({ map: atlas, alphaTest: 0.5, side: THREE.DoubleSide, alphaToCoverage: true });
     farMat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.farUniforms, { uLightT: { value: lightTex }, uHalf: { value: half } });
-      sh.vertexShader = sh.vertexShader.replace('void main() {', 'uniform vec3 uCam; uniform float uNearR; uniform sampler2D uLightT; uniform float uHalf; varying float vSun; varying float vType;\nvoid main() {')
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute float aKind; uniform vec3 uCam; uniform float uNearR; uniform sampler2D uLightT; uniform float uHalf; varying float vSun;\nvoid main() {')
+        .replace('#include <uv_vertex>', `#include <uv_vertex>\n          vMapUv.x += aKind / ${KINDS.length.toFixed(1)};`)
         .replace('#include <project_vertex>', `#include <project_vertex>
           vec4 ip = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
           if (distance(ip.xz, uCam.xz) < uNearR) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
@@ -143,27 +144,21 @@ export class Forest {
           diffuseColor.a *= 1.0 + 0.4 * max(0.0, 0.5 * log2(max(dot(dFdx(texel), dFdx(texel)), dot(dFdy(texel), dFdy(texel)))));
           diffuseColor.rgb *= mix(0.42, 1.0, vSun) * 1.45;`);
     };
-    // un seul InstancedMesh par type
-    const counts = KINDS.map(() => 0);
-    for (let i = 0; i < this.count; i++) counts[t[i * STRIDE + 4]]++;
-    const farMeshes = KINDS.map((_, k) => {
-      const g = quad(k / KINDS.length);
-      const im = new THREE.InstancedMesh(g, farMat, counts[k]);
-      im.frustumCulled = false; return im;
-    });
+    // toutes les espèces dans le même lot
+    const cross = quad(), kinds = new Float32Array(this.count); cross.setAttribute('aKind', new THREE.InstancedBufferAttribute(kinds, 1));
+    const far = new THREE.InstancedMesh(cross, farMat, this.count);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-    const ci = KINDS.map(() => 0);
     for (let i = 0; i < this.count; i++) {
       const k = t[i * STRIDE + 4], sc = t[i * STRIDE + 3];
       const { w: wid, h: hgt } = KINDS[k];
       p.set(t[i * STRIDE], t[i * STRIDE + 1] - 0.3, t[i * STRIDE + 2]);
       q.setFromAxisAngle(up, t[i * STRIDE + 5]);
       s.set(wid * sc, hgt * sc, wid * sc);
-      farMeshes[k].setMatrixAt(ci[k]++, m.compose(p, q, s));
+      kinds[i] = k; far.setMatrixAt(i, m.compose(p, q, s));
       const cell = this.cellKey(p.x, p.z);
       let arr = this.grid.get(cell); if (!arr) this.grid.set(cell, arr = []); arr.push(i);
     }
-    for (const f of farMeshes) this.group.add(split(f, 1400, true));
+    this.group.add(split(far, 1400, true));
   }
 
   private cellKey(x: number, z: number) { return (Math.floor((x + 6000) / 20) << 16) | Math.floor((z + 6000) / 20); }
@@ -222,8 +217,8 @@ export class Forest {
         }
       }
     }
-    for (let k = 0; k < KINDS.length; k++) { this.near[k].count = c[k]; this.near[k].instanceMatrix.needsUpdate = true; }
-    this.shadowProxy.count = sp; this.shadowProxy.instanceMatrix.needsUpdate = true;
+    for (let k = 0; k < KINDS.length; k++) { this.near[k].count = c[k]; resend(this.near[k].instanceMatrix, c[k]); }
+    this.shadowProxy.count = sp; resend(this.shadowProxy.instanceMatrix, sp);
   }
 
   /** Arbre le plus proche dans un rayon (collisions). Renvoie [dx, dz, distance, rayonTronc] ou null. */

@@ -10,10 +10,13 @@ export class Atmosphere {
   readonly clouds: Clouds;
   private target = new THREE.Object3D();
 
-  constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer, sunDir: [number, number, number], shadowSize: number) {
+  constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer, sunDir: [number, number, number], shadowSize: number, shadowReach: number) {
     this.sunDir = new THREE.Vector3(...sunDir).normalize();
     this.sky = new Sky();
     this.sky.scale.setScalar(200000);
+    // dessiné après le relief, au plus loin : seuls les pixels de ciel visibles sont calculés
+    this.sky.renderOrder = 30;
+    this.sky.material.vertexShader = this.sky.material.vertexShader.replace(/\}\s*$/, `gl_Position.z = ${renderer.capabilities.reversedDepthBuffer ? '0.0' : 'gl_Position.w'}; }`);
     const u = this.sky.material.uniforms;
     this.sky.material.fragmentShader = this.sky.material.fragmentShader.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb *= vec3(0.84, 0.98, 0.94);\n#include <tonemapping_fragment>');
     u.rayleigh.value = 1.15;
@@ -31,7 +34,7 @@ export class Atmosphere {
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(shadowSize, shadowSize);
     const c = this.sun.shadow.camera;
-    c.left = -70; c.right = 70; c.top = 70; c.bottom = -70; c.near = 1; c.far = 900;
+    c.left = c.bottom = -shadowReach; c.right = c.top = shadowReach; c.near = 1; c.far = 900;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.6;
     this.sun.shadow.radius = 2;

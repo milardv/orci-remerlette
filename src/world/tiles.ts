@@ -13,6 +13,9 @@ export function fade(o: THREE.Object3D, center: THREE.Vector3, radius: number, s
   items.push({ o, c: center.clone(), radius, size, all: 0 }); seen.x = Infinity;
 }
 
+/** Renvoie à la carte graphique les `count` premiers éléments seulement. */
+export function resend(a: THREE.BufferAttribute, count: number) { a.clearUpdateRanges(); if (count) { a.addUpdateRange(0, count * a.itemSize); a.needsUpdate = true; } }
+
 /** Objet qui ne bouge plus : sa position n'est plus recalculée à chaque image. */
 export function freeze(o: THREE.Object3D) { o.updateMatrixWorld(true); o.updateMatrixWorld = () => { }; }
 

@@ -25,5 +25,12 @@ float noise(vec2 p) {
   c.xy = mix(c.xz, c.yw, u.x);
   return mix(c.x, c.y, u.y);
 }
+// valeur, puis pente selon x
+vec2 noiseX(vec2 p) {
+  vec2 i = floor(p), f = p - i, u = f * f * (3.0 - 2.0 * f);
+  vec4 c = texelFetch(uGrit, ivec2(i) & ${N - 1}, 0);
+  c.xz = mix(c.xy, c.zw, u.y).xy;
+  return vec2(mix(c.x, c.z, u.x), (c.z - c.x) * 6.0 * f.x * (1.0 - f.x));
+}
 float fbm(vec2 p) { return 0.55 * noise(p) + 0.3 * noise(p * 2.03 + 17.1) + 0.15 * noise(p * 4.07 + 3.3); }
 `;

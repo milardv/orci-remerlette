@@ -35,8 +35,9 @@ import { Visit, type Prompt } from './player/visit';
 import { DOCK, DOCK_SPEED, STAND, Tandem } from './player/tandem';
 import { Attendant } from './world/attendant';
 import { Queues } from './world/queue';
-import { freeze, updateTiles, View } from './world/tiles';
-import { imageHeight, lighten, shadowGrain } from './world/lighten';
+import { fade, freeze, updateTiles, View } from './world/tiles';
+import { imageHeight, lighten, shadowGrain, spare } from './world/lighten';
+import { matteAll } from './world/matte';
 import { Tow } from './player/tow';
 import { Gesture } from './player/gesture';
 import { Tricks } from './player/tricks';
@@ -69,6 +70,13 @@ const SHARP = TOUCH ? [1.25, 1.6, 2] : [0.75, 1, 1.5];
 const PERFECT = 0.25, GOOD = 0.55, SAFE = 0.9, AHEAD = 3, RISE = 0.38;
 const SLOW = 1.9;         // durée du ralenti d'une chute (s)
 const maxScale = () => Math.min(devicePixelRatio, SHARP[Q]) * settings.renderScale;
+/** Netteté tenue à la partie précédente : on y revient d'emblée au lieu de ramer les dix premières secondes. */
+const SCALE_KEY = 'om.nettete';
+const keepScale = (s: number) => { try { localStorage.setItem(SCALE_KEY, String(s / maxScale())); } catch { /* stockage refusé */ } };
+const startScale = () => {
+  let part = 1; try { part = Number(localStorage.getItem(SCALE_KEY)) || 1; } catch { /* stockage refusé */ }
+  return maxScale() * (TOUCH && settings.adaptive && !location.search.includes('fixed') ? THREE.MathUtils.clamp(part, 0.5, 1) : 1);
+};
 
 if (TOUCH) stayFull();
 
@@ -121,14 +129,14 @@ class Game {
   t = 0; lean = 0; air = 0;
   menuAngle = 0;
   miniCtx: CanvasRenderingContext2D;
-  toastTimer = 0;
+  toastTimer = 0; private hudT = 0;
   fpsAcc = 0; fpsN = 0; fps = 60;
   private v1 = new THREE.Vector3(); private v2 = new THREE.Vector3(); private dir = new THREE.Vector3();
 
   constructor() {
     this.renderer = new THREE.WebGLRenderer({ canvas: $('gl') as unknown as HTMLCanvasElement, antialias: Q > 0, powerPreference: 'high-performance', logarithmicDepthBuffer: false, reversedDepthBuffer: true } as THREE.WebGLRendererParameters);
     this.input = new Input($('gl'));
-    this.renderer.setPixelRatio(maxScale());
+    this.renderer.setPixelRatio(this.pixelScale);
     this.renderer.setSize(innerWidth, innerHeight); imageHeight(innerHeight * this.pixelScale);
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 0.74;
@@ -153,17 +161,18 @@ class Game {
       await new Promise(r => setTimeout(r, 0)); await fn();
     };
     const L = this.L;
-    await step(72, 'Ciel de février…', () => { const shadow = Q === 2 ? 4096 : Q === 1 ? 2048 : 1024; shadowGrain(140 / shadow); this.atmo = new Atmosphere(this.scene, this.renderer, L.world.sun, shadow); });
+    await step(72, 'Ciel de février…', () => { const shadow = Q === 2 ? 4096 : Q === 1 ? 2048 : 1024; const span = Q ? 70 : 45; shadowGrain(2 * span / shadow); this.atmo = new Atmosphere(this.scene, this.renderer, L.world.sun, shadow, span); });
     await step(76, 'Relief IGN…', () => {
       prepareSite(L);
       this.park = new Snowpark(L.near);
       this.kickers = new Kickers(L, (x, z) => this.park.contains(x, z));
       this.scene.add(this.park.group, this.kickers.group);
+      const mid = new THREE.Box3().setFromObject(this.park.group).getBoundingSphere(new THREE.Sphere()); fade(this.park.group, mid.center, mid.radius, 1.2);
       this.snow = new SnowCover(L, (x, z) => this.park.contains(x, z) ? 1 : 0.85 * this.kickers.smoothed(x, z));
       this.tracks = new SnowTracks(this.renderer);
       this.snow.uniforms.uTrack.value = this.tracks.target.texture;
       this.snow.uniforms.uTrackC.value = this.tracks.center;
-      this.terrain = new Terrain(L, this.park.markers, this.snow); this.scene.add(this.terrain.group);
+      this.terrain = new Terrain(L, this.park.markers, this.snow, !Q); this.scene.add(this.terrain.group);
       this.scene.add(new FarTerrain(L, !Q).mesh);
     });
     await step(82, `${fmt(L.trees.length / 6)} arbres et rochers…`, async () => {
@@ -241,6 +250,7 @@ class Game {
     this.scene.add(this.avatar.root, this.visit.gear.group);
     this.scene.add(this.drone.model);
     this.fx = new Effects(this.scene, L.near, this.tracks);
+    if (!Q) matteAll(this.scene);
     lighten(this.scene);
     this.renderer.compile(this.scene, this.camera);
     for (const o of [this.terrain.group, this.forest.group, this.rocks.group, this.buildings.mesh, this.town.parent!, this.pistes.group, this.details.group, this.kickers.group]) freeze(o);
@@ -629,6 +639,7 @@ class Game {
       f.value = String(settings.fps); f.onchange = () => { settings.fps = +f.value; saveSettings(); };
       row('Images par seconde', f);
       toggle('Résolution adaptative', 'adaptive');
+      toggle('Afficher les performances', 'showPerf');
       toggle('Ombres', 'shadows');
       toggle('Bordures de piste lumineuses', 'pisteHelpers');
       slider('Champ de vision', 'fov', 50, 90, 1, v => `${v}°`);
@@ -790,8 +801,9 @@ class Game {
   frame() {
     this.clock.update(); const raw = this.clock.getDelta(); const dt = Math.min(0.05, raw);
     this.t += dt;
-    if (this.dim || this.goal !== this.paced) { this.fpsAcc = this.fpsN = 0; this.paced = this.goal; } else { this.fpsAcc += raw; this.fpsN++; }
-    if (this.fpsAcc > 2) { this.fps = this.fpsN / this.fpsAcc; this.fpsAcc = 0; this.fpsN = 0; this.adaptResolution(); }
+    if (this.dim || this.goal !== this.paced) { this.fpsAcc = this.fpsN = this.work = this.worst = 0; this.paced = this.goal; } else { this.fpsAcc += raw; this.fpsN++; }
+    if (this.fpsAcc > 2) { this.fps = this.fpsN / this.fpsAcc; this.report(); this.fpsAcc = 0; this.fpsN = 0; this.adaptResolution(); }
+    const began = performance.now();
     this.input.update(dt);
     const inp = this.input;
 
@@ -867,6 +879,17 @@ class Game {
     this.updateAudio(dt);
     this.renderer.render(this.scene, this.camera);
     inp.endFrame();
+    const spent = performance.now() - began; this.work += spent; this.worst = Math.max(this.worst, raw * 1000);
+  }
+  private work = 0; private worst = 0; private chip = '';
+  /** Ligne de mesures, pour savoir ce qui freine un appareil. */
+  private report() {
+    const el = $('perf'), { render } = this.renderer.info; el.classList.toggle('hidden', !settings.showPerf);
+    if (settings.showPerf) {
+      if (!this.chip) { const gl = this.renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'); this.chip = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)).slice(0, 60); }
+      put(el, `${Math.round(this.fps)}/${Math.round(this.goal)} i/s · pire ${Math.round(this.worst)} ms · calcul ${fmt(this.work / this.fpsN, 1)} ms · netteté ${Math.round(100 * this.pixelScale / maxScale())} % · ${render.calls} objets · ${Math.round(render.triangles / 1000)}k · ${this.spared ? 'économe · ' : ''}${this.chip}`);
+    }
+    this.work = this.worst = 0;
   }
   /** Lieu suivi par la caméra. */
   private get here() { return this.mode === 'drone' ? this.drone.pos : this.mode === 'walk' ? this.visit.pos : this.skier.pos; }
@@ -885,8 +908,8 @@ class Game {
   }
 
   /** Résolution adaptative : suit la cadence visée, sans dépasser 60 images/s. */
-  pixelScale = maxScale();
-  setScale(s: number) { if (Math.abs(s - this.pixelScale) > 0.01) { this.pixelScale = s; this.renderer.setPixelRatio(s); this.renderer.setSize(innerWidth, innerHeight); imageHeight(innerHeight * s); } }
+  pixelScale = startScale();
+  setScale(s: number) { if (Math.abs(s - this.pixelScale) > 0.01) { this.pixelScale = s; if (TOUCH) keepScale(s); this.renderer.setPixelRatio(s); this.renderer.setSize(innerWidth, innerHeight); imageHeight(innerHeight * s); } }
   adaptResolution() {
     if (!settings.adaptive || document.hidden || this.state === 'loading' || location.search.includes('fixed')) return;
     if (this.hold > 0) { this.hold--; return; }
@@ -900,7 +923,8 @@ class Game {
       } else {
         // moins de pixels n'a rien changé : la netteté n'y est pour rien, on la rend
         if (slow && this.fps < slow.fps * 1.08) { this.setScale(slow.scale); this.hold = 30; this.slow = null; }
-        relax();
+        // d'abord moins d'objets au loin, ensuite seulement 30 images par seconde
+        if (TOUCH && !this.spared) { this.spared = true; spare(0.65); this.hold = 1; } else relax();
       }
       return;
     }
@@ -908,6 +932,7 @@ class Game {
     // remonter doucement, et longtemps après un échec : un téléphone chaud ne refroidit pas en deux secondes
     if (this.fps > goal * 0.95 && s < max && ++this.easy >= (s + 0.1 >= this.roof ? 45 : 4)) { this.easy = 0; this.setScale(Math.min(max, s + 0.1)); }
   }
+  private spared = false;
   private slow: { fps: number; scale: number } | null = null; private roof = Infinity; private easy = 0; private hold = 0;
 
   updateMenuCam(dt: number) {
@@ -1072,7 +1097,8 @@ class Game {
     this.fx.updateAir(dt, this.camera.position, this.mode === 'ski' ? sk.vel : this.v1.set(0, 0, 0), settings.speedFx);
     const sv = this.mode === 'ski' ? THREE.MathUtils.smoothstep(sk.speed * 3.6, 35, 95) * settings.speedFx : 0;
     $('speedfx').style.opacity = sv.toFixed(3);
-    this.updateHUD(dt);
+    // sur téléphone, compteurs et mini-carte vingt fois par seconde suffisent
+    this.hudT += dt; if (!TOUCH || this.hudT >= 0.05) { this.updateHUD(this.hudT); this.hudT = 0; }
   }
 
   /** Contact avec un autre skieur : on se repousse, et plus on arrive vite plus on risque de tomber. */

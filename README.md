@@ -161,6 +161,10 @@ Chaque modèle de plus de 60 triangles reçoit au chargement des versions allég
 
 Sur téléphone, 60 images par seconde au plus (réglable dans les options, 30 pour économiser la batterie), quelle que soit la fréquence de l'écran ; si l'appareil ne suit pas même à basse définition, le jeu passe de lui-même à 30 images régulières.
 
+En qualité légère (celle des téléphones), les matières perdent leurs reflets (`src/world/matte.ts`) et la neige comme le relief lointain se contentent d'une douzaine de lectures de texture au lieu de 45 (`RELIEF_LIGHT` dans `terrain.ts`). Le relief éloigné est dessiné par blocs de 16 ou 32 carrés, dans toutes les qualités.
+
+Quand un téléphone peine, le jeu baisse d'abord la netteté, puis raccourcit les distances d'affichage, et ne passe à 30 images qu'en dernier. La netteté trouvée est gardée pour la partie suivante. « Afficher les performances », dans les options graphiques, donne la cadence, la pire image, le temps de calcul et la puce graphique : une capture de cette ligne suffit pour savoir ce qui freine un appareil.
+
 Essayé sans gain mesurable, donc absent : ne calculer les détails de la neige que de près, écarter ce qui passe derrière une crête, découper les anneaux de neige en relief. Le coût restant est celui des pixels de neige.
 
 ## Relief

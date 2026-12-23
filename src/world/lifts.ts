@@ -2,7 +2,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { HeightField, Lift, Loaded } from './data';
-import { freeze, split, type View } from './tiles';
+import { fade, freeze, split, type View } from './tiles';
 import { reach } from './lighten';
 
 export type LiftKind = 'chair' | 'gondola' | 'drag' | 'carpet';
@@ -353,7 +353,7 @@ export class LiftSystem {
             panel.position.copy(center).addScaledVector(fwd, top ? back : -back);
             panel.position.y += height;
             panel.rotation.y = front;
-            this.group.add(panel);
+            this.group.add(panel); fade(panel, panel.position, 3, 0.9);
           }
           const own = shape === 'Drouvet' || shape === 'Estaris' && top && d.name === 'Estaris' ? shape : '';
           const office = center.clone().addScaledVector(right, (!top && LEFT_OFFICE.has(d.name) ? -1 : 1) * (drag ? 4.4 : own === 'Estaris' ? 9.2 : shape === 'Rocherousse' ? 9 : 7.6));
@@ -374,7 +374,7 @@ export class LiftSystem {
           wheel.position.copy(center);
           wheel.scale.set(radius, 1, radius);
           wheels.push(wheel);
-          this.group.add(wheel);
+          this.group.add(wheel); fade(wheel, wheel.position, 3, 1.1);
         }
         down = new Path(returns);
         for (const pth of [up, down]) {

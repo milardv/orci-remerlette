@@ -287,7 +287,10 @@ void main() {`)
         .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= gSun; reflectedLight.directSpecular *= gSun;');
     };
     for (const list of sectors.values()) {
-      const mesh = new THREE.Mesh(mergeGeometries(list, false)!, mat);
+      const small = (g: THREE.BufferGeometry) => { const s = g.attributes.aStyle.getX(0); return s === 4 || s === 5 || s === 10; };
+      list.sort((a, b) => +small(a) - +small(b));
+      const main = list.reduce((n, g) => n + (small(g) ? 0 : g.attributes.position.count), 0);
+      const mesh = new THREE.Mesh(mergeGeometries(list, false)!, mat); mesh.geometry.userData.core = main;
       mesh.castShadow = mesh.receiveShadow = true;
       this.mesh.add(mesh);
     }

@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Loaded } from './data';
 import { reach } from './lighten';
+import { matte } from './matte';
 import { NOISE_GLSL, uGrit } from './noise';
+import { resend } from './tiles';
 
 const STRIDE = 6; // x, y, z, taille, modèle, rotation
 const MODELS = 6, CELL = 24, BLOCK = 700;
@@ -24,11 +26,12 @@ export class Rocks {
   private grid = new Map<number, number[]>();
   private matrices: Float32Array;
   private lastX = 1e9; private lastZ = 1e9;
-  private radius: number;
+  private radius: number; private light: boolean;
   private uniforms = { uFocus: { value: new THREE.Vector3() }, uNear: { value: 0 } };
 
   constructor(private L: Loaded, models: Map<string, THREE.BufferGeometry>, quality: number) {
     const t = L.rocks; this.count = t.length / STRIDE;
+    this.light = !quality;
     this.radius = quality > 1 ? 105 : quality > 0 ? 75 : 30;
     this.uniforms.uNear.value = this.radius - 16;
     this.matrices = new Float32Array(this.count * 16);
@@ -48,7 +51,7 @@ export class Rocks {
       const block = `${Math.floor(p.x / BLOCK)},${Math.floor(p.z / BLOCK)},${big},${kind < 3 ? 0 : 3}`;
       let rows = groups.get(block); if (!rows) groups.set(block, rows = []); rows.push(i);
     }
-    const near = this.material(false), far = this.material(true);
+    const near = this.material(false, !quality), far = this.material(true, !quality);
     for (let k = 0; k < MODELS; k++) {
       const mesh = new THREE.InstancedMesh(models.get('Roche' + k)!, near, 900);
       mesh.count = 0; mesh.castShadow = quality > 0; mesh.receiveShadow = true; mesh.frustumCulled = false;
@@ -58,7 +61,7 @@ export class Rocks {
       const [bx, bz, big, kind] = name.split(',').map(Number);
       const mesh = new THREE.InstancedMesh(models.get('RocheLoin' + kind)!, far, rows.length);
       rows.forEach((i, slot) => mesh.setMatrixAt(slot, m.fromArray(this.matrices, i * 16)));
-      mesh.computeBoundingSphere();
+      mesh.computeBoundingSphere(); if (this.light) mesh.userData.near = 60;
       this.blocks.push({ mesh, x: (bx + 0.5) * BLOCK, z: (bz + 0.5) * BLOCK, reach: big ? 3000 : 600 });
       this.group.add(mesh);
     }
@@ -66,7 +69,7 @@ export class Rocks {
 
   private key(x: number, z: number) { return (Math.floor((x + 6000) / CELL) << 16) | Math.floor((z + 6000) / CELL); }
 
-  private material(far: boolean) {
+  private material(far: boolean, light: boolean) {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94 });
     mat.customProgramCacheKey = () => 'rocher' + far;
     mat.onBeforeCompile = sh => {
@@ -84,6 +87,12 @@ export class Rocks {
         }
       ` + sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         vec3 nw = inverseTransformDirection(normal, viewMatrix);
+${light ? `
+        // téléphone : une seule projection, trois lectures
+        vec3 side = abs(nw); vec2 pick = side.y > max(side.x, side.z) ? vRock.xz : side.x > side.z ? vRock.zy : vRock.xy;
+        float big = noise(pick * 1.7), mid = noise(pick * 6.5), bed = noise(vec2(pick.x * .55, pick.y * 5.5 + big * 1.6));
+        vec3 stone = diffuseColor.rgb * (.65 + .55 * bed + .3 * mid);
+        stone = mix(stone, stone * vec3(1.42, 1.08, .74), smoothstep(.56, .82, big) * .7);` : `
         float px = length(fwidth(vPlace)), fine = 1. - smoothstep(.01, .09, px);
         float big = weather(vRock, nw, 1.7), mid = weather(vRock, nw, 6.5), tiny = weather(vRock, nw, 27.);
         // lits de schiste irréguliers, fractures, lichen et coulures d'oxyde
@@ -93,8 +102,8 @@ export class Rocks {
         vec3 stone = diffuseColor.rgb * (.5 + .55 * bed + .3 * leaf * fine + .3 * mid) * (1. - .55 * crack * fine);
         stone = mix(stone, stone * vec3(1.42, 1.08, .74), smoothstep(.56, .82, big) * .7);
         stone = mix(stone, vec3(.3, .31, .22), smoothstep(.64, .78, mid * .55 + tiny * .45) * .5 * fine);
-        stone *= 1. + (tiny - .5) * .6 * fine;
-        ${far ? '' : `{
+        stone *= 1. + (tiny - .5) * .6 * fine;`}
+        ${far || light ? '' : `{
           float h = (.03 * mid + .03 * leaf + .011 * tiny - .03 * crack) * (1. - smoothstep(.004, .04, px));
           vec3 p = -vViewPosition, sx = dFdx(p), sy = dFdy(p), r1 = cross(sy, normal), r2 = cross(normal, sx);
           float det = dot(sx, r1);
@@ -108,11 +117,11 @@ export class Rocks {
           float open = texture(uLightT, (vPlace.xz + uHalf) / (2. * uHalf)).r;
           reflectedLight.directDiffuse *= open; reflectedLight.directSpecular *= open;`);
     };
-    return mat;
+    return light ? matte(mat) : mat;
   }
 
   update(focus: THREE.Vector3, camera: THREE.Vector3) {
-    for (const b of this.blocks) b.mesh.visible = Math.hypot(b.x - camera.x, b.z - camera.z) < b.reach * reach() + BLOCK * 0.7;
+    for (const b of this.blocks) b.mesh.visible = Math.hypot(b.x - camera.x, b.z - camera.z) < b.reach * reach() * (this.light ? 0.65 : 1) + BLOCK * 0.7;
     if (Math.hypot(focus.x - this.lastX, focus.z - this.lastZ) < 14) return;
     this.lastX = focus.x; this.lastZ = focus.z;
     this.uniforms.uFocus.value.copy(focus);
@@ -124,7 +133,7 @@ export class Rocks {
         if (n[k] < mesh.instanceMatrix.count) mesh.instanceMatrix.array.set(this.matrices.subarray(i * 16, i * 16 + 16), n[k]++ * 16);
       }
     }
-    this.near.forEach((mesh, k) => { mesh.count = n[k]; mesh.instanceMatrix.needsUpdate = true; });
+    this.near.forEach((mesh, k) => { mesh.count = n[k]; resend(mesh.instanceMatrix, n[k]); });
   }
 
   /** Rocher touché dans un rayon r. */

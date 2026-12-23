@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Loaded } from './data';
 import { CHALET } from './chalet';
 import { halfW } from './pistes';
+import { split } from './tiles';
 
 const { smoothstep, clamp } = THREE.MathUtils;
 const RUN = 10, FALL = 5.5, FLAT = 2, WIDE = 4.4;   // élan, retombée, demi-largeur plate puis totale (m)
@@ -167,7 +168,7 @@ export class Kickers {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
     const line = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x0f74c4, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     line.receiveShadow = true;
-    this.group.add(line, poles, flags);
+    this.group.add(line, split(poles, 900), split(flags, 900));
   }
 
   /** Neige damée et sans grumeaux sur la bosse et son élan, 0..1. */
