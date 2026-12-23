@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, uGrit } from './noise';
 import { CHALET } from './chalet';
 import { reach } from './lighten';
-import { fade } from './tiles';
+import { fade, resend } from './tiles';
 
 function facade() {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .77 });
@@ -81,6 +81,58 @@ function signs(rows: Sign[], group: THREE.Group) {
   }
 }
 
+/** Loggias, baies, rideaux : le modèle complet tout près, une version allégée ensuite, de simples panneaux au-delà. */
+class Fronts {
+  private uniforms = { uEye: { value: new THREE.Vector3(1e9, 0, 0) }, uNear: { value: 0 } };
+  private plain = new THREE.MeshStandardMaterial({ color: 0x394659 });
+  constructor(private group: THREE.Group, private light: boolean) {
+    // un panneau s'efface là où le modèle complet prend sa place
+    this.plain.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms, this.uniforms);
+      shader.vertexShader = 'uniform vec3 uEye; uniform float uNear;\n' + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+        if (distance(instanceMatrix[3].xyz, uEye) < uNear) gl_Position = vec4(2., 2., 2., 1.);`);
+    };
+    this.plain.customProgramCacheKey = () => 'panneaux';
+  }
+  private all: { places: Float32Array; near: THREE.InstancedMesh; mid: THREE.InstancedMesh }[] = [];
+
+  add(name: string, geometry: THREE.BufferGeometry, mat: THREE.Material, cells: Iterable<THREE.Matrix4[]>) {
+    const every: THREE.Matrix4[] = [], box = new THREE.BoxGeometry(name === 'Loggia' ? 2.9 : 1.88, 1.68, .22).translate(0, 1.45, .12); geometry.computeBoundingSphere();
+    for (const list of cells) {
+      every.push(...list);
+      const far = new THREE.InstancedMesh(box, this.plain, list.length); list.forEach((m, i) => far.setMatrixAt(i, m));
+      far.computeBoundingSphere(); far.receiveShadow = true;
+      const ball = far.boundingSphere!, size = geometry.boundingSphere!.radius * Math.max(...list.map(m => m.getMaxScaleOnAxis()));
+      this.group.add(far); fade(far, ball.center, ball.radius, size);
+    }
+    const places = new Float32Array(every.length * 16); every.forEach((m, i) => m.toArray(places, i * 16));
+    const [near, mid] = [0, 1].map(i => {
+      const mesh = new THREE.InstancedMesh(geometry, mat, every.length); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.count = 0;
+      mesh.frustumCulled = false; mesh.castShadow = !i && !this.light; mesh.receiveShadow = true; this.group.add(mesh); return mesh;
+    });
+    this.all.push({ places, near, mid });
+  }
+
+  /** Range chaque élément selon sa distance ; à refaire tous les quelques mètres seulement. */
+  update(eye: THREE.Vector3) {
+    const u = this.uniforms, k = reach(), far = (this.light ? 140 : 300) * k, close = (this.light ? 45 : 90) * k, step = 4;
+    if (u.uEye.value.distanceToSquared(eye) < step * step && u.uNear.value === far) return;
+    u.uEye.value.copy(eye); u.uNear.value = far;
+    for (const { places, near, mid } of this.all) {
+      const a = near.instanceMatrix.array, b = mid.instanceMatrix.array; let n = 0, m = 0;
+      for (let i = 0; i < places.length; i += 16) {
+        const x = eye.x - places[i + 12], y = eye.y - places[i + 13], z = eye.z - places[i + 14], d = x * x + y * y + z * z;
+        // trop loin, ou sur une façade qui tourne le dos
+        if (d >= far * far || x * places[i + 8] + z * places[i + 10] < -step) continue;
+        const [to, at] = d < close * close ? [a, n++] : [b, m++];
+        for (let j = 0; j < 16; j++) to[at * 16 + j] = places[i + j];
+      }
+      near.count = n; mid.count = m; near.visible = n > 0; mid.visible = m > 0; mid.userData.near = Math.max(1, close - step); near.userData.near = 0;
+      resend(near.instanceMatrix, n); resend(mid.instanceMatrix, m);
+    }
+  }
+}
+
 /** Éléments de façade dont l'ombre ne se voit pas sur une carte d'ombre légère. */
 const FLAT = ['Bay', 'Curtains', 'Tower', 'Loggia'];
 
@@ -89,7 +141,7 @@ export async function village(light = false) {
   const group = new THREE.Group();
   const ids = new Set<number>();
   const shells = new Map<string, THREE.BufferGeometry[]>();
-  const mat = facade();
+  const mat = facade(), fronts = new Fronts(group, light);
   for (const obj of scene.children) {
     if (!(obj instanceof THREE.Mesh)) continue;
     if (obj.name.startsWith('IGN_')) {
@@ -109,25 +161,14 @@ export async function village(light = false) {
       if (!cells.has(key)) cells.set(key,[]);
       cells.get(key)!.push(new THREE.Matrix4().makeRotationY(-a).scale(new THREE.Vector3(w,h,1)).setPosition(x,y,z));
     }
+    if (/^(Loggia|Bay|Curtains)$/.test(obj.name)) { fronts.add(obj.name, obj.geometry, mat, cells.values()); continue; }
     for (const transforms of cells.values()) {
       const mesh = new THREE.InstancedMesh(obj.geometry,mat,transforms.length);
       transforms.forEach((m,i)=>mesh.setMatrixAt(i,m));
       mesh.castShadow = !light || !FLAT.includes(obj.name); mesh.receiveShadow = true;
       mesh.computeBoundingSphere(); obj.geometry.computeBoundingSphere();
       const ball = mesh.boundingSphere!, size = obj.geometry.boundingSphere!.radius * Math.max(...transforms.map(m => m.getMaxScaleOnAxis()));
-      if (obj.name==='Loggia' || obj.name==='Bay' || obj.name==='Curtains') {
-        const center = ball.center;
-        const lod = new THREE.LOD();
-        lod.position.copy(center);
-        mesh.position.copy(center).negate();
-        const proxy = new THREE.InstancedMesh(new THREE.BoxGeometry(obj.name==='Loggia'?2.9:1.88,1.68,.22).translate(0,1.45,.12),
-          new THREE.MeshStandardMaterial({color:0x394659}),transforms.length);
-        proxy.instanceMatrix = mesh.instanceMatrix;
-        proxy.position.copy(mesh.position);
-        lod.addLevel(mesh,0);
-        lod.addLevel(proxy,light?130:440*reach(),.08);
-        group.add(lod); fade(lod, center, ball.radius, size);
-      } else { group.add(mesh); fade(mesh, ball.center, ball.radius, size); }
+      group.add(mesh); fade(mesh, ball.center, ball.radius, size);
     }
   }
   const walls = new THREE.Group();
@@ -137,5 +178,5 @@ export async function village(light = false) {
     walls.add(mesh);
   }
   group.add(walls);
-  return {group,ids,walls};
+  return {group,ids,walls,fronts};
 }

@@ -7,6 +7,7 @@ import type { SnowTracks } from '../player/tracks';
 import { keyLabel, settings } from '../settings';
 import { put } from './dom';
 import { TOUCH } from './touch';
+import { readCard, type Card } from '../player/career';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const PERIOD = 1 / 14;
@@ -30,6 +31,10 @@ export class Crew {
   /** On commence à écrire : les touches de jeu sont relâchées. */
   focus: () => void = () => { };
   notify: (title: string, sub: string) => void = () => { };
+  /** Fiches reçues des autres joueurs. */
+  readonly cards = new Map<string, Card>();
+  onCards: () => void = () => { };
+  onStats: () => void = () => { };
   private invited = '';
   private clock = 0; private listClock = 0;
   private tags = new Map<Friend, { root: HTMLElement; far: HTMLElement; bubble: Bubble }>();
@@ -63,6 +68,7 @@ export class Crew {
       const t = this.tags.get(f); if (t) t.root.children[1].textContent = p.name;
     };
     party.onSay = (p, text, done) => this.hear(p, text, done);
+    party.onCard = (p, m) => { this.cards.set(p.uid, readCard(m)); this.onCards(); };
     this.bindChat();
     try { name.value = localStorage.getItem('om.name') ?? ''; } catch { /* stockage refusé */ }
     this.invited = Crew.codeFrom(location.hash);
@@ -274,7 +280,7 @@ export class Crew {
       let r = this.rows.get(uid);
       if (!r) {
         this.rows.set(uid, r = el('li')); r.append(el('i'), el('b'), el('small'));
-        if (go) { const b = el('button', 'link', 'Rejoindre'); r.append(b); }
+        if (go) { const b = el('button', 'link', 'Rejoindre'), s = el('button', 'link', 'Stats'); s.onclick = () => this.onStats(); r.append(b, s); }
         box.append(r);
       }
       r.style.setProperty('--c', COLORS[color]);

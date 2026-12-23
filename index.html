@@ -39,6 +39,7 @@
         <button data-action="party">Avec des potes</button>
         <button data-action="race" class="race-open" hidden>Faire une course</button>
         <button data-action="profile">Mon skieur</button>
+        <button data-action="career">Progrès et persos</button>
         <button data-action="options">Options</button>
         <button data-action="credits">Sources</button>
       </nav>
@@ -98,8 +99,11 @@
     <div id="toast" class="toast"></div>
     <div id="banner" class="banner"><i></i><div><b></b><small></small></div></div>
     <div id="cam-label" class="cam-label"></div>
+    <div id="cmd" class="cmd by-mouse"><button type="button" class="cmd-open" tabindex="-1" aria-expanded="false"></button><div class="cmd-panel hidden"></div></div>
     <div id="perf" class="perf hidden"></div>
+    <div id="cine" class="cine" aria-hidden="true"><b></b></div>
   </div>
+  <div id="feat" class="feat-pop" role="status"></div>
 
   <div id="pause" class="screen hidden">
     <nav class="pause-box" aria-label="Pause">
@@ -121,6 +125,7 @@
       </div>
       <div class="pause-list">
         <button data-action="profile">Mon skieur</button>
+        <button data-action="career">Progrès <small id="pause-feats"></small></button>
         <button data-action="options">Options</button>
         <button data-action="quit">Menu principal</button>
       </div>
@@ -151,6 +156,18 @@
       <nav id="look-tabs" class="opt-tabs look-tabs"></nav>
       <div id="look-body" class="look-body"></div>
       <div class="look-foot"><button id="look-done" type="button" class="go">C'est bon</button><button id="look-random" type="button" class="link">Au hasard</button></div>
+    </div>
+  </div>
+
+  <div id="career" class="screen dim hidden">
+    <div class="career-box">
+      <header>
+        <div class="career-who"><h2 id="career-name"></h2><p id="career-grade"></p></div>
+        <div class="career-level"><span id="career-next"></span><i><u id="career-fill"></u></i></div>
+        <button id="career-close" class="shut" type="button" aria-label="Fermer">×</button>
+      </header>
+      <nav id="career-tabs" class="opt-tabs"></nav>
+      <div id="career-body" class="career-body" tabindex="-1"></div>
     </div>
   </div>
 

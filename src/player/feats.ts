@@ -1,0 +1,75 @@
+import { FIGURE_IDS, FIGURES } from './figures';
+import type { Save, Stats } from './career';
+
+export interface Feat { id: string; group: string; title: string; note: string; goal: number; value: (s: Save) => number; unit?: string; }
+
+const stat = (id: string, group: string, key: keyof Stats, goal: number, title: string, note: string, unit = ''): Feat => ({ id, group, title, note, goal, unit, value: s => s.stats[key] });
+
+export const GROUPS = ['Vitesse', 'Figures', 'Gamelles', 'Domaine', 'Avec des potes', 'Remontées', 'Pistes'];
+
+/** Tous les succès du jeu : ceux écrits ici, puis un par remontée et un par piste. */
+export function feats(lifts: { name: string; label: string }[], runs: string[]): Feat[] {
+  return [
+    stat('v50', 'Vitesse', 'speed', 50, 'Ça glisse', 'Atteins 50 km/h', 'km/h'),
+    stat('v70', 'Vitesse', 'speed', 70, 'Bien lancé', 'Atteins 70 km/h', 'km/h'),
+    stat('v90', 'Vitesse', 'speed', 90, 'Les yeux qui pleurent', 'Atteins 90 km/h', 'km/h'),
+    stat('v110', 'Vitesse', 'speed', 110, 'Les skis qui chantent', 'Atteins 110 km/h', 'km/h'),
+    stat('v130', 'Vitesse', 'speed', 130, 'Comme sur l\'autoroute', 'Atteins 130 km/h', 'km/h'),
+    stat('v150', 'Vitesse', 'speed', 150, 'Fusée du Champsaur', 'Atteins 150 km/h', 'km/h'),
+
+    stat('f1', 'Figures', 'tricks', 1, 'Première figure', 'Réussis une figure'),
+    stat('f50', 'Figures', 'tricks', 50, 'Acrobate', 'Réussis 50 figures'),
+    stat('f250', 'Figures', 'tricks', 250, 'Tête en l\'air', 'Réussis 250 figures'),
+    stat('c2', 'Figures', 'combo', 2, 'Deux pour le prix d\'un', 'Enchaîne 2 figures dans un saut'),
+    stat('c3', 'Figures', 'combo', 3, 'Trio gagnant', 'Enchaîne 3 figures dans un saut'),
+    stat('b1500', 'Figures', 'best', 1500, 'Impressionnant', 'Marque 1 500 points en un saut', 'pts'),
+    stat('b4000', 'Figures', 'best', 4000, 'Spectaculaire', 'Marque 4 000 points en un saut', 'pts'),
+    stat('b9000', 'Figures', 'best', 9000, 'On en parlera au bar', 'Marque 9 000 points en un saut', 'pts'),
+    stat('a15', 'Figures', 'air', 1.5, 'Décollage', 'Reste 1,5 s en l\'air', 's'),
+    stat('a25', 'Figures', 'air', 2.5, 'Permis de voler', 'Reste 2,5 s en l\'air', 's'),
+    stat('h4', 'Figures', 'height', 4, 'Premier étage', 'Saute à 4 m de haut', 'm'),
+    stat('h8', 'Figures', 'height', 8, 'Troisième étage', 'Saute à 8 m de haut', 'm'),
+    ...FIGURE_IDS.filter(id => FIGURES[id].fun).map((id): Feat => ({ id: 'x-' + id, group: 'Figures', title: FIGURES[id].name, note: `${FIGURES[id].note}. À réussir une fois`, goal: 1, value: s => s.figures[id] ?? 0 })),
+    { id: 'tout', group: 'Figures', title: 'Répertoire complet', note: 'Réussis chaque figure au moins une fois', goal: FIGURE_IDS.length, value: s => FIGURE_IDS.filter(id => s.figures[id]).length },
+
+    stat('g1', 'Gamelles', 'falls', 1, 'Premier gadin', 'Tombe une fois'),
+    stat('g25', 'Gamelles', 'falls', 25, 'Abonné à la neige', 'Tombe 25 fois'),
+    stat('r1', 'Gamelles', 'botched', 1, 'Mauvaise réception', 'Rate la réception d\'une figure'),
+    stat('r15', 'Gamelles', 'botched', 15, 'Toujours trop gourmand', 'Rate 15 réceptions'),
+    stat('j1', 'Gamelles', 'shaky', 1, 'Tout juste', 'Rattrape une réception limite'),
+    stat('s1', 'Gamelles', 'trees', 1, 'Bonjour l\'arbre', 'Heurte un sapin'),
+    stat('s10', 'Gamelles', 'trees', 10, 'Garde forestier', 'Heurte 10 sapins'),
+    stat('k1', 'Gamelles', 'crashes', 1, 'Pardon, pardon', 'Percute un autre skieur'),
+    stat('k10', 'Gamelles', 'crashes', 10, 'Jeu de quilles', 'Percute 10 skieurs'),
+    stat('t80', 'Gamelles', 'tumble', 80, 'Gamelle de champion', 'Tombe à plus de 80 km/h', 'km/h'),
+    stat('p1', 'Gamelles', 'lost', 1, 'La perche s\'en va', 'Lâche un téléski en route'),
+
+    stat('d10', 'Domaine', 'distance', 10000, 'Échauffement', 'Skie 10 km', 'm'),
+    stat('d42', 'Domaine', 'distance', 42195, 'Marathon', 'Skie 42 km', 'm'),
+    stat('d150', 'Domaine', 'distance', 150000, 'Orcières-Marseille', 'Skie 150 km', 'm'),
+    stat('n1', 'Domaine', 'drop', 1000, 'Mille mètres plus bas', 'Descends 1 000 m de dénivelé', 'm'),
+    stat('n4', 'Domaine', 'drop', 4806, 'Le Mont Blanc à l\'envers', 'Descends 4 806 m de dénivelé', 'm'),
+    stat('n8', 'Domaine', 'drop', 8849, 'L\'Everest à l\'envers', 'Descends 8 849 m de dénivelé', 'm'),
+    stat('o2', 'Domaine', 'powder', 2000, 'Hors des clous', 'Skie 2 km hors-piste', 'm'),
+    stat('q1', 'Domaine', 'perfect', 1, 'Levé pile à l\'heure', 'Réussis un départ parfait du télésiège'),
+    stat('q10', 'Domaine', 'perfect', 10, 'Horloge suisse', 'Réussis 10 départs parfaits'),
+    stat('z1', 'Domaine', 'beers', 1, 'Pause bien méritée', 'Finis une bière au restaurant'),
+    stat('w1', 'Domaine', 'flights', 1, 'Vu d\'en haut', 'Fais décoller le drone'),
+    stat('m60', 'Domaine', 'time', 3600, 'Forfait rentabilisé', 'Skie pendant une heure', 's'),
+    { id: 'lifts', group: 'Domaine', title: 'Tout le réseau', note: 'Prends chaque remontée', goal: lifts.length, value: s => lifts.filter(l => s.lifts[l.name]).length },
+    { id: 'runs', group: 'Domaine', title: 'Tout le plan des pistes', note: 'Skie chaque piste', goal: runs.length, value: s => runs.filter(r => s.runs[r]).length },
+
+    stat('y1', 'Avec des potes', 'mates', 1, 'On est deux', 'Skie avec un pote'),
+    stat('y4', 'Avec des potes', 'mates', 4, 'La bande', 'Skie à cinq'),
+    stat('u1', 'Avec des potes', 'shared', 1, 'Pousse-toi un peu', 'Partage un siège avec un pote'),
+    stat('i1', 'Avec des potes', 'races', 1, 'Sur la ligne', 'Termine une course'),
+    stat('i2', 'Avec des potes', 'wins', 1, 'Premier en bas', 'Gagne une course'),
+
+    ...lifts.map((l): Feat => ({ id: 'l-' + l.name, group: 'Remontées', title: l.name, note: l.label, goal: 1, value: s => s.lifts[l.name] ?? 0 })),
+    ...runs.map((r): Feat => ({ id: 'p-' + r, group: 'Pistes', title: r, note: 'Skie la piste', goal: 1, value: s => s.runs[r] ?? 0 })),
+  ];
+}
+
+/** Grade selon le nombre de succès. */
+export const GRADES: [number, string][] = [[0, 'Débutant'], [4, 'Ourson'], [10, 'Flocon'], [18, '1re étoile'], [28, '2e étoile'], [40, '3e étoile'], [55, 'Étoile de bronze'], [75, 'Étoile d\'or'], [105, 'Chamois d\'or'], [140, 'Légende d\'Orcières']];
+export const gradeOf = (n: number) => { let i = 0; while (GRADES[i + 1] && n >= GRADES[i + 1][0]) i++; return i; };

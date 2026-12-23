@@ -1,8 +1,9 @@
 import type { Input } from '../input';
 import type { SkiInput, Skier } from './skier';
-import { airFor, type Spin, type Style, type Tricks } from './tricks';
+import { airFor, type Tricks } from './tricks';
+import type { SpinSlot as Spin, StyleSlot as Style } from './figures';
 
-/** Directions dans le sens horaire depuis le haut : une figure par direction. */
+/** Directions dans le sens horaire depuis le haut ; la figure lancée est celle que le joueur y a mise. */
 export const SPIN_DIRS: Spin[] = ['front', 'cork', 'spin', 'cork', 'flip', 'cork', 'spin', 'cork'];
 export const STYLE_DIRS: Style[] = ['superman', 'superman', 'daffy', 'daffy', 'eagle', 'daffy', 'daffy', 'superman'];
 

@@ -57,6 +57,9 @@ export class Profile {
     this.held = false; this.zoom = 1; this.build();
   }
 
+  /** Reprend la tenue enregistrée d'un autre perso. */
+  wear() { this.look = decode(savedLook()); this.avatar?.dress(this.look); this.onLook(this.look); }
+
   /** Tourner le skieur en glissant, rapprocher à la molette ou à deux doigts. */
   private bindView() {
     const view = $('look-view'), fingers = new Map<number, { x: number; y: number }>();

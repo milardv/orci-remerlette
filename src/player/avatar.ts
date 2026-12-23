@@ -16,6 +16,10 @@ export interface Pose {
   eagle?: number;
   daffy?: number;
   superman?: number;
+  velo?: number;
+  poulet?: number;
+  sieste?: number;
+  crawl?: number;
   stride?: number;
   sit?: number;
   pilot?: boolean;
@@ -304,10 +308,11 @@ export class Avatar {
     const push = dp >= 0 ? Math.sin(Math.PI * THREE.MathUtils.clamp((dp - 0.28) / 0.55, 0, 1)) : 0;
     const spin = p.spin ?? 0, flip = p.flip ?? 0;
     const grab = p.grab ?? 0, eagle = p.eagle ?? 0, daffy = p.daffy ?? 0, superman = p.superman ?? 0;
-    const open = Math.max(eagle, daffy, superman);
+    const velo = p.velo ?? 0, poulet = p.poulet ?? 0, sieste = p.sieste ?? 0, crawl = p.crawl ?? 0, turn = p.t * 9;
+    const open = Math.max(eagle, daffy, superman, sieste, crawl);
     const gathered = Math.max(spin * 0.7, flip) * (1 - open);
     let c = ski ? THREE.MathUtils.clamp(p.crouch * (1 - tuck) + tuck * 0.9 + push * 0.2 + gathered * 0.43, 0, 1) : 0;
-    c = THREE.MathUtils.lerp(c * (1 - open), 0.34, grab);
+    c = THREE.MathUtils.lerp(c * (1 - open), 0.34, Math.max(grab, velo * 0.8, poulet * 1.3));
     this.root.visible = true;
     this.body.visible = true;
     // jambes : hanche au-dessus des pieds, genoux vers l'avant
@@ -329,15 +334,16 @@ export class Avatar {
     for (const leg of this.legs) {
       leg.hip.position.set(leg.x + shift, hipH, hipZ);
       const phase = gait + (leg.x > 0 ? Math.PI : 0);
-      const raise = pace * 0.13 * Math.max(0, Math.cos(phase));
+      const pedal = turn + (leg.x > 0 ? Math.PI : 0), kick = Math.sin(p.t * 15 + (leg.x > 0 ? Math.PI : 0));
+      const raise = pace * 0.13 * Math.max(0, Math.cos(phase)) + velo * (0.24 + 0.2 * Math.sin(pedal)) + poulet * 0.12;
       const s = Math.sign(leg.x), stretch = leg.x * (3.5 * eagle - 0.25 * grab + 1.7 * wedge + 0.35 * wide);
       const lift = skiLift + raise + shake * s, footY = 0.1 + lift;
-      const pitch = (lounge ? -0.28 : -flip * 0.21 + pace * 0.24 * Math.max(0, Math.cos(phase - 0.9))) - s * daffy * 0.95 + superman * 0.55 - grab * 0.12 + dodge * 0.35;
+      const pitch = (lounge ? -0.28 : -flip * 0.21 + pace * 0.24 * Math.max(0, Math.cos(phase - 0.9))) - s * daffy * 0.95 + velo * 0.35 * Math.cos(pedal) + (superman + crawl) * 0.55 + crawl * 0.25 * kick - grab * 0.12 + dodge * 0.35;
       leg.foot.rotation.set(pitch, s * (0.4 * eagle - spin * 0.22 * (1 - grab) - 0.2 * grab - 0.3 * wedge), THREE.MathUtils.clamp(bank * 0.8 + cross * 0.3, -0.85, 0.85) + s * (0.5 * eagle + 0.2 * wedge));
       const angle = this.bank.rotation.z;
       const dx = leg.x * (Math.cos(angle) - 1) + footY * Math.sin(angle) + stretch - shift;
       const down = hipH + leg.x * Math.sin(angle) - footY * Math.cos(angle) + 0.1 * (1 - Math.cos(pitch));
-      const advance = (lounge ? 0.83 : s * stagger + THIGH * sit + pace * 0.32 * Math.sin(phase)) + s * daffy * 0.62 - superman * 0.22 + 0.16 * grab + 0.08 * rest - 0.2 * dodge;
+      const advance = (lounge ? 0.83 : s * stagger + THIGH * sit + pace * 0.32 * Math.sin(phase)) + s * daffy * 0.62 + velo * (0.12 + 0.3 * Math.cos(pedal)) + crawl * 0.16 * kick + sieste * (leg.x > 0 ? 0.16 : 0) - (superman + crawl) * 0.22 + 0.16 * grab + 0.08 * rest - 0.2 * dodge;
       this.bend(leg, dx, down, advance - hipZ + (daffy + superman) * 0.1 * Math.sin(pitch));
       leg.foot.position.set(leg.x + stretch, lift, advance);
     }
@@ -369,11 +375,12 @@ export class Avatar {
     spread = THREE.MathUtils.lerp(spread, 0.16, gathered);
     aW -= flip * 0.48 * (1 - open);
     fW -= flip * 0.37 * (1 - open);
-    if (open + grab > 0) {
+    if (open + grab + velo + poulet > 0) {
       const to = (k: number, a: number, f: number, w: number, s: number) => {
         aW = THREE.MathUtils.lerp(aW, a, k); fW = THREE.MathUtils.lerp(fW, f, k); pW = THREE.MathUtils.lerp(pW, w, k); spread = THREE.MathUtils.lerp(spread, s, k);
       };
       to(grab, -0.5, -0.9, 0.6, 1.5); to(eagle, -0.15, -0.35, 0.3, 1.85); to(daffy, -0.3, -0.7, 0.4, 0.75); to(superman, -2.75, -2.9, -0.5, 0.3);
+      to(velo, -0.75, -1.35, 0.5, 0.3); to(poulet, 0.15, -2.1, 1.6, 1.15); to(sieste, -2.7, -5.1, -2.6, 0.75); to(crawl, -1.5, -1.7, 0.2, 0.3);
     }
     const k = 1 - Math.exp(-dt * (dp >= 0 ? 30 : 12));
     this.armW += (aW - this.armW) * k; this.foreW += (fW - this.foreW) * k; this.poleW += (pW - this.poleW) * k;
@@ -403,6 +410,11 @@ export class Avatar {
         arm.sh.rotation.set(i === 0 ? -1.12 : -0.5, 0, side * 0.16);
         arm.el.rotation.x = i === 0 ? -0.65 : -1.35;
       }
+    }
+    // ailes qui battent, moulinets du nageur
+    if (poulet > 0) { const flap = Math.sin(p.t * 17); for (const [i, arm] of this.arms.entries()) arm.sh.rotation.z += (i ? 1 : -1) * 0.5 * flap * poulet; this.head.rotation.x += 0.28 * flap * poulet; }
+    if (crawl > 0) for (const [i, arm] of this.arms.entries()) {
+      arm.sh.rotation.x = THREE.MathUtils.lerp(arm.sh.rotation.x, -(p.t * 7 + i * Math.PI) % (Math.PI * 2), crawl); arm.el.rotation.x = THREE.MathUtils.lerp(arm.el.rotation.x, -0.35, crawl);
     }
     // main droite sur la carre du ski gauche, devant la chaussure
     if (grab > 0) {

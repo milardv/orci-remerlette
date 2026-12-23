@@ -47,6 +47,9 @@ export class Party {
   log: () => Line[] = () => [];
   /** Course : invitation, départ, points, arrivée. */
   onRace: (p: Player, m: Record<string, unknown>) => void = () => { };
+  /** Fiche d'un joueur, et la nôtre. */
+  onCard: (p: Player, m: Record<string, unknown>) => void = () => { };
+  card: () => object = () => ({});
   /** Position des remontées, envoyée par celui qui relaie. */
   lifts: () => number[] = () => [];
 
@@ -86,6 +89,9 @@ export class Party {
     if (this.status === 'on') { this.tell({ t: 'look', uid: this.me.uid, name: this.me.name, look }); this.onChange(); }
   }
   private dressed(p: Player | undefined, m: Record<string, unknown>) { if (p) { p.name = cleanName(m.name); p.look = cleanLook(m.look); this.onLook(p); this.onChange(); } }
+
+  /** Envoie nos progrès aux autres. */
+  shareCard() { if (this.status === 'on' && this.players.size) this.tell({ ...this.card(), t: 'card', uid: this.me.uid }); }
 
   race(m: object) { if (this.status === 'on') this.tell({ ...m, t: 'race', uid: this.me.uid }); }
 
@@ -168,6 +174,7 @@ export class Party {
           else if (m.t === 'say') this.heard(this.players.get(String(m.uid)), m);
           else if (m.t === 'look') this.dressed(this.players.get(String(m.uid)), m);
           else if (m.t === 'race') { const p = this.players.get(String(m.uid)); if (p) this.onRace(p, m); }
+          else if (m.t === 'card') { const p = this.players.get(String(m.uid)); if (p) this.onCard(p, m); }
           else if (m.t === 'lifts' && Array.isArray(m.s)) this.onLifts(m.s.map(Number));
           else if (m.t === 'log' && Array.isArray(m.m)) this.onLog(this.lines(m.m));
         });
@@ -205,14 +212,14 @@ export class Party {
         return;
       }
       const m = this.parse(raw);
-      if ((m?.t === 'say' || m?.t === 'race' || m?.t === 'look') && link.player) {
+      if ((m?.t === 'say' || m?.t === 'race' || m?.t === 'look' || m?.t === 'card') && link.player) {
         // au plus une dizaine d'envois par seconde et par joueur
         const now = performance.now(); link.words = Math.max(0, link.words - (now - link.spoke) / 100); link.spoke = now;
         if (link.words > 12) return;
         link.words++;
-        const uid = link.player.uid, s = JSON.stringify(m.t === 'race' ? { ...m, uid } : m.t === 'look' ? { t: 'look', uid, name: cleanName(m.name), look: cleanLook(m.look) } : { t: 'say', uid, x: cleanText(m.x), d: m.d === true });
+        const uid = link.player.uid, s = JSON.stringify(m.t === 'race' || m.t === 'card' ? { ...m, uid } : m.t === 'look' ? { t: 'look', uid, name: cleanName(m.name), look: cleanLook(m.look) } : { t: 'say', uid, x: cleanText(m.x), d: m.d === true });
         for (const l of this.links) if (l !== link && l.player) this.push(l, s);
-        if (m.t === 'race') this.onRace(link.player, m); else if (m.t === 'look') this.dressed(link.player, m); else this.heard(link.player, m);
+        if (m.t === 'race') this.onRace(link.player, m); else if (m.t === 'card') this.onCard(link.player, m); else if (m.t === 'look') this.dressed(link.player, m); else this.heard(link.player, m);
         return;
       }
       if (m?.t !== 'hi' || link.player) return;

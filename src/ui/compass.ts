@@ -1,31 +1,34 @@
-import type { Spin, Style } from '../player/tricks';
-import { trickName } from '../player/tricks';
+import { BASIC, FIGURES, type FigureId, type Kit, type SpinSlot as Spin, type StyleSlot as Style } from '../player/figures';
 
 const SPINS: [number, Spin][] = [[0, 'front'], [1, 'cork'], [2, 'spin'], [4, 'flip'], [6, 'spin']];
 const STYLES: [number, Style][] = [[0, 'superman'], [2, 'daffy'], [4, 'eagle'], [6, 'daffy']];
 const R = 98, r = 40;
 
 const text = (x: number, y: number, words: string[]) => words.map((w, i) => `<text x="${x.toFixed(1)}" y="${(y + (i - (words.length - 1) / 2) * 15).toFixed(1)}">${w}</text>`).join('');
-const sector = ([dir, id]: [number, Spin | Style], half: number) => {
+const words = (id: FigureId) => (FIGURES[id].short ?? FIGURES[id].name).split(' ');
+const sector = ([dir, id]: [number, Spin | Style], half: number, kit: Kit) => {
   const a = dir * Math.PI / 4, p = (d: number, k: number) => `${(Math.sin(a + d) * k).toFixed(1)} ${(-Math.cos(a + d) * k).toFixed(1)}`;
-  return `<g data-id="${id}"><path d="M${p(-half, r)}L${p(-half, R)}A${R} ${R} 0 0 1 ${p(half, R)}L${p(half, r)}A${r} ${r} 0 0 0 ${p(-half, r)}Z"/>${text(Math.sin(a) * 71, -Math.cos(a) * 71, trickName(id).split(' '))}</g>`;
+  return `<g data-id="${id}"><path d="M${p(-half, r)}L${p(-half, R)}A${R} ${R} 0 0 1 ${p(half, R)}L${p(half, r)}A${r} ${r} 0 0 0 ${p(-half, r)}Z"/>${text(Math.sin(a) * 71, -Math.cos(a) * 71, words(kit[id]))}</g>`;
 };
 
 /** Boussole des figures : ce que lance chaque direction, et ce qui a encore le temps de tourner. */
 export class Compass {
   readonly el = document.createElement('div');
-  private spins: SVGGElement[]; private styles: SVGGElement[];
+  private spins: SVGGElement[] = []; private styles: SVGGElement[] = []; private name = '';
 
-  constructor() {
-    this.el.className = 'compass'; this.el.setAttribute('aria-hidden', 'true');
+  constructor() { this.el.className = 'compass'; this.el.setAttribute('aria-hidden', 'true'); this.show(BASIC); }
+
+  /** Affiche les figures choisies. */
+  show(kit: Kit) {
     this.el.innerHTML = `<svg viewBox="-100 -100 200 200"><circle r="${R}"/>
-      <g class="spins">${SPINS.map(s => sector(s, Math.PI / 8)).join('')}<circle class="hub" r="${r - 3}"/><g class="mid">${text(0, 0, ['', 'bref : auto', 'tenu : pose'])}</g></g>
-      <g class="styles">${STYLES.map(s => sector(s, Math.PI / 4)).join('')}<g data-id="grab"><circle class="hub" r="${r - 3}"/><g class="mid">${text(0, 0, trickName('grab').split(' '))}</g></g></g></svg>`;
+      <g class="spins">${SPINS.map(s => sector(s, Math.PI / 8, kit)).join('')}<circle class="hub" r="${r - 3}"/><g class="mid">${text(0, 0, ['', 'bref : auto', 'tenu : pose'])}</g></g>
+      <g class="styles">${STYLES.map(s => sector(s, Math.PI / 4, kit)).join('')}<g data-id="grab"><circle class="hub" r="${r - 3}"/><g class="mid">${text(0, 0, words(kit.grab))}</g></g></g></svg>`;
     this.spins = [...this.el.querySelectorAll<SVGGElement>('.spins [data-id]')]; this.styles = [...this.el.querySelectorAll<SVGGElement>('.styles [data-id]')];
+    this.press = this.name;
   }
 
   /** Nom de la touche ou du geste d'appui, au centre. */
-  set press(name: string) { this.el.querySelector('.spins .mid text')!.textContent = name; }
+  set press(name: string) { this.name = name; this.el.querySelector('.spins .mid text')!.textContent = name; }
 
   update(spin: Spin | null, style: Style | null, posing: boolean, fits: (id: Spin) => boolean) {
     this.el.classList.toggle('posing', posing);

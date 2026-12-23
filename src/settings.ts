@@ -1,5 +1,5 @@
 /** Réglages persistants (graphismes, caméra, commandes, sons). */
-export type Action = 'left' | 'right' | 'forward' | 'brake' | 'tuck' | 'jump' | 'lift' | 'fast' | 'skip' | 'camera' | 'camReset' | 'map' | 'respawn' | 'drone' | 'skis' | 'spin' | 'flip' | 'front' | 'cork' | 'grab' | 'eagle' | 'daffy' | 'superman' | 'chat';
+export type Action = 'help' | 'left' | 'right' | 'forward' | 'brake' | 'tuck' | 'jump' | 'lift' | 'fast' | 'skip' | 'camera' | 'camReset' | 'map' | 'respawn' | 'drone' | 'skis' | 'spin' | 'flip' | 'front' | 'cork' | 'grab' | 'eagle' | 'daffy' | 'superman' | 'chat';
 
 export const ACTIONS: { id: Action; label: string }[] = [
   { id: 'left', label: 'Virer à gauche' },
@@ -8,14 +8,14 @@ export const ACTIONS: { id: Action; label: string }[] = [
   { id: 'forward', label: 'Pas alternatif / bâtons' },
   { id: 'brake', label: 'Freiner' },
   { id: 'jump', label: 'Sauter, boire, planter les skis' },
-  { id: 'spin', label: '360° en vol' },
-  { id: 'flip', label: 'Salto arrière en vol' },
-  { id: 'front', label: 'Salto avant en vol' },
-  { id: 'cork', label: 'Cork 720 en vol' },
-  { id: 'grab', label: 'Mute grab en vol (tenir)' },
-  { id: 'eagle', label: 'Aigle écarté en vol (tenir)' },
-  { id: 'daffy', label: 'Daffy en vol (tenir)' },
-  { id: 'superman', label: 'Superman en vol (tenir)' },
+  { id: 'spin', label: 'Figure de côté en vol' },
+  { id: 'flip', label: 'Figure vers le bas en vol' },
+  { id: 'front', label: 'Figure vers le haut en vol' },
+  { id: 'cork', label: 'Figure en diagonale en vol' },
+  { id: 'grab', label: 'Pose simple en vol (tenir)' },
+  { id: 'eagle', label: 'Pose vers le bas en vol (tenir)' },
+  { id: 'daffy', label: 'Pose de côté en vol (tenir)' },
+  { id: 'superman', label: 'Pose vers le haut en vol (tenir)' },
   { id: 'skis', label: 'Chausser / déchausser les skis' },
   { id: 'lift', label: 'Remontée, action à pied' },
   { id: 'fast', label: 'Accélérer la remontée' },
@@ -24,6 +24,7 @@ export const ACTIONS: { id: Action; label: string }[] = [
   { id: 'drone', label: 'Sortir / ranger le drone' },
   { id: 'camReset', label: 'Recentrer la caméra' },
   { id: 'map', label: 'Carte 3D' },
+  { id: 'help', label: 'Panneau des commandes' },
   { id: 'chat', label: 'Discuter avec les potes' },
   { id: 'respawn', label: 'Revenir au départ' },
 ];
@@ -35,7 +36,7 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'],
   tuck: ['ShiftLeft', 'ShiftRight'], forward: ['ArrowUp', 'KeyW'], brake: ['ArrowDown', 'KeyS'],
   jump: ['Space', ''], lift: ['KeyE', 'Enter'], fast: ['KeyF', ''], skip: ['Tab', ''],
-  chat: ['KeyY', ''], camera: ['KeyC', ''], camReset: ['KeyV', ''], map: ['KeyM', ''], respawn: ['KeyR', ''],
+  help: ['KeyI', ''], chat: ['KeyY', ''], camera: ['KeyC', ''], camReset: ['KeyV', ''], map: ['KeyM', ''], respawn: ['KeyR', ''],
 };
 
 export interface Settings {
@@ -54,6 +55,7 @@ export interface Settings {
   steerSens: number;      // vitesse de montée de la commande clavier
   speedFx: number;        // intensité des effets de vitesse
   slowFall: boolean;      // ralenti pendant les chutes
+  slowTrick: boolean;     // ralenti et changements de plan pendant les belles figures
   master: number; sfx: number; ambience: number; music: number;
   touchSize: number; touchOpacity: number; touchSwap: boolean;   // boutons à l'écran
   bindings: Record<Action, string[]>;
@@ -61,7 +63,7 @@ export interface Settings {
 
 // un téléphone part sur les réglages légers
 const DEFAULTS: Settings = {
-  quality: matchMedia('(pointer: coarse)').matches ? 0 : 1, renderScale: 1, adaptive: true, showPerf: false, fps: matchMedia('(pointer: coarse)').matches ? 60 : 0, shadows: true, pisteHelpers: false, fov: 62, camDistance: 1, camAutoCenter: true, mouseSens: 1, invertY: false, steerSens: 1, speedFx: 1, slowFall: true,
+  quality: matchMedia('(pointer: coarse)').matches ? 0 : 1, renderScale: 1, adaptive: true, showPerf: false, fps: matchMedia('(pointer: coarse)').matches ? 60 : 0, shadows: true, pisteHelpers: false, fov: 62, camDistance: 1, camAutoCenter: true, mouseSens: 1, invertY: false, steerSens: 1, speedFx: 1, slowFall: true, slowTrick: true,
   master: 0.8, sfx: 1, ambience: 0.7, music: 0.5,
   touchSize: 1, touchOpacity: 0.75, touchSwap: false,
   bindings: DEFAULT_BINDINGS,
@@ -71,6 +73,11 @@ function load(): Settings {
   try {
     const s = JSON.parse(localStorage.getItem('om.settings') ?? '{}');
     if (s.quality === undefined && localStorage.getItem('om.quality')) s.quality = Number(localStorage.getItem('om.quality'));
+    // les téléphones repassent une fois en qualité légère : les autres affichent deux à trois fois plus de choses
+    if (matchMedia('(pointer: coarse)').matches && !localStorage.getItem('om.leger')) {
+      localStorage.setItem('om.leger', '1');
+      if (s.quality) { s.quality = 0; s.adaptive = true; localStorage.setItem('om.settings', JSON.stringify(s)); }
+    }
     return { ...DEFAULTS, ...s, bindings: { ...DEFAULT_BINDINGS, ...(s.bindings ?? {}) } };
   } catch { return structuredClone(DEFAULTS); }
 }

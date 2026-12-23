@@ -65,6 +65,22 @@ Les navigateurs se parlent directement (WebRTC, `src/net/`), sans serveur de jeu
 
 **Faire une course** (menu, pause ou écran des potes, dès qu'on est deux) : choisir une piste et le but, contre la montre ou score de figures ; les autres reçoivent l'invitation où qu'ils soient. Chevrons, fanions et arches marquent le tracé (`src/world/track.ts`), calculé pour 48 pistes dans `src/world/courses.ts`. Hors piste, 2,5 s de tolérance puis on est freiné ; R ramène sur le tracé. Après la première arrivée, les autres ont 45 s pour finir. En figures, le temps est limité et il faut avancer entre deux figures pour qu'elles comptent. Règles et messages : `src/net/race.ts` ; tous les joueurs doivent avoir la même version du jeu.
 
+## Persos, succès et figures
+
+`src/player/career.ts` garde jusqu'à 12 persos dans le navigateur (`om.persos`) : tenue, chiffres, remontées, pistes, figures choisies. « Progrès et persos », au menu comme en pause, montre les stats (avec celles des potes de la partie), les succès, les figures et les persos. Un perso se reprend par son nom sur le même navigateur ; un lien ou un QR code, qui contient toute la sauvegarde, l'emporte sur un autre appareil.
+
+- Succès : `src/player/feats.ts`. Un succès est un chiffre du skieur et un seuil ; chaque remontée et chaque piste nommée (120 m skiés) a le sien.
+- Figures : `src/player/figures.ts`. Une par direction du geste, à choisir dans l'écran Progrès ; `how` dit ce qui la débloque. Si le saut est trop court pour elle, la figure de base part à sa place.
+- Ralenti : `src/player/director.ts` choisit les belles figures (plus de 850 points, ou jamais réussies), ralentit le temps et enchaîne des plans dégagés, puis rend la main une demi-seconde avant la réception. Jamais en course ; se coupe dans les options graphiques.
+
+### Retrouver un perso par son nom sur n'importe quel appareil
+
+GitHub Pages ne garde rien : il faut mettre en ligne le petit service de `serveur/` (Cloudflare Workers) avec `npx wrangler deploy -c serveur/wrangler.toml`, puis donner son adresse à la compilation (`VITE_PERSOS=https://…`). Sans adresse, le jeu n'en parle pas. Le service ne conserve qu'un hachage salé du code secret, bloque un nom une heure après dix codes faux et réunit les progrès de deux appareils. `node serveur/essai.mjs` contrôle ses règles, `node serveur/essai.mjs 5191` le fait tourner en local.
+
+## Commandes à l'écran
+
+Sur ordinateur, `I` ouvre à côté de la mini-carte la liste des actions possibles (vue, drone, carte, chaussage…), cliquables sans arrêter la glisse, avec le rappel des touches (`src/ui/commands.ts`).
+
 ## Téléphone et tablette
 
 Manche flottant à gauche (vers le haut pour pousser, à fond pour le schuss ou courir, vers le bas pour freiner), boutons à droite selon la situation : saut et frein à ski, boussole des figures en l'air, lâcher sur un téléski, monter et descendre pour le drone. L'invite orange est elle-même un bouton. Glisser ailleurs tourne la caméra, écarter deux doigts la rapproche. Taille, opacité et côté du manche se règlent dans Options > Commandes (`src/ui/touch.ts`).
@@ -164,6 +180,8 @@ Sur téléphone, 60 images par seconde au plus (réglable dans les options, 30 p
 En qualité légère (celle des téléphones), les matières perdent leurs reflets (`src/world/matte.ts`) et la neige comme le relief lointain se contentent d'une douzaine de lectures de texture au lieu de 45 (`RELIEF_LIGHT` dans `terrain.ts`). Le relief éloigné est dessiné par blocs de 16 ou 32 carrés, dans toutes les qualités.
 
 Quand un téléphone peine, le jeu baisse d'abord la netteté, puis raccourcit les distances d'affichage, et ne passe à 30 images qu'en dernier. La netteté trouvée est gardée pour la partie suivante. « Afficher les performances », dans les options graphiques, donne la cadence, la pire image, le temps de calcul et la puce graphique : une capture de cette ligne suffit pour savoir ce qui freine un appareil.
+
+Les loggias et fenêtres du village sont triées une par une (`Fronts` dans `village.ts`) : détaillées de près, allégées plus loin, simples panneaux au-delà. Un téléphone qui peine en qualité équilibrée ou élevée repasse en légère au lancement suivant.
 
 Essayé sans gain mesurable, donc absent : ne calculer les détails de la neige que de près, écarter ce qui passe derrière une crête, découper les anneaux de neige en relief. Le coût restant est celui des pixels de neige.
 
