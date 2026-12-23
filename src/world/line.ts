@@ -74,7 +74,8 @@ export class Line {
       }
     });
     this.shape();
-    const s = this.p[5]; this.heading = Math.atan2(s.dx, s.dz); this.start.set(s.x, hf.height(s.x, s.z), s.z);
+    // passé la crête : avant, le relief remonte et le skieur repartirait en arrière
+    const s = this.p[15]; this.heading = Math.atan2(s.dx, s.dz); this.start.set(s.x, hf.height(s.x, s.z), s.z);
   }
 
   /** Avancée le long du tracé et écart à droite ; rien loin de lui. */
