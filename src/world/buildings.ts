@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Building, Loaded } from './data';
-import { NOISE_GLSL } from './noise';
+import { NOISE_GLSL, uGrit } from './noise';
 
 function inPoly(pts: [number, number][], x: number, z: number) {
   let inside = false;
@@ -199,7 +199,7 @@ export class Buildings {
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.85 });
     const half = L.near.half, lightTex = L.tex.light;
     mat.onBeforeCompile = (sh) => {
-      sh.uniforms.uLightT = { value: lightTex }; sh.uniforms.uHalf = { value: half };
+      sh.uniforms.uLightT = { value: lightTex }; sh.uniforms.uHalf = { value: half }; sh.uniforms.uGrit = uGrit;
       sh.vertexShader = sh.vertexShader.replace('void main() {', `attribute vec2 aWall; attribute float aStyle; attribute vec3 aInfo; varying vec2 vWall; varying float vStyle; varying vec3 vWP; varying vec3 vN; varying vec3 vInfo;
 void main() { vWall = aWall; vStyle = aStyle; vWP = position; vN = normal; vInfo = aInfo;`);
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', `uniform sampler2D uLightT; uniform float uHalf; varying vec2 vWall; varying float vStyle; varying vec3 vWP; varying vec3 vN; varying vec3 vInfo;

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Loaded } from './data';
-import { NOISE_GLSL } from './noise';
+import { reach } from './lighten';
+import { NOISE_GLSL, uGrit } from './noise';
 
 const STRIDE = 6; // x, y, z, taille, modèle, rotation
 const MODELS = 6, CELL = 24, BLOCK = 700;
@@ -28,7 +29,7 @@ export class Rocks {
 
   constructor(private L: Loaded, models: Map<string, THREE.BufferGeometry>, quality: number) {
     const t = L.rocks; this.count = t.length / STRIDE;
-    this.radius = quality > 1 ? 105 : quality > 0 ? 75 : 45;
+    this.radius = quality > 1 ? 105 : quality > 0 ? 75 : 30;
     this.uniforms.uNear.value = this.radius - 16;
     this.matrices = new Float32Array(this.count * 16);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), turn = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), n = new THREE.Vector3();
@@ -69,7 +70,7 @@ export class Rocks {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94 });
     mat.customProgramCacheKey = () => 'rocher' + far;
     mat.onBeforeCompile = sh => {
-      Object.assign(sh.uniforms, this.uniforms, { uLightT: { value: this.L.tex.light }, uHalf: { value: this.L.near.half } });
+      Object.assign(sh.uniforms, this.uniforms, { uGrit, uLightT: { value: this.L.tex.light }, uHalf: { value: this.L.near.half } });
       sh.vertexShader = 'uniform vec3 uFocus; uniform float uNear; varying vec3 vRock, vPlace;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
         vec4 spot = instanceMatrix * vec4(0., 0., 0., 1.);
         vPlace = (instanceMatrix * vec4(transformed, 1.)).xyz;
@@ -111,7 +112,7 @@ export class Rocks {
   }
 
   update(focus: THREE.Vector3, camera: THREE.Vector3) {
-    for (const b of this.blocks) b.mesh.visible = Math.hypot(b.x - camera.x, b.z - camera.z) < b.reach + BLOCK * 0.7;
+    for (const b of this.blocks) b.mesh.visible = Math.hypot(b.x - camera.x, b.z - camera.z) < b.reach * reach() + BLOCK * 0.7;
     if (Math.hypot(focus.x - this.lastX, focus.z - this.lastZ) < 14) return;
     this.lastX = focus.x; this.lastZ = focus.z;
     this.uniforms.uFocus.value.copy(focus);

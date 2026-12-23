@@ -36,6 +36,7 @@ import { DOCK, DOCK_SPEED, STAND, Tandem } from './player/tandem';
 import { Attendant } from './world/attendant';
 import { Queues } from './world/queue';
 import { freeze, updateTiles, View } from './world/tiles';
+import { imageHeight, lighten, shadowGrain } from './world/lighten';
 import { Tow } from './player/tow';
 import { Gesture } from './player/gesture';
 import { Tricks } from './player/tricks';
@@ -128,7 +129,7 @@ class Game {
     this.renderer = new THREE.WebGLRenderer({ canvas: $('gl') as unknown as HTMLCanvasElement, antialias: Q > 0, powerPreference: 'high-performance', logarithmicDepthBuffer: false, reversedDepthBuffer: true } as THREE.WebGLRendererParameters);
     this.input = new Input($('gl'));
     this.renderer.setPixelRatio(maxScale());
-    this.renderer.setSize(innerWidth, innerHeight);
+    this.renderer.setSize(innerWidth, innerHeight); imageHeight(innerHeight * this.pixelScale);
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 0.74;
     this.renderer.shadowMap.enabled = true;
@@ -136,7 +137,7 @@ class Game {
     this.camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.3, 90000);
     this.miniCtx = ($('minimap') as HTMLCanvasElement).getContext('2d')!;
     addEventListener('resize', () => {
-      this.renderer.setSize(innerWidth, innerHeight);
+      this.renderer.setSize(innerWidth, innerHeight); imageHeight(innerHeight * this.pixelScale);
       this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix(); this.aside();
     });
   }
@@ -152,7 +153,7 @@ class Game {
       await new Promise(r => setTimeout(r, 0)); await fn();
     };
     const L = this.L;
-    await step(72, 'Ciel de février…', () => { this.atmo = new Atmosphere(this.scene, this.renderer, L.world.sun, Q === 2 ? 4096 : Q === 1 ? 2048 : 1024); });
+    await step(72, 'Ciel de février…', () => { const shadow = Q === 2 ? 4096 : Q === 1 ? 2048 : 1024; shadowGrain(140 / shadow); this.atmo = new Atmosphere(this.scene, this.renderer, L.world.sun, shadow); });
     await step(76, 'Relief IGN…', () => {
       prepareSite(L);
       this.park = new Snowpark(L.near);
@@ -163,7 +164,7 @@ class Game {
       this.snow.uniforms.uTrack.value = this.tracks.target.texture;
       this.snow.uniforms.uTrackC.value = this.tracks.center;
       this.terrain = new Terrain(L, this.park.markers, this.snow); this.scene.add(this.terrain.group);
-      this.scene.add(new FarTerrain(L).mesh);
+      this.scene.add(new FarTerrain(L, !Q).mesh);
     });
     await step(82, `${fmt(L.trees.length / 6)} arbres et rochers…`, async () => {
       const models = await natureModels();
@@ -172,7 +173,7 @@ class Game {
       this.scene.add(this.forest.group, this.rocks.group);
     });
     await step(88, `${fmt(L.world.buildings.length)} bâtiments…`, async () => {
-      const { group, ids, walls } = await village();
+      const { group, ids, walls } = await village(!Q);
       this.town = walls;
       this.buildings = new Buildings(L, ids);
       this.chalet = await Chalet.load();
@@ -240,6 +241,7 @@ class Game {
     this.scene.add(this.avatar.root, this.visit.gear.group);
     this.scene.add(this.drone.model);
     this.fx = new Effects(this.scene, L.near, this.tracks);
+    lighten(this.scene);
     this.renderer.compile(this.scene, this.camera);
     for (const o of [this.terrain.group, this.forest.group, this.rocks.group, this.buildings.mesh, this.town.parent!, this.pistes.group, this.details.group, this.kickers.group]) freeze(o);
     $('stat-pistes').textContent = String(new Set(L.world.pistes.filter(p => p.name && p.kind === 'downhill').map(p => p.name)).size);
@@ -267,10 +269,12 @@ class Game {
     $('loading').classList.add('hidden');
     this.setState('menu');
     if (this.crew.asked) this.setState('party');
-    // derrière une fenêtre ouverte, l'image est presque fixe : 20 rafraîchissements par seconde suffisent
-    let last = 0;
+    let last = 0, ticks = 0, from = 0;
     this.renderer.setAnimationLoop(now => {
-      if (this.dim && now - last < 48) return;
+      ticks++;
+      if (now - from > 1000) { if (now - from < 1500) this.refresh = Math.max(this.refresh, ticks * 1000 / (now - from)); ticks = 0; from = now; }
+      // un écran rapide ne fait pas travailler l'appareil pour rien : une image sur deux, sur trois…
+      if (now - last < 1000 / this.goal - 500 / this.refresh) return;
       last = now; this.frame();
     });
   }
@@ -620,13 +624,17 @@ class Game {
       reload.onclick = () => location.reload();
       row('Qualité (forêt, anticrénelage)', q, reload);
       slider('Résolution de rendu', 'renderScale', 0.5, 1, 0.05, pct);
+      const f = document.createElement('select');
+      f.innerHTML = `<option value="30">30 · économise la batterie</option><option value="60">60</option><option value="0">Celles de l'écran</option>`;
+      f.value = String(settings.fps); f.onchange = () => { settings.fps = +f.value; saveSettings(); };
+      row('Images par seconde', f);
       toggle('Résolution adaptative', 'adaptive');
       toggle('Ombres', 'shadows');
       toggle('Bordures de piste lumineuses', 'pisteHelpers');
       slider('Champ de vision', 'fov', 50, 90, 1, v => `${v}°`);
       slider('Effets de vitesse', 'speedFx', 0, 1.5, 0.05, pct);
       toggle('Ralenti pendant les chutes', 'slowFall');
-      hint('La qualité s\'applique au rechargement. La résolution adaptative baisse la définition sous 48 images/s.');
+      hint('La qualité s\'applique au rechargement. La résolution adaptative baisse la définition quand le jeu ralentit. Si l\'appareil chauffe, choisir 30 images par seconde.');
     } else if (tab === 'cam') {
       slider('Distance de la caméra', 'camDistance', 0.5, 3, 0.05, v => `× ${v.toFixed(2).replace('.', ',')}`);
       slider('Sensibilité de la souris', 'mouseSens', 0.2, 3, 0.05, pct);
@@ -782,7 +790,7 @@ class Game {
   frame() {
     this.clock.update(); const raw = this.clock.getDelta(); const dt = Math.min(0.05, raw);
     this.t += dt;
-    if (this.dim) this.fpsAcc = this.fpsN = 0; else { this.fpsAcc += raw; this.fpsN++; }
+    if (this.dim || this.goal !== this.paced) { this.fpsAcc = this.fpsN = 0; this.paced = this.goal; } else { this.fpsAcc += raw; this.fpsN++; }
     if (this.fpsAcc > 2) { this.fps = this.fpsN / this.fpsAcc; this.fpsAcc = 0; this.fpsN = 0; this.adaptResolution(); }
     this.input.update(dt);
     const inp = this.input;
@@ -863,20 +871,44 @@ class Game {
   /** Lieu suivi par la caméra. */
   private get here() { return this.mode === 'drone' ? this.drone.pos : this.mode === 'walk' ? this.visit.pos : this.skier.pos; }
   clock = new THREE.Timer();
-  /** Jeu assombri derrière une fenêtre. */
-  private get dim() { return this.state === 'pause' || this.state === 'options' || this.state === 'party' || this.state === 'race'; }
+  /** Jeu presque immobile : assombri derrière une fenêtre, ou téléphone tenu debout. */
+  private get dim() { return this.state === 'pause' || this.state === 'options' || this.state === 'party' || this.state === 'race' || (this.state === 'play' && TOUCH && UPRIGHT.matches); }
 
-  /** Résolution adaptative : vise 55-60 images/s. */
+  /** Rafraîchissements par seconde de l'écran, au mieux de ce qui a été vu. */
+  private refresh = 60;
+  /** Le téléphone ne tient pas 60 images/s : 30 régulières valent mieux que 40 en dents de scie. */
+  private calm = false; private paced = 0;
+  /** Cadence visée, un diviseur de celle de l'écran. */
+  private get goal() {
+    const cap = this.dim ? 20 : TOUCH && (this.state === 'menu' || this.state === 'profile') ? 30 : Math.min(settings.fps || 999, this.calm ? 30 : 999);
+    return this.refresh / Math.max(1, Math.ceil(this.refresh / cap - 0.2));
+  }
+
+  /** Résolution adaptative : suit la cadence visée, sans dépasser 60 images/s. */
   pixelScale = maxScale();
-  setScale(s: number) { if (Math.abs(s - this.pixelScale) > 0.01) { this.pixelScale = s; this.renderer.setPixelRatio(s); this.renderer.setSize(innerWidth, innerHeight); } }
+  setScale(s: number) { if (Math.abs(s - this.pixelScale) > 0.01) { this.pixelScale = s; this.renderer.setPixelRatio(s); this.renderer.setSize(innerWidth, innerHeight); imageHeight(innerHeight * s); } }
   adaptResolution() {
     if (!settings.adaptive || document.hidden || this.state === 'loading' || location.search.includes('fixed')) return;
-    const max = maxScale();
-    let s = this.pixelScale;
-    if (this.fps < 48) s = Math.max(0.5 * max, s - (this.fps < 36 ? 0.2 : 0.1));
-    else if (this.fps > 58 && s < max) s = Math.min(max, s + 0.05);
-    this.setScale(s);
+    if (this.hold > 0) { this.hold--; return; }
+    const max = maxScale(), min = 0.5 * max, goal = Math.min(60, this.goal), s = this.pixelScale, { slow } = this;
+    const relax = () => { if (TOUCH && goal > 40) { this.calm = true; this.slow = null; this.roof = Infinity; } };
+    if (this.fps < goal * 0.8) {
+      this.easy = 0;
+      if (s > min + 0.01) {
+        this.slow ??= { fps: this.fps, scale: s }; this.roof = s;
+        this.setScale(Math.max(min, s - (this.fps < goal * 0.6 ? 0.2 : 0.1)));
+      } else {
+        // moins de pixels n'a rien changé : la netteté n'y est pour rien, on la rend
+        if (slow && this.fps < slow.fps * 1.08) { this.setScale(slow.scale); this.hold = 30; this.slow = null; }
+        relax();
+      }
+      return;
+    }
+    this.slow = null;
+    // remonter doucement, et longtemps après un échec : un téléphone chaud ne refroidit pas en deux secondes
+    if (this.fps > goal * 0.95 && s < max && ++this.easy >= (s + 0.1 >= this.roof ? 45 : 4)) { this.easy = 0; this.setScale(Math.min(max, s + 0.1)); }
   }
+  private slow: { fps: number; scale: number } | null = null; private roof = Infinity; private easy = 0; private hold = 0;
 
   updateMenuCam(dt: number) {
     // survol lent du domaine
@@ -928,11 +960,11 @@ class Game {
       if (landing.score >= 800 && (inPark || this.crowd.nearest < 40)) this.audio.play('cheer', 0.55);
     }
     const hud = $('freestyle');
-    const flying = this.gesture.open, show = flying || inPark || tr.label !== '';
+    // sur téléphone la boussole est sous le pouce : seul le nom de la figure s'affiche en haut
+    const flying = this.gesture.open, show = tr.label !== '' || (TOUCH ? inPark && tr.points > 0 : flying || inPark);
     hud.classList.toggle('hidden', !show);
-    if (!show) return;
-    const text = tr.label || `${fmt(tr.points)} pts`, title = hud.firstElementChild!;
-    if (title.textContent !== text) title.textContent = text;
+    if (show) put(hud.firstElementChild!, tr.label || `${fmt(tr.points)} pts`);
+    if (!show && !flying) return;
     this.compass.update(tr.spin, tr.style, (this.gesture.style ?? tr.style) !== null, id => !flying || this.gesture.fits(id, sk, tr));
   }
 
@@ -1666,8 +1698,8 @@ class Game {
     jump.classList.toggle('hidden', this.mode !== 'ski' || (!sk.airborne && !this.jumpReadout));
     if (sk.airborne) {
       const clearance = Math.max(0, sk.clearance);
-      put(jump, `Saut ${fmt(clearance, 2)} m · Max ${fmt(Math.max(sk.drop, clearance), 2)} m`);
-    } else if (this.jumpReadout) put(jump, `Hauteur du saut : ${fmt(sk.drop, 2)} m`);
+      put(jump, TOUCH ? `Saut ${fmt(Math.max(sk.drop, clearance), 1)} m` : `Saut ${fmt(clearance, 2)} m · Max ${fmt(Math.max(sk.drop, clearance), 2)} m`);
+    } else if (this.jumpReadout) put(jump, TOUCH ? `Saut ${fmt(sk.drop, 1)} m` : `Hauteur du saut : ${fmt(sk.drop, 2)} m`);
     const hudSpeed = this.ride ? (this.ride.phase === 'approach' ? 0 : this.ride.lift.data.speed * Math.min(1, this.ride.lift.mult)) : sk.speed;
     put($('spd'), String(Math.round(hudSpeed * 3.6)));
     $('spd').classList.toggle('fast', sk.speed * 3.6 > 70);

@@ -1,7 +1,15 @@
 import * as THREE from 'three';
+import { fullCount } from './world/lighten';
+
 // toNonIndexed() sur une géométrie déjà non indexée : la renvoyer telle quelle, sans avertissement
 const orig = THREE.BufferGeometry.prototype.toNonIndexed;
-THREE.BufferGeometry.prototype.toNonIndexed = function (this: THREE.BufferGeometry) { return this.index ? orig.call(this) : this; };
+THREE.BufferGeometry.prototype.toNonIndexed = function (this: THREE.BufferGeometry) {
+  const own = fullCount(this), { index } = this;
+  if (own === undefined) return index ? orig.call(this) : this;
+  // sans les versions allégées rangées à la suite
+  this.index = new THREE.BufferAttribute(index!.array.slice(0, own), 1);
+  try { return orig.call(this); } finally { this.index = index; }
+};
 
 // données et sons demandés avec leur empreinte : gardés en cache, jamais périmés
 const versioned = (url: string) => { const v = __VERSIONS__[url.replace(/^\.\//, '')]; return v ? `${url}?v=${v}` : url; };

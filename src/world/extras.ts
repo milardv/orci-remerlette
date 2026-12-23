@@ -4,14 +4,16 @@ import { Avatar } from '../player/avatar';
 import { DEFAULT } from '../player/look';
 import type { Pose } from '../player/avatar';
 
-const KINDS = ['Haut', 'Bas', 'Casque', 'Gants', 'Peau', 'Monture', 'Chaussure', 'Ski'], LEAN = 0.5, SEAT = 0.42, MAX = 64;
+const KINDS = ['Haut', 'Bas', 'Casque', 'Gants', 'Peau', 'Monture', 'Chaussure', 'Ski'], LEAN = 0.5, SEAT = 0.42;
+/** Distance où commence chaque portée (m) et nombre de skieurs qu'elle accepte. */
+const RANGES = [[0, 64], [25, 200], [70, 360]];
 const BASE = { crouch: 0.42, lean: 0, tuck: 0, pole: 0, t: 0 };
 const POSES: Pose[] = [{ ...BASE, mode: 'ski' }, { ...BASE, mode: 'ski', lean: -LEAN }, { ...BASE, mode: 'ski', lean: LEAN }, { ...BASE, crouch: 0, sit: 1, mode: 'chair' }];
 
-/** Figurants proches : quatre attitudes du skieur modelé, mélangées par la carte graphique. */
+/** Figurants : quatre attitudes du skieur modelé, mélangées par la carte graphique. */
 export class Extras {
-  readonly mesh: THREE.InstancedMesh;
-  private info = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4);
+  readonly group = new THREE.Group();
+  private rows: { mesh: THREE.InstancedMesh; info: THREE.InstancedBufferAttribute; from: number }[] = [];
   private color = new THREE.Color();
 
   constructor() {
@@ -53,20 +55,31 @@ void main() { vPaint = aPaint; vWear = aInfo.zw;`)
   else if (k < 6.5) c = mod(w, 2.0) < 1.0 ? vec3(0.06) : vec3(0.7); else c = mix(coat, vec3(0.8), 0.25);
   diffuseColor.rgb = c * vPaint.y;`);
     };
-    geometry.setAttribute('aInfo', this.info);
     const material = new THREE.MeshStandardMaterial({ roughness: 0.72 }); material.onBeforeCompile = blend(false);
-    const mesh = this.mesh = new THREE.InstancedMesh(geometry, material, MAX);
-    mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); mesh.customDepthMaterial.onBeforeCompile = blend(true);
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.info.setUsage(THREE.DynamicDrawUsage);
-    mesh.setColorAt(0, this.color); mesh.count = 0; mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
+    const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); depth.onBeforeCompile = blend(true);
+    for (const [from, max] of RANGES) {
+      const own = new THREE.BufferGeometry(), info = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage);
+      own.setIndex(geometry.index); for (const [name, a] of Object.entries(geometry.attributes)) own.setAttribute(name, a);
+      own.setAttribute('aInfo', info);
+      const mesh = new THREE.InstancedMesh(own, material, max); mesh.customDepthMaterial = depth;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.setColorAt(0, this.color); mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+      mesh.count = 0; mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.userData.near = from || 4;
+      this.rows.push({ mesh, info, from }); this.group.add(mesh);
+    }
   }
 
-  begin() { this.mesh.count = 0; }
+  begin() { for (const { mesh } of this.rows) mesh.count = 0; }
   /** `coat` : dessin de la veste (0..3), 4 pour un enfant de l'école ; `legs` : pantalon (0..3). Renvoie faux quand il n'y a plus de place. */
-  add(place: THREE.Matrix4, jacket: number, lean: number, seat: number, coat: number, legs: number) {
-    const { mesh, info } = this; if (mesh.count >= MAX) return false;
+  add(place: THREE.Matrix4, distance: number, jacket: number, lean: number, seat: number, coat: number, legs: number) {
+    const row = this.rows.filter(r => distance >= r.from && r.mesh.count < r.info.count).pop(); if (!row) return false;
+    const { mesh, info } = row;
     mesh.setMatrixAt(mesh.count, place); mesh.setColorAt(mesh.count, this.color.setHex(jacket)); info.setXYZW(mesh.count++, lean, seat, coat, legs);
     return true;
   }
-  end() { this.mesh.visible = this.mesh.count > 0; this.mesh.instanceMatrix.needsUpdate = this.mesh.instanceColor!.needsUpdate = this.info.needsUpdate = true; }
+  end() {
+    for (const { mesh, info } of this.rows) {
+      mesh.visible = mesh.count > 0; if (!mesh.count) continue;
+      for (const a of [mesh.instanceMatrix, mesh.instanceColor!, info]) { a.clearUpdateRanges(); a.addUpdateRange(0, mesh.count * a.itemSize); a.needsUpdate = true; }
+    }
+  }
 }

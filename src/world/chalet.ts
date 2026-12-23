@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Loaded } from './data';
-import { NOISE_GLSL } from './noise';
+import { NOISE_GLSL, uGrit } from './noise';
 
 /** Restaurant de Rocherousse : pose dans le relief, matières, clients et obstacles. */
 export const CHALET = 163;                    // indice du bâtiment IGN
@@ -234,7 +234,7 @@ export class Chalet {
     mat.name = name;
     mat.customProgramCacheKey = () => 'chalet-' + name;
     mat.onBeforeCompile = sh => {
-      Object.assign(sh.uniforms, this.uniforms);
+      Object.assign(sh.uniforms, this.uniforms, { uGrit });
       sh.vertexShader = 'varying vec3 vChalet; varying vec2 vUvM;\n' + sh.vertexShader
         .replace('#include <project_vertex>', `
           vec4 site = vec4(transformed, 1.);

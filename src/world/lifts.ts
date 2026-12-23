@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { HeightField, Lift, Loaded } from './data';
 import { freeze, split, type View } from './tiles';
+import { reach } from './lighten';
 
 export type LiftKind = 'chair' | 'gondola' | 'drag' | 'carpet';
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -467,6 +468,8 @@ export class LiftSystem {
       if (l.mesh2) l.mesh2.visible = near;
       if (l.bars) l.bars.visible = near;
       if (!near) continue;
+      // ligne entière hors de portée : rien à calculer
+      if (!this.within(l, focus)) { for (const m of [l.mesh, l.mesh2, l.bars, l.far, l.far2]) if (m) m.visible = false; continue; }
       const loop = l.up.length + l.down.length;
       let i1 = 0, i2 = 0, f1 = 0, f2 = 0;
       const guests = this.guests.filter(g => g.lift === l && !g.waiting), extra = guests.filter(g => g.idx < 0);
@@ -487,7 +490,7 @@ export class LiftSystem {
         }
         this.m.compose(this.tmp, this.q, this.s);
         this.s.y = 1;
-        if (l.far && this.tmp.distanceToSquared(focus) > FAR ** 2) {
+        if (l.far && this.tmp.distanceToSquared(focus) > (FAR * reach()) ** 2) {
           if (l.far2 && cabin) l.far2.setMatrixAt(f1++, this.m); else l.far.setMatrixAt(f2++, this.m);
         } else if (l.mesh2 && cabin) l.mesh2.setMatrixAt(i1++, this.m);
         else {
@@ -510,7 +513,17 @@ export class LiftSystem {
       l.mesh.instanceMatrix.needsUpdate = true;
       if (l.mesh2) l.mesh2.instanceMatrix.needsUpdate = true;
       if (l.bars) l.bars.instanceMatrix.needsUpdate = true;
+      for (const m of [l.mesh, l.mesh2, l.bars, l.far, l.far2]) if (m) m.visible = m.count > 0;
     }
+  }
+  private lanes = new Map<LiftRuntime, { at: THREE.Vector3; ok: boolean }>();
+  private within(l: LiftRuntime, focus: THREE.Vector3) {
+    let lane = this.lanes.get(l); if (!lane) this.lanes.set(l, lane = { at: new THREE.Vector3(Infinity, 0, 0), ok: true });
+    if (lane.at.distanceToSquared(focus) > 900) {
+      lane.at.copy(focus); lane.ok = false;
+      for (let s = 0; s <= l.up.length && !lane.ok; s += 100) lane.ok = l.up.at(s, this.tmp).distanceToSquared(focus) < 1200 ** 2;
+    }
+    return lane.ok;
   }
 
   /** Écart entre deux abscisses de la boucle. */

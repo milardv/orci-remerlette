@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { reach } from './lighten';
 import type { Loaded } from './data';
-import { NOISE_GLSL } from './noise';
+import { NOISE_GLSL, uGrit } from './noise';
 import { FLOW_GLSL, LAYER_GLSL, PASS_SIZE, type SnowCover } from './snow';
 import { DIFF_COLOR } from './pistes';
 
@@ -152,7 +153,7 @@ export class Terrain {
   private surface(fine: boolean) {
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0 });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.uniforms);
+      Object.assign(sh.uniforms, this.uniforms, { uGrit });
       sh.vertexShader = sh.vertexShader
         .replace('void main() {', `attribute vec2 aChunk; attribute vec3 aRing; uniform sampler2D uHeight, uSplat; uniform float uN, uCell, uHalf, uSkirt; varying vec3 vWP;
 ${LAYER_GLSL}
@@ -372,14 +373,14 @@ void main() {`)
     this.frustum.setFromProjectionMatrix(this.m);
     const counts = new Array(LODS).fill(0);
     const cs = CH * hf.cell;
-    const cp = camera.position;
+    const cp = camera.position, sharp = reach();
     for (let cz = 0; cz < this.nChunks; cz++) for (let cx = 0; cx < this.nChunks; cx++) {
       const k = (cz * this.nChunks + cx) * 2;
       const x0 = -hf.half + cx * cs, z0 = -hf.half + cz * cs;
       this.box.min.set(x0, this.minMax[k], z0); this.box.max.set(x0 + cs, this.minMax[k + 1], z0 + cs);
       if (!this.frustum.intersectsBox(this.box)) continue;
       const d = this.box.distanceToPoint(cp);
-      const lod = d < 100 ? 0 : d < 320 ? 1 : d < 800 ? 2 : d < 1700 ? 3 : 4;
+      const e = d / sharp, lod = e < 100 ? 0 : e < 320 ? 1 : e < 800 ? 2 : e < 1700 ? 3 : 4;
       const a = this.chunkAttr[lod].array as Float32Array;
       a[counts[lod] * 2] = cx * CH; a[counts[lod] * 2 + 1] = cz * CH;
       counts[lod]++;
@@ -395,7 +396,8 @@ void main() {`)
 /** Relief lointain (64 km) autour de la zone, version allégée du même ombrage. */
 export class FarTerrain {
   readonly mesh = new THREE.Group();
-  constructor(L: Loaded) {
+  /** `coarse` : une maille sur deux au-delà des premières crêtes. */
+  constructor(L: Loaded, coarse = false) {
     const hf = L.far, n = hf.n;
     const pos = new Float32Array(n * n * 3);
     for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
@@ -406,6 +408,7 @@ export class FarTerrain {
     const nearHalf = L.near.half;
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 });
     mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uGrit = uGrit;
       sh.uniforms.uFarN = { value: L.tex.farNormal };
       sh.uniforms.uOrthoF = { value: L.tex.orthoFar };
       sh.uniforms.uFarHalf = { value: hf.half };
@@ -448,9 +451,10 @@ void main() {
     const box = new THREE.Box3(), p = new THREE.Vector3();
     for (let z0 = 0; z0 < n - 1; z0 += side) for (let x0 = 0; x0 < n - 1; x0 += side) {
       const idx: number[] = [], x1 = Math.min(n - 1, x0 + side), z1 = Math.min(n - 1, z0 + side); box.makeEmpty();
-      for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
-        const a = z * n + x, b = a + 1, c = a + n, d = c + 1; box.expandByPoint(p.fromArray(pos, a * 3));
-        if (x < x1 && z < z1) idx.push(a, c, b, b, c, d);
+      for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) box.expandByPoint(p.fromArray(pos, (z * n + x) * 3));
+      const s = coarse && Math.max(Math.abs(box.min.x + box.max.x), Math.abs(box.min.z + box.max.z)) / 2 > nearHalf * 2.2 ? 2 : 1;
+      for (let z = z0; z < z1; z += s) for (let x = x0; x < x1; x += s) {
+        const e = Math.min(x1, x + s), f = Math.min(z1, z + s), a = z * n + x, b = z * n + e, c = f * n + x, d = f * n + e; idx.push(a, c, b, b, c, d);
       }
       if (Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z) < nearHalf - 8) continue;
       const g = new THREE.BufferGeometry(); g.setAttribute('position', points); g.setIndex(idx);

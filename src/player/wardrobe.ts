@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NOISE_GLSL } from '../world/noise';
+import { NOISE_GLSL, uGrit } from '../world/noise';
 import { HAIRS, PALETTE, SKINS, type Look } from './look';
 
 /** Échelle des positions quantifiées du modèle, voir tools/skier.py. */
@@ -185,7 +185,7 @@ export function material(kind: string, l: Look, shade: THREE.IUniform<number>, o
   if (own && kind === 'Haut') a.copy(own);
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, {
-      uA: { value: a }, uB: { value: b }, uC: { value: c }, uMotif: { value: motif }, uShade: shade, uCut: { value: kind === 'Cheveux' ? CUT[l.hat] : kind === 'Bas' ? [0.89, 0.89, 0.945, 0.9][l.top] : l.bottom === 0 && (kind === 'Chaussure' || kind === 'Boucles') ? 0.18 : 9 }, uCollar: { value: l.top }, uZip: { value: l.top < 2 || l.topMotif === 9 || l.topMotif === 5 ? 1 : 0 },
+      uGrit, uA: { value: a }, uB: { value: b }, uC: { value: c }, uMotif: { value: motif }, uShade: shade, uCut: { value: kind === 'Cheveux' ? CUT[l.hat] : kind === 'Bas' ? [0.89, 0.89, 0.945, 0.9][l.top] : l.bottom === 0 && (kind === 'Chaussure' || kind === 'Boucles') ? 0.18 : 9 }, uCollar: { value: l.top }, uZip: { value: l.top < 2 || l.topMotif === 9 || l.topMotif === 5 ? 1 : 0 },
     });
     sh.vertexShader = sh.vertexShader.replace('void main() {', `attribute vec4 color; varying vec3 vRest, vRestN; varying vec4 vPaint;
 void main() { vRest = position * ${UNIT}; vRestN = normal; vPaint = color;`);

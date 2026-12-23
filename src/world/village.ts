@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { NOISE_GLSL } from './noise';
+import { NOISE_GLSL, uGrit } from './noise';
 import { CHALET } from './chalet';
 import { fade } from './tiles';
 
 function facade() {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .77 });
   mat.onBeforeCompile = shader => {
+    shader.uniforms.uGrit = uGrit;
     shader.vertexShader = 'varying vec3 vVillage;\n' + shader.vertexShader.replace('#include <project_vertex>', `
       vec4 site = vec4(transformed,1.);
       #ifdef USE_INSTANCING
@@ -79,7 +80,10 @@ function signs(rows: Sign[], group: THREE.Group) {
   }
 }
 
-export async function village() {
+/** Éléments de façade dont l'ombre ne se voit pas sur une carte d'ombre légère. */
+const FLAT = ['Bay', 'Curtains', 'Tower', 'Loggia'];
+
+export async function village(light = false) {
   const {scene} = await new GLTFLoader().loadAsync('data/village.glb');
   const group = new THREE.Group();
   const ids = new Set<number>();
@@ -107,7 +111,7 @@ export async function village() {
     for (const transforms of cells.values()) {
       const mesh = new THREE.InstancedMesh(obj.geometry,mat,transforms.length);
       transforms.forEach((m,i)=>mesh.setMatrixAt(i,m));
-      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.castShadow = !light || !FLAT.includes(obj.name); mesh.receiveShadow = true;
       mesh.computeBoundingSphere(); obj.geometry.computeBoundingSphere();
       const ball = mesh.boundingSphere!, size = obj.geometry.boundingSphere!.radius * Math.max(...transforms.map(m => m.getMaxScaleOnAxis()));
       if (obj.name==='Loggia' || obj.name==='Bay' || obj.name==='Curtains') {

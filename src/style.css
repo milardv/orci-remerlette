@@ -394,7 +394,9 @@ body:not(.touch) .by-touch, .touch .by-mouse { display: none; }
 .touch .ride-top b { font-size: 18px; }
 .touch .ride-hint, .touch .cam-label, .touch .banner, .touch .visit small, .touch #flight-keys, .touch .meta, .touch kbd { display: none; }
 .touch .piste:has(~ .ride:not(.hidden)) { display: none; }
-.touch .speedo { left: 50%; bottom: var(--b); padding: 6px 16px 8px; background: var(--glass); box-shadow: none; transform: translateX(-50%); text-align: center; }
+/* à côté du skieur, jamais dessus */
+.touch .speedo { left: auto; right: calc(50% + 64px); bottom: var(--b); padding: 0; background: none; box-shadow: none; text-align: right; text-shadow: 0 1px 8px rgba(6, 14, 24, 0.75); }
+.lefty.touch .speedo { left: calc(50% + 64px); right: auto; text-align: left; }
 .touch .spd b { font-size: 46px; line-height: 0.9; }
 .touch .spd small { font-size: 15px; }
 .touch #jump-height { padding: 0; font-size: 16px; }
@@ -418,7 +420,7 @@ body:not(.touch) .by-touch, .touch .by-mouse { display: none; }
 .lefty #touch .compass { right: auto; left: var(--l); }
 .swipe-zone { position: absolute; inset: 0; pointer-events: none; touch-action: none; }
 #touch[data-mode=air] .swipe-zone { pointer-events: auto; }
-.touch #slalom:not(.hidden) + #freestyle { top: calc(var(--t) + 40px); }
+.touch #slalom:not(.hidden) + #freestyle { top: calc(var(--t) + 40px); bottom: auto; }
 .touch #flight { top: var(--t); bottom: auto; left: var(--l); max-width: 44vw; padding: 7px 12px; }
 .touch #flight-mode { font-size: 16px; }
 .touch #flight-data { margin: 2px 0 0; font-size: 12px; }
@@ -496,7 +498,7 @@ body:not(.touch) .by-touch, .touch .by-mouse { display: none; }
   .touch .crew { top: calc(var(--t) + 52px); right: auto; left: var(--l); }
   .touch .prompt { bottom: calc(var(--b) + 262px); }
   .touch .stand { bottom: calc(var(--b) + 330px); }
-  .touch .speedo { bottom: calc(var(--b) + 190px); left: var(--l); transform: none; }
+  .touch .speedo, .lefty.touch .speedo { bottom: calc(var(--b) + 190px); left: var(--l); right: auto; text-align: left; }
   .touch #freestyle, .touch #slalom { top: calc(var(--t) + 112px); }
   .touch .chat-log { top: 38%; width: 60vw; }
   .touch .pause-box { width: 100vw; background: rgba(12, 21, 32, 0.92); }

@@ -157,7 +157,11 @@ uv venv .venv && uv pip install -p .venv numpy pillow scipy
 
 `src/world/tiles.ts` découpe les objets répétés (arbres lointains, jalons, panneaux, pylônes) en carrés : hors champ ou trop petit à l'écran, un carré n'est pas dessiné. La neige est dessinée après les objets qui la cachent. Pour ajouter des objets répétés sur tout le domaine, passer par `split()` ; pour un groupe qui ne bouge jamais, `freeze()` évite de recalculer sa position à chaque image. Derrière une fenêtre (pause, options…), le jeu ne redessine que 20 fois par seconde.
 
-Essayé sans gain mesurable, donc absent : écarter ce qui passe derrière une crête, découper les anneaux de neige en relief. Le coût restant est celui des pixels de neige.
+Chaque modèle de plus de 60 triangles reçoit au chargement des versions allégées (`src/world/lighten.ts`) : mêmes sommets, moins de faces, rangées à la suite de son index. À chaque dessin, la version est choisie selon la taille d'un pixel à cette distance, ou d'un point de la carte d'ombre ; `reach()` raccourcit de même les distances d'affichage quand l'image est moins haute. Un modèle peint par ses uv n'est allégé que dans son ombre. Le bruit des matériaux est lu dans une texture : tout matériau qui utilise `NOISE_GLSL` doit recevoir `uGrit`.
+
+Sur téléphone, 60 images par seconde au plus (réglable dans les options, 30 pour économiser la batterie), quelle que soit la fréquence de l'écran ; si l'appareil ne suit pas même à basse définition, le jeu passe de lui-même à 30 images régulières.
+
+Essayé sans gain mesurable, donc absent : ne calculer les détails de la neige que de près, écarter ce qui passe derrière une crête, découper les anneaux de neige en relief. Le coût restant est celui des pixels de neige.
 
 ## Relief
 
