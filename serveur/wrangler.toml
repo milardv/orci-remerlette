@@ -9,3 +9,9 @@ class_name = "Perso"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Perso"]
+
+# par adresse IP
+[[ratelimits]]
+name = "LIMITE"
+namespace_id = "2101"
+simple = { limit = 30, period = 60 }

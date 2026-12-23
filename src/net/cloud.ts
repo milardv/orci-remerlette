@@ -6,7 +6,7 @@ export const ready = HOST !== '';
 
 const ask = async (path: string, body: object) => {
   const stop = new AbortController(), late = setTimeout(() => stop.abort(), 9000);
-  try { const r = await fetch(HOST + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: stop.signal, keepalive: true }); return { status: r.status, data: await r.json().catch(() => null) as Record<string, unknown> | null }; }
+  try { const r = await fetch(HOST + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: stop.signal, keepalive: true }); const data = await r.json().catch(() => null) as Record<string, unknown> | null; return { status: data ? r.status : 0, data }; }
   catch { return { status: 0, data: null }; } finally { clearTimeout(late); }
 };
 const why = (status: number, name: string) => status === 404 ? `Aucun perso nommé « ${name} » en ligne.` : status === 401 ? 'Ce nom existe, mais le code ne correspond pas.' : status === 409 ? 'Un autre de tes persos porte déjà ce nom en ligne : reprends-le avec son code, ou change de nom.' : status === 429 ? 'Trop d\'essais : réessaie dans une heure.' : 'Le service ne répond pas. Réessaie dans un moment.';

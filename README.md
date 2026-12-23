@@ -75,7 +75,7 @@ Les navigateurs se parlent directement (WebRTC, `src/net/`), sans serveur de jeu
 
 ### Retrouver un perso par son nom sur n'importe quel appareil
 
-GitHub Pages ne garde rien : il faut mettre en ligne le petit service de `serveur/` (Cloudflare Workers) avec `npx wrangler deploy -c serveur/wrangler.toml`, puis donner son adresse à la compilation (`VITE_PERSOS=https://…`). Sans adresse, le jeu n'en parle pas. Le service ne conserve qu'un hachage salé du code secret, bloque un nom une heure après dix codes faux et réunit les progrès de deux appareils. `node serveur/essai.mjs` contrôle ses règles, `node serveur/essai.mjs 5191` le fait tourner en local.
+GitHub Pages ne garde rien : un petit service (`serveur/`, Cloudflare Workers) conserve les persos. Il se met à jour avec `npx wrangler deploy -c serveur/wrangler.toml` ; son adresse est dans `.env.production`. Sans adresse, comme avec `npm run dev`, le jeu n'en parle pas. Le service ne conserve qu'un hachage salé du code secret, bloque un nom une heure après dix codes faux, limite les appels par adresse IP et réunit les progrès de deux appareils. `node serveur/essai.mjs` contrôle ses règles, `node serveur/essai.mjs 5191` le fait tourner en local.
 
 ## Commandes à l'écran
 

@@ -14,6 +14,7 @@ export default {
     const origin = request.headers.get('origin'), site = SITE.test(origin ?? '') ? origin : '', { pathname } = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: reply(200, {}, site).headers });
     if (request.method !== 'POST' || !['/ouvrir', '/garder'].includes(pathname)) return reply(404, {}, site);
+    if (env.LIMITE && !(await env.LIMITE.limit({ key: request.headers.get('cf-connecting-ip') ?? '' })).success) return reply(429, {}, site);
     const text = await request.text(); if (text.length > MOST) return reply(413, {}, site);
     let m; try { m = JSON.parse(text); } catch { return reply(400, {}, site); }
     const nom = String(m?.nom ?? ''), code = String(m?.code ?? '');
