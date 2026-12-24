@@ -7,6 +7,8 @@ import * as cloud from '../net/cloud';
 import { PRIZES, gradeName, needOf, type Prize } from '../player/prizes';
 import { crest, hueOf, medal } from './medals';
 import { TOUCH } from './touch';
+import { lessonOf, type Phase } from '../player/lessons';
+import { keyLabel, settings, type Action } from '../settings';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const el = (tag: string, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -51,6 +53,12 @@ const way = (slot: Slot) => {
   const press = STYLE_SLOTS.includes(slot as typeof STYLE_SLOTS[number]);
   return `<svg viewBox="0 0 40 40" aria-hidden="true">${press ? '<circle cx="20" cy="20" r="4.5" fill="currentColor"/>' : ''}${(turn[slot] ?? []).map(a => `<path d="M20 ${press ? 12 : 26}V5M14 11l6-6 6 6" transform="rotate(${a} 20 20)"/>`).join('')}</svg>`;
 };
+const ARROWS: Record<Slot, Action[]> = { front: ['forward'], flip: ['brake'], spin: ['left'], cork: ['forward', 'right'], superman: ['forward'], eagle: ['brake'], daffy: ['right'], grab: [] };
+const SWIPE: Record<Slot, string> = { front: '↑', flip: '↓', spin: '←', cork: '↗', superman: '↑', eagle: '↓', daffy: '→', grab: '' };
+const cap = (a: Action) => keyLabel(settings.bindings[a][0]);
+const NAMED: Record<string, Action> = { up: 'forward', down: 'brake' };
+/** Texte où `{jump}`, `{up}`… deviennent des touches. */
+const rich = (text: string) => text.split(/\{(\w+)\}/).map((part, i) => i % 2 ? el('span', 'cap', cap(NAMED[part] ?? part as Action)) : document.createTextNode(part));
 type Tab = 'prizes' | 'stats' | 'feats' | 'figures' | 'heroes';
 const TABS: [Tab, string][] = [['prizes', 'À débloquer'], ['feats', 'Succès'], ['stats', 'Stats'], ['figures', 'Figures'], ['heroes', 'Persos']];
 export interface Rival { name: string; color: string; card: Card | null; }
@@ -67,6 +75,9 @@ export class CareerBoard {
   /** Porter la tenue, partir à la station, changer la neige. */
   onPrize: (p: Prize) => void = () => { };
   using: (p: Prize) => boolean = () => false;
+  /** Joue la figure dans la fiche. */
+  demo: (id: FigureId, canvas: HTMLCanvasElement) => void = () => { };
+  private shownFigure: FigureId = 'flip'; private sheet: HTMLElement | null = null;
   private seen = Number(store()) || Date.now();
   private tab: Tab = 'prizes'; private queue: News[] = []; private busy = false; private note = '';
 
@@ -202,17 +213,50 @@ export class CareerBoard {
       }
       box.append(cols); return box;
     };
-    return [board('Rotations', SPIN_SLOTS), board('Poses', STYLE_SLOTS)];
+    const page = el('div', 'school'), cards = el('div', 'school-cards'); this.sheet = el('aside', 'lesson'); this.sheet.setAttribute('aria-live', 'polite');
+    cards.append(board('Rotations', SPIN_SLOTS), board('Poses', STYLE_SLOTS)); page.append(this.sheet, cards); this.teach();
+    return [page];
+  }
+
+  /** Fiche de la figure choisie : démonstration, touches et étapes. */
+  private teach() {
+    const id = this.shownFigure, f = FIGURES[id], { body, steps } = lessonOf(id, TOUCH), sheet = this.sheet!, open = this.career.has(id);
+    const stage = el('div', 'lesson-stage'), canvas = el('canvas') as HTMLCanvasElement, keys = el('div', 'lesson-keys'), words = el('div', 'lesson-words'), list = el('ol'), level = levelOf(id), pips = el('span', 'pips', LEVELS[level]);
+    canvas.width = 560; canvas.height = 400; canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', `Démonstration : ${f.name}`);
+    const jump = el('span', 'cap jump', TOUCH ? 'Saut' : cap('jump')); jump.append(el('i')); keys.append(jump, ...(TOUCH ? [el('span', 'cap way', `Pouce ${SWIPE[f.slot]}`.trim())] : ARROWS[f.slot].map(a => el('span', 'cap way', cap(a)))));
+    keys.classList.toggle('pose', STYLE_SLOTS.includes(f.slot as typeof STYLE_SLOTS[number]));
+    stage.append(canvas, keys);
+    pips.style.setProperty('--n', `${level + 1}`); pips.prepend(el('s'));
+    for (const s of steps) { const li = el('li'), p = el('p'); li.dataset.phase = s.phase; p.append(...rich(s.text)); li.append(el('b', '', s.title), p); list.append(li); }
+    const head = el('div', 'lesson-head'); head.append(el('h3', '', f.name), pips, el('span', 'worth', `${fmt(f.points)} pts`));
+    words.append(head);
+    if (!open) words.append(el('p', 'lesson-lock', `À débloquer : ${f.how!.text.charAt(0).toLowerCase()}${f.how!.text.slice(1)} (${Math.min(f.how!.goal, Math.floor(f.how!.value(this.career.me)))} / ${f.how!.goal})`));
+    words.append(el('p', 'lesson-body', body), list);
+    const tip = el('p', 'lesson-tip'); tip.append(...rich(TOUCH ? 'Deux figures dans le même saut doublent les points, trois les triplent.' : `Touche directe : {${f.slot}}${STYLE_SLOTS.includes(f.slot as typeof STYLE_SLOTS[number]) ? ', à tenir en l\'air' : ', en l\'air'}. Deux figures dans le même saut doublent les points, trois les triplent.`)); words.append(tip);
+    sheet.replaceChildren(stage, words);
+    // la fiche entre dans la page juste après : on dessine alors à ses vraies dimensions
+    queueMicrotask(() => { const k = Math.min(2, devicePixelRatio); if (canvas.clientWidth) { canvas.width = canvas.clientWidth * k; canvas.height = canvas.clientHeight * k; } });
+    this.demo(id, canvas);
+  }
+  /** Étape en cours de la démonstration, et remplissage de la touche de saut. */
+  beat(phase: Phase, charge: number) {
+    const sheet = this.sheet; if (!sheet) return;
+    if (sheet.dataset.phase !== phase) { sheet.dataset.phase = phase; sheet.querySelectorAll<HTMLElement>('li').forEach(li => li.classList.toggle('on', li.dataset.phase === phase)); }
+    sheet.querySelector<HTMLElement>('.cap.jump i')!.style.transform = `scaleX(${charge.toFixed(2)})`;
   }
 
   private figure(id: FigureId, on: boolean) {
     const f = FIGURES[id], open = this.career.has(id), n = this.career.me.figures[id] ?? 0, b = el('button', open ? 'move' : 'move locked') as HTMLButtonElement; b.type = 'button';
-    b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(on)); b.disabled = !open;
+    b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(on)); b.classList.toggle('shown', this.shownFigure === id);
     const level = levelOf(id), pips = el('span', 'pips', LEVELS[level]); pips.style.setProperty('--n', `${level + 1}`); pips.prepend(el('s'));
     b.append(el('b', '', f.name), pips, el('small', '', open ? f.note : f.how!.text));
     if (open) b.append(el('em', '', `${fmt(f.points)} pts${n ? ` · réussie ${n} fois` : ''}`));
     else { const now = Math.min(f.how!.goal, Math.floor(f.how!.value(this.career.me))), bar = el('i'), fill = el('u'); fill.style.width = `${now / f.how!.goal * 100}%`; bar.append(fill); b.append(bar, el('em', '', `${now} / ${f.how!.goal} · ${fmt(f.points)} pts à la clé`)); }
-    b.onclick = () => { this.onClick(); this.career.equip(id); this.show('figures', true); };
+    b.onclick = () => {
+      this.onClick(); this.shownFigure = id; if (open) this.career.equip(id); this.show('figures', true);
+      // fiche au-dessus des cartes sur petit écran : on y remonte
+      if (this.sheet && getComputedStyle(this.sheet).position !== 'sticky') this.sheet.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    };
     return b;
   }
 

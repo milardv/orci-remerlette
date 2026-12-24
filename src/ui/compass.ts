@@ -1,3 +1,4 @@
+import { TOUCH } from './touch';
 import { BASIC, FIGURES, type FigureId, type Kit, type SpinSlot as Spin, type StyleSlot as Style } from '../player/figures';
 
 const SPINS: [number, Spin][] = [[0, 'front'], [1, 'cork'], [2, 'spin'], [4, 'flip'], [6, 'spin']];
@@ -14,21 +15,31 @@ const sector = ([dir, id]: [number, Spin | Style], half: number, kit: Kit) => {
 /** Boussole des figures : ce que lance chaque direction, et ce qui a encore le temps de tourner. */
 export class Compass {
   readonly el = document.createElement('div');
+  private ring: SVGCircleElement | null = null; private told: SVGTextElement[] = [];
   private spins: SVGGElement[] = []; private styles: SVGGElement[] = []; private name = '';
 
   constructor() { this.el.className = 'compass'; this.el.setAttribute('aria-hidden', 'true'); this.show(BASIC); }
 
   /** Affiche les figures choisies. */
   show(kit: Kit) {
-    this.el.innerHTML = `<svg viewBox="-100 -100 200 200"><circle r="${R}"/>
+    this.el.innerHTML = `<svg viewBox="${TOUCH ? '-100 -100 200 200' : '-118 -118 236 236'}"><circle r="${R}"/>${TOUCH ? '' : '<circle class="rail" r="108"/><circle class="load" r="108" pathLength="100" transform="rotate(-90)"/>'}
       <g class="spins">${SPINS.map(s => sector(s, Math.PI / 8, kit)).join('')}<circle class="hub" r="${r - 3}"/><g class="mid">${text(0, 0, ['', 'bref : auto', 'tenu : pose'])}</g></g>
-      <g class="styles">${STYLES.map(s => sector(s, Math.PI / 4, kit)).join('')}<g data-id="grab"><circle class="hub" r="${r - 3}"/><g class="mid">${text(0, 0, words(kit.grab))}</g></g></g></svg>`;
+      <g class="styles">${STYLES.map(s => sector(s, Math.PI / 4, kit)).join('')}<g data-id="grab"><circle class="hub" r="${r - 3}"/><g class="mid">${text(0, 0, words(kit.grab))}</g></g></g>${TOUCH ? '' : `<g class="wait"><circle class="hub" r="${r - 3}"/><g class="mid">${text(0, 0, ['', ''])}</g></g>`}</svg>`;
+    this.ring = this.el.querySelector('.load'); this.told = [...this.el.querySelectorAll<SVGTextElement>('.wait text')];
     this.spins = [...this.el.querySelectorAll<SVGGElement>('.spins [data-id]')]; this.styles = [...this.el.querySelectorAll<SVGGElement>('.styles [data-id]')];
     this.press = this.name;
   }
 
   /** Nom de la touche ou du geste d'appui, au centre. */
   set press(name: string) { this.name = name; this.el.querySelector('.spins .mid text')!.textContent = name; }
+
+  /** Charge du saut, 0..1 : l'anneau se remplit et le centre dit quand relâcher. */
+  load(charge: number, airborne: boolean) {
+    const full = charge >= 1, [a, b] = full ? ['Relâche', this.name] : charge > 0 ? ['Charge', `${Math.round(charge * 100)} %`] : ['Tiens', this.name];
+    this.el.classList.toggle('ground', !airborne); this.el.classList.toggle('charging', charge > 0); this.el.classList.toggle('full', full);
+    this.ring?.setAttribute('stroke-dasharray', `${(charge * 100).toFixed(1)} 200`);
+    for (const [i, t] of [a, b].entries()) if (this.told[i] && this.told[i].textContent !== t) this.told[i].textContent = t;
+  }
 
   update(spin: Spin | null, style: Style | null, posing: boolean, fits: (id: Spin) => boolean) {
     this.el.classList.toggle('posing', posing);

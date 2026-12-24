@@ -191,6 +191,10 @@ uv venv .venv && uv pip install -p .venv numpy pillow scipy
 - Le relief IGN servi en WMS est un peu lissé ; les petites ruptures de pente (bosses, murs) ne sont pas toutes présentes.
 - Pas encore de dameuses.
 
+## Apprendre les figures
+
+Dans **Progrès et persos → Figures**, chaque carte ouvre une fiche : démonstration animée au ralenti (`src/ui/demo.ts`, où le skieur du joueur exécute la vraie figure) et étapes pour la lancer au clavier ou au pouce (`src/player/lessons.ts`). Une figure ajoutée dans `figures.ts` doit y recevoir sa phrase. Sur ordinateur, la charge du saut se lit sur l'anneau de la boussole, à droite du skieur.
+
 ## Fluidité
 
 `src/world/tiles.ts` découpe les objets répétés (arbres lointains, jalons, panneaux, pylônes) en carrés : hors champ ou trop petit à l'écran, un carré n'est pas dessiné. La neige est dessinée après les objets qui la cachent. Pour ajouter des objets répétés sur tout le domaine, passer par `split()` ; pour un groupe qui ne bouge jamais, `freeze()` évite de recalculer sa position à chaque image. Derrière une fenêtre (pause, options…), le jeu ne redessine que 20 fois par seconde.

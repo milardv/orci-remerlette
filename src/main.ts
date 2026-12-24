@@ -59,6 +59,7 @@ import { Race, type RaceMode } from './net/race';
 import { RaceBoard, clock } from './ui/raceboard';
 import { Form, type Cue } from './player/form';
 import { Compass } from './ui/compass';
+import { Demo } from './ui/demo';
 import { TOUCH, UPRIGHT, stayFull, TouchPad, type PadMode } from './ui/touch';
 import { installable } from './ui/install';
 import { Updates } from './ui/update';
@@ -391,8 +392,13 @@ class Game {
       if (p.set) { profile.put(p.set); career.save(true); return; }
       this.fx.dye = this.fx.dye === p.id ? '' : p.id; try { localStorage.setItem('om.neige', this.fx.dye); } catch { /* stockage refusé */ }
     };
+    board.demo = (id, canvas) => {
+      this.demo ??= new Demo(); this.demo.onPhase = p => board.beat(p, 0); this.demo.show(id, decode(encode(profile.look)), canvas);
+    };
     profile.missing = id => career.missing(id); this.dyeBack();
   }
+  private demo: Demo | null = null;
+  private get teaching() { return this.state === 'career' && !!this.demo?.on; }
   /** Neige choisie, si le perso l'a gagnée. */
   private dyeBack() { let id = ''; try { id = localStorage.getItem('om.neige') ?? ''; } catch { /* stockage refusé */ } this.fx.dye = PRIZES.some(p => p.kind === 'snow' && p.id === id) && !this.career.missing(id) ? id : ''; }
   private get serreLock() { const n = this.career.missing(SERRE.id); return n ? `Grade ${gradeName(SERRE)}, encore ${n} succès` : ''; }
@@ -1037,6 +1043,16 @@ class Game {
       inp.endFrame();
       return;
     }
+    // l'écran des progrès couvre tout : seule la démonstration est dessinée
+    if (this.teaching) {
+      const demo = this.demo!; this.crew.send(dt, () => this.local());
+      this.crew.update(dt, this.here, this.tracks);
+      demo.update(dt); this.progress.beat(demo.phase, demo.charge); demo.frame(innerWidth, innerHeight);
+      this.updateAudio(dt);
+      this.display.render(demo.scene, demo.camera); demo.copy(this.renderer.domElement);
+      inp.endFrame();
+      return;
+    }
     if (this.state === 'map') {
       this.crew.send(dt, () => this.local());
       this.crew.update(dt, this.here, this.tracks);
@@ -1112,7 +1128,7 @@ class Game {
   private calm = false; private paced = 0;
   /** Cadence visée, un diviseur de celle de l'écran. */
   private get goal() {
-    const cap = this.dim ? 20 : TOUCH && (this.state === 'menu' || this.state === 'profile') ? 30 : Math.min(settings.fps || 999, this.calm ? 30 : 999);
+    const cap = this.teaching ? 40 : this.dim ? 20 : TOUCH && (this.state === 'menu' || this.state === 'profile') ? 30 : Math.min(settings.fps || 999, this.calm ? 30 : 999);
     return this.refresh / Math.max(1, Math.ceil(this.refresh / cap - 0.2));
   }
 
@@ -1206,11 +1222,13 @@ class Game {
     }
     const hud = $('freestyle');
     // sur téléphone la boussole est sous le pouce : seul le nom de la figure s'affiche en haut
-    const flying = this.gesture.open, show = tr.label !== '' || (TOUCH ? inPark && tr.points > 0 : flying || inPark);
+    const flying = this.gesture.open, charge = TOUCH || sk.airborne ? 0 : sk.jumpCharge, show = tr.label !== '' || (TOUCH ? inPark && tr.points > 0 : flying || charge > 0 || inPark);
     hud.classList.toggle('hidden', !show);
-    if (show) put(hud.firstElementChild!, tr.label || `${fmt(tr.points)} pts`);
+    hud.classList.toggle('idle', !flying && !charge && !tr.label);
+    if (show) put(hud.firstElementChild!, tr.label || (inPark || tr.points ? `${fmt(tr.points)} pts` : ''));
     if (!show && !flying) return;
     this.compass.update(tr.spin && turnOf(tr.spin).slot, tr.style && STYLES[tr.style].slot, (this.gesture.style ?? tr.style) !== null, id => !flying || this.gesture.fits(id, sk, tr));
+    if (!TOUCH) this.compass.load(charge, sk.airborne);
   }
 
   private passes = new PassRun($('hud')); private bore = 0; private caved = 0;
@@ -2022,10 +2040,12 @@ class Game {
     put($('vmax'), `max ${Math.round(sk.maxSpeed * 3.6)} km/h`);
     // jauge d'énergie (bâtons) et de saut
     const en = $('energy');
-    en.classList.toggle('show', this.mode === 'ski' && (sk.stamina < 0.995 || sk.poling > 0 || sk.jumpCharge > 0));
-    ($('energy-fill') as HTMLElement).style.width = `${(sk.jumpCharge > 0 ? sk.jumpCharge : sk.stamina) * 100}%`;
-    en.classList.toggle('low', sk.jumpCharge <= 0 && sk.stamina < 0.25);
-    put($('energy-label'), sk.jumpCharge > 0 ? 'Saut' : 'Énergie');
+    // sur ordinateur, la charge se lit autour de la boussole, à côté du skieur
+    const loading = TOUCH && sk.jumpCharge > 0;
+    en.classList.toggle('show', this.mode === 'ski' && (sk.stamina < 0.995 || sk.poling > 0 || loading));
+    ($('energy-fill') as HTMLElement).style.width = `${(loading ? sk.jumpCharge : sk.stamina) * 100}%`;
+    en.classList.toggle('low', !loading && sk.stamina < 0.25);
+    put($('energy-label'), loading ? 'Saut' : 'Énergie');
     put($('dist'), `${fmt(sk.distance / 1000, 1)} km`);
     const pEl = $('piste');
     pEl.classList.toggle('hidden', this.mode === 'lift');
