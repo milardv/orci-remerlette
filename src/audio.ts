@@ -152,6 +152,16 @@ export class Audio {
   /** Compte à rebours, puis départ. */
   beep(go: boolean) { this.tone(0, go ? 1175 : 588, go ? 0.7 : 0.22, 0.22, 'triangle'); this.tone(0, go ? 2350 : 1176, go ? 0.5 : 0.16, 0.06); }
   step() { this.burst(0, 0.07, 'lowpass', 420, 120, 1, 0.5); this.tone(0, 92 + Math.random() * 22, 0.09, 0.14, 'triangle'); }
+  /** Cri d'alarme de la marmotte : un sifflet bref qui retombe, et son écho sur la montagne. */
+  whistle(vol: number, pan: number) {
+    const c = this.ctx; if (!c) return;
+    for (const [delay, k] of [[0, 1], [0.42, 0.16], [0.71, 0.07]]) for (const [m, v] of [[1, 0.3], [2, 0.05]]) {
+      const t = c.currentTime + delay, o = c.createOscillator(), g = c.createGain(), p = c.createStereoPanner(); p.pan.value = pan * (delay ? -0.6 : 1);
+      o.frequency.setValueAtTime(2350 * m, t); o.frequency.exponentialRampToValueAtTime(3150 * m, t + 0.045); o.frequency.setValueAtTime(3150 * m, t + 0.1); o.frequency.exponentialRampToValueAtTime(2050 * m, t + 0.24);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * k * vol, t + 0.02); g.gain.setValueAtTime(v * k * vol, t + 0.13); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+      o.connect(g); g.connect(p); p.connect(this.buses.sfx); o.start(t); o.stop(t + 0.28);
+    }
+  }
   /** Craquement de la plaque qui se détache. */
   crack() { this.burst(0, 0.12, 'highpass', 1800, 700, 0.8, 0.7); this.burst(0.03, 1.6, 'lowpass', 520, 60, 0.8, 1.1); this.tone(0, 58, 1.1, 0.5); }
   clink() { for (const [f, v] of [[2630, 0.09], [4110, 0.05], [5890, 0.025]]) this.tone(0, f, 0.55, v); this.burst(0, 0.03, 'highpass', 3000, 2500, 1, 0.1); }

@@ -33,6 +33,7 @@ import { BigAir } from './world/bigair';
 import { Line } from './world/line';
 import { PassRun } from './ui/passes';
 import { Saga } from './world/saga';
+import { Marmots } from './world/marmots';
 import { Snowpark } from './world/snowpark';
 import { Details } from './world/details';
 import { SnowCover } from './world/snow';
@@ -82,7 +83,7 @@ const FORMATS = [0, 1, 2].map(d => new Intl.NumberFormat('fr-FR', { minimumFract
 const fmt = (n: number, d = 0) => FORMATS[d].format(n);
 
 const Q = settings.quality;
-const UP = THREE.Object3D.DEFAULT_UP;
+const UP = THREE.Object3D.DEFAULT_UP, STILL = new THREE.Vector3();
 const kbd = (a: Action) => `<kbd>${keyLabel(settings.bindings[a][0])}</kbd>`;
 // petit écran très dense : on peut viser plus fin qu'un moniteur
 const SHARP = TOUCH ? [1.25, 1.6, 2] : [0.75, 1, 1.5];
@@ -292,6 +293,10 @@ class Game {
     this.scene.add(this.avatar.root, this.visit.gear.group);
     this.scene.add(this.drone.model);
     this.fx = new Effects(this.scene, L.near, this.tracks);
+    this.marmots = new Marmots({
+      pistes: L.world.pistes, height: (x, z) => L.near.height(x, z) + this.snow.surface(x, z, 0.15), normal: (x, z, out) => L.near.normal(x, z, out), free: (x, z, r) => L.near.inside(x, z, 60) && this.clear(x, z, r) && !this.details.hit(x, z, r), barred: (a, b) => this.details.fenced(a, b),
+      print: (x, z, dx, dz) => this.tracks.stamp(x, z, dx, dz, 0.07, 0.03, 0.8, 0.2), puff: (p, count) => this.fx.puff(p, count), whistle: (vol, pan) => this.audio.whistle(vol, pan),
+    }, Q);
     if (!Q) matteAll(this.scene);
     singlePass(this.scene);
     for (const o of [this.lifts.group, this.town.parent!, this.details.group, this.chalet.group, this.pistes.group, this.park.group, this.bigair.group]) sortMaterials(o);
@@ -327,6 +332,7 @@ class Game {
     this.buildStarts();
     this.bindUI();
     $('loading').classList.add('hidden');
+    this.scene.add(this.marmots.group); this.marmots.load(group => this.renderer.compileAsync(group, this.camera, this.scene)).catch(e => console.warn('Marmottes indisponibles', e));
     this.setState('menu'); this.victims.warm(true); requestAnimationFrame(() => requestAnimationFrame(() => this.victims.warm(false)));
     if (this.crew.asked) this.setState('party');
     this.arrive(); addEventListener('hashchange', () => this.arrive());
@@ -1015,9 +1021,15 @@ class Game {
     this.relief.open(p, this.mode === 'walk' ? this.visit.heading : this.skier.heading, this.mode === 'drone' ? this.drone.pos : null);
   }
 
+  /** Ni sapin, ni rocher, ni mur à moins de `r` mètres. */
+  private clear(x: number, z: number, r: number) {
+    const q = this.v2, y = this.L.near.height(x, z);
+    return !this.forest.hit(x, z, r) && !this.rocks.hit(x, z, r) && !this.lifts.shed(x, z, r) && !this.line.hit(q.set(x, y, z), r) && !this.buildings.collide(q.set(x, y, z), r);
+  }
+
   /** Départ au point choisi sur le plan, ou juste à côté si un sapin, un rocher ou un mur occupe la place. */
   private dropAt({ x, z, run }: Spot) {
-    const hf = this.L.near, q = this.v2, free = (x: number, z: number) => !this.forest.hit(x, z, 1.6) && !this.rocks.hit(x, z, 1.6) && !this.lifts.shed(x, z, 1.5) && !this.line.hit(q.set(x, hf.height(x, z), z), 1.5) && !this.buildings.collide(q.set(x, hf.height(x, z), z), 1.6);
+    const hf = this.L.near, free = (x: number, z: number) => this.clear(x, z, 1.6);
     look: for (let r = 0; r <= 60; r += 2) for (let i = 0, n = r ? Math.ceil(r * 1.6) + 6 : 1; i < n; i++) { const a = i / n * Math.PI * 2, X = x + Math.sin(a) * r, Z = z + Math.cos(a) * r; if (free(X, Z)) { x = X; z = Z; break look; } }
     const n = hf.normal(x, z, this.v1, 6), h = Math.hypot(n.x, n.z) < 0.05 ? this.skier.heading : Math.atan2(n.x, n.z);
     this.begin(x, z, h, false, true);
@@ -1126,6 +1138,7 @@ class Game {
     this.queues.update(live, focus);
     this.victims.update(live); this.crowd.update(live, focus, this.view3d);
     this.watch(live, focus);
+    if (this.under !== 'menu') this.marmots.update(this.state === 'play' ? dt : 0, { pos: focus, vel: this.mode === 'ski' ? this.skier.vel : STILL, look: this.camera.getWorldDirection(this.marmotLook), ear: this.camera.position }, this.mode !== 'drone' && !this.ride && !this.race.active, this.view3d);
     if (this.state === 'play') {
       this.passCooldown -= dt;
       if (this.mode === 'ski' && this.crowd.nearest < 4 && this.passCooldown <= 0) {
@@ -1269,6 +1282,7 @@ class Game {
 
   private passes = new PassRun($('hud')); private bore = 0; private caved = 0;
   private saga!: Saga;
+  private marmots!: Marmots; private marmotLook = new THREE.Vector3();
   private bindSaga() {
     const { saga, audio } = this, filmed = () => settings.slowTrick && this.camMode !== 1 && this.slowed <= 0 && !this.director.rolling;
     saga.onBreak = () => {

@@ -130,6 +130,17 @@ export class Details {
     }
   }
 
+  private fences: number[] = [];
+  /** Un filet barre-t-il la ligne droite de `a` à `b` ? */
+  fenced(a: THREE.Vector3, b: THREE.Vector3) {
+    const f = this.fences, dx = b.x - a.x, dz = b.z - a.z;
+    for (let i = 0; i < f.length; i += 4) {
+      const ex = f[i + 2] - f[i], ez = f[i + 3] - f[i + 1], ox = f[i] - a.x, oz = f[i + 1] - a.z, det = dx * ez - dz * ex; if (!det) continue;
+      const t = (ox * ez - oz * ex) / det, u = (ox * dz - oz * dx) / det; if (t > -0.06 && t < 1.06 && u >= 0 && u <= 1) return true;
+    }
+    return false;
+  }
+
   /** Filets : rouges là où le bord de piste domine un à-pic, bleus près des gares. */
   private nets() {
     const hf = this.L.near, runs: { color: number; pts: [number, number][] }[] = [];
@@ -175,7 +186,7 @@ export class Details {
         const y = hf.height(x, z), base = pos.length / 3;
         posts.push(stick.clone().translate(x, y + 0.72, z));
         pos.push(x, y + 0.12, z, x, y + 0.12 + NET, z); uv.push(i * 2.4, 0, i * 2.4, 1);
-        if (i) idx.push(base - 2, base, base - 1, base - 1, base, base + 1);
+        if (i) { idx.push(base - 2, base, base - 1, base - 1, base, base + 1); this.fences.push(pts[i - 1][0], pts[i - 1][1], x, z); }
       });
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();

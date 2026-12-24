@@ -197,6 +197,14 @@ uv venv .venv && uv pip install -p .venv numpy pillow scipy
 
 Sur le plan en relief (M), cliquer ou toucher la neige plante un fanion : altitude, pente, puis **Partir d'ici**, ou un second appui au même endroit. Sur une piste, la fiche propose aussi son sommet. Le skieur part face à la pente ; si un sapin, un rocher ou un mur occupe la place, il est posé juste à côté (`dropAt` dans `src/main.ts`).
 
+## Marmottes
+
+De temps en temps, une à trois marmottes guettent au bord d'une piste devant le skieur, sifflent à son approche, traversent au galop et plongent dans leur terrier. Elles l'évitent toujours : elles accélèrent si elles ont le temps de passer, sinon elles s'arrêtent. `tools/marmotte.py` sculpte le modèle, son squelette et ses allures dans Blender (`public/data/marmotte.glb`) ; `src/world/marmots.ts` gère le pelage et les traversées.
+
+```bash
+blender -b --python-exit-code 1 --python tools/marmotte.py
+```
+
 ## Apprendre les figures
 
 Dans **Progrès et persos → Figures**, chaque carte ouvre une fiche : démonstration animée au ralenti (`src/ui/demo.ts`, où le skieur du joueur exécute la vraie figure) et étapes pour la lancer au clavier ou au pouce (`src/player/lessons.ts`). Une figure ajoutée dans `figures.ts` doit y recevoir sa phrase. Sur ordinateur, la charge du saut se lit sur l'anneau de la boussole, à droite du skieur.
