@@ -9,7 +9,9 @@ import { RESTAURANT, type PisteMap } from './map';
 const RELIEF = 1.3;                       // relief légèrement accentué, comme sur un plan peint
 const { clamp, lerp } = THREE.MathUtils;
 
-export type Destination = { lift: LiftRuntime } | { restaurant: true } | { jump: true } | { line: true } | { serre: true } | { friend: Friend } | { run: Piste };
+export type Destination = { lift: LiftRuntime } | { restaurant: true } | { jump: true } | { line: true } | { serre: true } | { friend: Friend } | { run: Piste } | { spot: Spot };
+/** Point choisi sur la neige, et la piste qui y passe. */
+export interface Spot { x: number; z: number; run: Piste | null; }
 interface Label { el: HTMLElement; at: THREE.Vector3; rank: number; go?: Destination; w: number; h: number; hidden: boolean; far: number; drift?: [number, number]; }
 
 /** Carte du domaine en relief, plein écran : glisser pour se déplacer, clic droit pour tourner, molette pour zoomer. */
@@ -113,6 +115,14 @@ export class Map3D {
     const go = document.createElement('button'); go.textContent = 'Rejoindre';
     go.onclick = () => { const p = this.pins.get(this.picked); this.pickMate(''); if (p) this.onGo({ friend: p.friend }); };
     this.card.className = 'mate-card off'; this.card.append(document.createElement('b'), document.createElement('small'), go); layer.append(this.card);
+    // fanion planté là où l'on veut partir
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 64, 6).translate(0, 32, 0), new THREE.MeshStandardMaterial({ color: 0x141b26, roughness: 0.6 }));
+    const cloth = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 64, 0, 0, 40, 0, 30, 52, 0], 3)), new THREE.MeshBasicMaterial({ color: 0xff5a1f, side: THREE.DoubleSide, fog: false }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(9, 14, 28).rotateX(-Math.PI / 2).translate(0, 3, 0), new THREE.MeshBasicMaterial({ color: 0xff5a1f, fog: false, depthTest: false, transparent: true }));
+    this.flag.add(pole, cloth, ring); this.flag.visible = false; scene.add(this.flag);
+    const here = document.createElement('button'), top = document.createElement('button'); here.textContent = 'Partir d\'ici'; top.textContent = 'Du sommet de la piste'; top.className = 'other';
+    here.onclick = () => this.leave(); top.onclick = () => { const run = this.spot?.run; this.plant(null); if (run) this.onGo({ run }); };
+    this.spotCard.className = 'mate-card spot-card off'; this.spotCard.append(document.createElement('b'), document.createElement('small'), here, top); layer.append(this.spotCard);
     this.bind();
   }
 
@@ -154,6 +164,43 @@ export class Map3D {
     this.card.classList.toggle('off', !id);
     for (const [k, p] of this.pins) p.label.el.classList.toggle('on', k === id);
     if (id) this.card.style.setProperty('--c', this.pins.get(id)!.label.el.style.getPropertyValue('--c'));
+  }
+
+  private flag = new THREE.Group(); private spot: Spot | null = null; private spotCard = document.createElement('div');
+  /** Plante le fanion et ouvre sa fiche ; rien pour l'enlever. */
+  private plant(spot: Spot | null) {
+    this.spot = spot; this.flag.visible = !!spot; this.spotCard.classList.toggle('off', !spot);
+    if (!spot) return;
+    this.flag.position.set(spot.x, this.y(spot.x, spot.z), spot.z);
+    const { near } = this.L, n = near.normal(spot.x, spot.z, this.v, 5), slope = Math.round(Math.acos(n.y) * 180 / Math.PI), { run } = spot, [name, sub, , top] = this.spotCard.children;
+    name.textContent = run ? run.name ?? (run.kind === 'connection' ? 'Liaison' : 'Piste sans nom') : 'Hors-piste';
+    sub.textContent = `${Math.round(near.smooth(spot.x, spot.z)).toLocaleString('fr-FR')} m · ${slope < 4 ? 'terrain plat' : `pente de ${slope}°`}`;
+    top.classList.toggle('hidden', !run); this.spotCard.style.setProperty('--c', run ? DIFF_COLOR[run.difficulty] : '#ff5a1f');
+  }
+  private leave() { const { spot } = this; this.plant(null); this.unpoint(); if (spot) this.onGo({ spot }); }
+
+  /** Point de la neige sous le pointeur, à l'intérieur du domaine. */
+  private groundAt(cx: number, cy: number) {
+    const r = this.view.getBoundingClientRect(), eye = this.camera.position, lim = this.L.near.half - 70;
+    const way = new THREE.Vector3((cx - r.left) / r.width * 2 - 1, 1 - (cy - r.top) / r.height * 2, 0.5).unproject(this.camera).sub(eye).normalize(), p = new THREE.Vector3();
+    const under = (t: number) => { p.copy(eye).addScaledVector(way, t); return this.L.near.inside(p.x, p.z) && p.y < this.y(p.x, p.z); };
+    // on avance d'autant plus vite qu'on est haut, puis on resserre sur la surface
+    let last = 0;
+    for (let t = 0; t < 30000;) {
+      if (under(t)) {
+        let far = t; for (let i = 0; i < 24; i++) { const mid = (last + far) / 2; if (under(mid)) far = mid; else last = mid; }
+        under(far); return { x: clamp(p.x, -lim, lim), z: clamp(p.z, -lim, lim) };
+      }
+      last = t; t += Math.max(6, (p.y - this.y(p.x, p.z)) * 0.3);
+    }
+    return null;
+  }
+
+  /** Le fanion est-il déjà sous le pointeur ? */
+  private onFlag(cx: number, cy: number, reach: number) {
+    if (!this.spot) return false;
+    const r = this.view.getBoundingClientRect(), p = this.v.copy(this.flag.position).project(this.camera);
+    return Math.hypot((p.x + 1) / 2 * r.width + r.left - cx, (1 - p.y) / 2 * r.height + r.top - cy) < reach;
   }
 
   /** Ami dont l'épingle est sous le pointeur, à l'écran. */
@@ -222,9 +269,7 @@ export class Map3D {
       if (path.curves.length) this.glow.add(new THREE.Mesh(new THREE.TubeGeometry(path as unknown as THREE.Curve<THREE.Vector3>, at.length * 3, 13, 5), paint));
     }
     const { piste } = run, color = DIFF_NAME[piste.difficulty].toLowerCase();
-    const how = this.view.closest('.touch') ? 'touche encore pour y aller' : 'clique pour y aller';
-    if (piste.kind === 'connection') this.say('Liaison', `Piste ${color} · ${how}`, piste.difficulty);
-    else this.say(piste.name ?? 'Piste sans nom', `Piste ${color} · ${how}`, piste.difficulty);
+    this.say(piste.kind === 'connection' ? 'Liaison' : piste.name ?? 'Piste sans nom', `Piste ${color} · clique pour y aller`, piste.difficulty);
   }
 
   private say(title: string, sub: string, difficulty = -1) {
@@ -234,10 +279,10 @@ export class Map3D {
     this.tip.style.setProperty('--c', DIFF_COLOR[difficulty] ?? 'transparent');
   }
 
-  /** Remontée ou piste sous le pointeur : la plus proche à l'écran, avec un léger avantage aux remontées. */
+  /** Remontée ou piste sous le pointeur, la plus proche à l'écran. Il faut viser le câble de près : autour, c'est la neige. */
   private aim(x: number, y: number, reach = 16) {
-    const lift = this.pick(x, y, reach), run = this.pickRun(x, y, reach);
-    return lift && (!run || lift.d < 8 || lift.d <= run.d) ? { lift: lift.lift, run: null } : { lift: null, run: run?.run ?? null };
+    const lift = this.pick(x, y, reach * 0.5), run = this.pickRun(x, y, reach);
+    return lift && (!run || lift.d < 8 || lift.d <= run.d) ? { lift: lift.lift, run: null, on: null } : { lift: null, run: run?.run ?? null, on: run && !run.inside ? run.at : null };
   }
 
   private point(x: number, y: number, reach?: number) {
@@ -246,18 +291,12 @@ export class Map3D {
     // le nom d'une remontée est déjà écrit sur le plan, sauf quand la place manque
     const hiddenLift = lift && this.labels.some(l => l.go && 'lift' in l.go && l.go.lift === lift && l.el.classList.contains('off')) ? lift : null;
     if (hiddenLift) this.say(hiddenLift.data.name, `${hiddenLift.label} · ${Math.round(hiddenLift.data.length)} m`);
-    this.tip.classList.toggle('off', !run && !hiddenLift);
+    this.tip.classList.toggle('off', (!run && !hiddenLift) || this.onFlag(x, y, 34));
     const r = this.view.getBoundingClientRect(), w = this.tip.offsetWidth, h = this.tip.offsetHeight, px = x - r.left, py = y - r.top;
     const left = px + 18 + w > r.width - 8 ? px - 18 - w : px + 18;
     this.tip.style.transform = `translate(${Math.max(8, left).toFixed(0)}px, ${clamp(py - h - 10, 8, r.height - h - 8).toFixed(0)}px)`;
     this.view.style.cursor = lift || mate || run ? 'pointer' : '';
   }
-
-  private go(run: { piste: Piste; key: string }) {
-    this.chosen = ''; this.unpoint();
-    this.onGo({ run: run.piste });
-  }
-  private chosen = '';
 
   private unpoint() { this.mouse = null; this.setRun(null); this.tip.classList.add('off'); }
 
@@ -304,13 +343,13 @@ export class Map3D {
       const rest = [...fingers.values()][0];
       if (rest) { drag = { x: rest.x, y: rest.y, moved: 99, turn: false }; return; }
       if (drag && drag.moved < 5 && !drag.turn) {
-        // au doigt, toucher une piste affiche son nom, la toucher encore y emmène
-        const touch = e.pointerType === 'touch', mate = this.pinAt(e.clientX, e.clientY, touch ? 26 : 14), { lift, run } = this.aim(e.clientX, e.clientY, touch ? 24 : 16);
-        const open = !!this.picked, shown = this.chosen;
+        // toucher la neige y plante le fanion, toucher le fanion y emmène
+        const touch = e.pointerType === 'touch', mate = this.pinAt(e.clientX, e.clientY, touch ? 26 : 14), again = !mate && this.onFlag(e.clientX, e.clientY, touch ? 26 : 12), { lift, run, on } = this.aim(e.clientX, e.clientY, touch ? 24 : 16);
+        const open = !!this.picked;
         this.pickMate(mate);
-        if (mate || open) { /* fiche ouverte ou refermée */ } else if (lift) this.onGo({ lift });
-        else if (run && (!touch || run.key === shown)) this.go(run);
-        else { this.point(e.clientX, e.clientY, touch ? 24 : 16); this.chosen = run?.key ?? ''; }
+        if (again) { drag = null; this.leave(); return; }
+        if (mate || open) this.plant(null); else if (lift) { this.plant(null); this.onGo({ lift }); }
+        else { const at = on ?? this.groundAt(e.clientX, e.clientY); this.plant(at && { x: at.x, z: at.z, run: run?.piste ?? null }); this.setRun(run); }
       }
       drag = null;
       if (e.pointerType !== 'touch') this.mouse = { x: e.clientX, y: e.clientY };
@@ -336,7 +375,7 @@ export class Map3D {
 
   /** Piste la plus proche du pointeur, à l'écran, si le relief ne la cache pas. */
   private pickRun(cx: number, cy: number, reach: number) {
-    const r = this.view.getBoundingClientRect(), a = this.v, b = this.w, eye = this.camera.position, found: { run: Map3D['runs'][number]; d: number; at: THREE.Vector3 }[] = [];
+    const r = this.view.getBoundingClientRect(), a = this.v, b = this.w, eye = this.camera.position, found: { run: Map3D['runs'][number]; d: number; at: THREE.Vector3; inside: boolean }[] = [];
     const put = (v: THREE.Vector3, p: THREE.Vector3) => { v.copy(p).project(this.camera); v.x = (v.x + 1) / 2 * r.width + r.left; v.y = (1 - v.y) / 2 * r.height + r.top; };
     for (const run of this.runs) {
       let bd = reach, at: THREE.Vector3 | null = null, inside = false;
@@ -350,7 +389,7 @@ export class Map3D {
         if (run.piste.area && a.y > cy !== b.y > cy && cx < a.x + (cy - a.y) / dy * dx) inside = !inside;
       }
       if (inside) { bd = Math.min(bd, 10); at ??= run.at[0]; }
-      if (at) found.push({ run, d: bd, at });
+      if (at) found.push({ run, d: bd, at, inside });
     }
     return found.sort((p, q) => p.d - q.d).find(({ at }) => this.clear(at, eye)) ?? null;
   }
@@ -374,7 +413,7 @@ export class Map3D {
     // cadrage par défaut : le joueur et le cœur du domaine, vus du sud
     this.goal = { x: lerp(p.x, 700, 0.55), z: lerp(p.z, -650, 0.55), dist: 5600, yaw: 0, pitch: 0.74 };
     for (const l of this.labels) l.w = 0;
-    this.unpoint(); this.setHover(null); this.pickMate('');
+    this.unpoint(); this.setHover(null); this.pickMate(''); this.plant(null);
   }
 
   update(dt: number, width: number, height: number) {
@@ -394,13 +433,16 @@ export class Map3D {
   /** Place les étiquettes, masque celles cachées par le relief ou qui se chevauchent. */
   private place(width: number, height: number) {
     // bandeau du haut et légende réservés
-    const taken: number[][] = [[0, 0, 400, 104], [width - 160, 0, width, 76], [0, height - 48, width, height]], eye = this.camera.position;
+    const taken: number[][] = [[0, 0, 440, 104], [width - 160, 0, width, 76], [0, height - 48, width, height]], eye = this.camera.position;
     const check = this.tick++ % 5 === 0, chosen = this.pins.get(this.picked);
-    if (chosen) {
-      // la fiche suit l'épingle sans sortir de l'écran
-      const p = this.v.copy(chosen.label.at).project(this.camera), w = this.card.offsetWidth, h = this.card.offsetHeight;
+    // le fanion garde à peu près la même taille à l'écran, face à nous
+    if (this.spot) { const s = clamp(eye.distanceTo(this.flag.position) / 1900, 0.25, 4); this.flag.scale.setScalar(s); this.flag.rotation.y = this.now.yaw; }
+    const card = chosen ? this.card : this.spotCard, at = chosen ? this.v.copy(chosen.label.at) : this.spot && this.v.copy(this.flag.position).setY(this.flag.position.y + 68 * this.flag.scale.x);
+    if (at) {
+      // la fiche suit l'épingle ou le fanion sans sortir de l'écran
+      const p = at.project(this.camera), w = card.offsetWidth, h = card.offsetHeight;
       const x = clamp((p.x + 1) / 2 * width - w / 2, 8, width - w - 8), y = clamp((1 - p.y) / 2 * height - h - 10, 8, height - h - 56);
-      this.card.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+      card.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
       taken.push([x, y, x + w, y + h]);
     }
     for (const l of this.labels.sort((a, b) => a.rank - b.rank)) {

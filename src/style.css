@@ -307,6 +307,8 @@ button.tag { cursor: pointer; pointer-events: auto; }
 .mate-card button { margin-top: 9px; min-height: 40px; border: 0; border-radius: var(--r); background: var(--accent); color: #160a04; font: 700 17px var(--display); cursor: pointer; }
 .mate-card button:hover { background: #ff7a48; }
 .mate-card.off { display: none; }
+.mate-card button.other { margin-top: 5px; background: rgba(255, 255, 255, 0.14); color: var(--text); }
+.mate-card button.other:hover { background: rgba(255, 255, 255, 0.24); }
 @media (max-width: 560px) { .party-box { padding: var(--s4); } .party-invite { grid-template-columns: 1fr; justify-items: center; } }
 
 /* ---------- messages */

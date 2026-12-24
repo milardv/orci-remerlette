@@ -67,7 +67,7 @@ import { Updates } from './ui/update';
 import { COLORS, type Local } from './net/friends';
 import { put } from './ui/dom';
 import { PisteMap } from './ui/map';
-import { Map3D } from './ui/map3d';
+import { Map3D, type Spot } from './ui/map3d';
 import { Career, packCard } from './player/career';
 import * as cloud from './net/cloud';
 import { Director } from './player/director';
@@ -997,12 +997,13 @@ class Game {
         this.audio.play('click', 0.6);
         if ('restaurant' in d) { this.goToChalet(); return; }
         if ('serre' in d) { this.goToSerre(); return; }
-        const spot = 'lift' in d ? d.lift.board : 'run' in d ? { x: d.run.pts[0][0], z: d.run.pts[0][1] } : null;
+        const spot = 'spot' in d ? d.spot : 'lift' in d ? d.lift.board : 'run' in d ? { x: d.run.pts[0][0], z: d.run.pts[0][1] } : null;
         if (spot && inSerre(spot.x, spot.z) && this.serreLock) { this.goToSerre(); return; }
         if ('line' in d) { this.goToLine(); return; }
         if ('jump' in d) { this.begin(this.bigair.start.x, this.bigair.start.z, this.bigair.heading); return; }
         if ('friend' in d) { this.join(d.friend); return; }
         if ('run' in d) { this.atTop(d.run); return; }
+        if ('spot' in d) { this.dropAt(d.spot); return; }
         const l = d.lift, h = Math.atan2(l.exitDir.x, l.exitDir.z);
         this.begin(l.board.x - l.exitDir.x * 10, l.board.z - l.exitDir.z * 10, h);
         this.skier.heading = h;
@@ -1012,6 +1013,15 @@ class Game {
     const p = this.mode === 'walk' ? this.visit.pos : this.skier.pos;
     this.relief.lock(this.serreLock);
     this.relief.open(p, this.mode === 'walk' ? this.visit.heading : this.skier.heading, this.mode === 'drone' ? this.drone.pos : null);
+  }
+
+  /** Départ au point choisi sur le plan, ou juste à côté si un sapin, un rocher ou un mur occupe la place. */
+  private dropAt({ x, z, run }: Spot) {
+    const hf = this.L.near, q = this.v2, free = (x: number, z: number) => !this.forest.hit(x, z, 1.6) && !this.rocks.hit(x, z, 1.6) && !this.lifts.shed(x, z, 1.5) && !this.line.hit(q.set(x, hf.height(x, z), z), 1.5) && !this.buildings.collide(q.set(x, hf.height(x, z), z), 1.6);
+    look: for (let r = 0; r <= 60; r += 2) for (let i = 0, n = r ? Math.ceil(r * 1.6) + 6 : 1; i < n; i++) { const a = i / n * Math.PI * 2, X = x + Math.sin(a) * r, Z = z + Math.cos(a) * r; if (free(X, Z)) { x = X; z = Z; break look; } }
+    const n = hf.normal(x, z, this.v1, 6), h = Math.hypot(n.x, n.z) < 0.05 ? this.skier.heading : Math.atan2(n.x, n.z);
+    this.begin(x, z, h, false, true);
+    this.toast(run ? run.name ?? 'Piste sans nom' : 'Hors-piste', `Départ à ${fmt(Math.round(hf.height(x, z)))} m`);
   }
 
   /** Départ en haut d'une piste, d'après le plus élevé de ses tronçons. */

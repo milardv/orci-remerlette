@@ -193,6 +193,10 @@ uv venv .venv && uv pip install -p .venv numpy pillow scipy
 - Le relief IGN servi en WMS est un peu lissé ; les petites ruptures de pente (bosses, murs) ne sont pas toutes présentes.
 - Pas encore de dameuses.
 
+## Partir de n'importe où
+
+Sur le plan en relief (M), cliquer ou toucher la neige plante un fanion : altitude, pente, puis **Partir d'ici**, ou un second appui au même endroit. Sur une piste, la fiche propose aussi son sommet. Le skieur part face à la pente ; si un sapin, un rocher ou un mur occupe la place, il est posé juste à côté (`dropAt` dans `src/main.ts`).
+
 ## Apprendre les figures
 
 Dans **Progrès et persos → Figures**, chaque carte ouvre une fiche : démonstration animée au ralenti (`src/ui/demo.ts`, où le skieur du joueur exécute la vraie figure) et étapes pour la lancer au clavier ou au pouce (`src/player/lessons.ts`). Une figure ajoutée dans `figures.ts` doit y recevoir sa phrase. Sur ordinateur, la charge du saut se lit sur l'anneau de la boussole, à droite du skieur.
