@@ -44,6 +44,8 @@ export class Crowd {
   private view: View | null = null;
   /** Trop loin pour être touché et hors champ. */
   private hidden(d: number) { return d > 30 && !!this.view && !this.view.sees(this.pos, 4); }
+  /** Spectateurs qui sautent sur place. */
+  fans: { x: number; y: number; z: number; yaw: number; jacket: number; coat: number; legs: number; beat: number }[] = [];
   nearest = Infinity;
   /** Skieurs à portée de contact, avec leur vitesse au sol (m/s). */
   readonly around: Neighbour[] = [];
@@ -61,6 +63,16 @@ export class Crowd {
     const old = this.knocks.get(id), side = Math.random() < 0.5 ? -1 : 1;
     this.knocks.set(id, { x: old?.x ?? 0, z: old?.z ?? 0, vx, vz, bx: 0, bz: 0, slow: down ? 1 : Math.min(0.85, 0.25 + Math.hypot(vx, vz) * 0.14), age: 0, sway: side * Math.min(1, 0.3 + Math.hypot(vx, vz) * 0.2), down, seen: this.time });
   }
+
+  private cheer() {
+    if (!this.fans.length || !this.focus || Math.hypot(this.fans[0].x - this.focus.x, this.fans[0].z - this.focus.z) > 320) return;
+    for (const f of this.fans) {
+      const d = Math.hypot(f.x - this.focus.x, f.z - this.focus.z), glad = 1 - THREE.MathUtils.smoothstep(d, 25, 70), hop = Math.abs(Math.sin(this.time * 4.2 + f.beat)) * 0.28 * glad;
+      this.root.position.set(f.x, f.y + hop, f.z); this.root.rotation.set(0, f.yaw, 0); this.root.scale.setScalar(1); this.root.updateMatrix();
+      this.extras.add(this.root.matrix, d, f.jacket, Math.sin(this.time * 2.1 + f.beat) * 0.16 * glad, 0, f.coat, f.legs);
+    }
+  }
+  private focus: THREE.Vector3 | null = null;
 
   /** Les écarts s'amortissent, puis chacun reprend sa trace. */
   private settle(dt: number) {
@@ -184,7 +196,7 @@ export class Crowd {
   }
 
   update(dt: number, focus: THREE.Vector3, view: View | null = null) {
-    this.view = view;
+    this.view = view; this.focus = focus;
     this.time += dt; this.dt = dt;
     this.settle(dt);
     if (dt > 0) { this.before.clear(); for (const p of this.around) this.before.set(p.id, p); }
@@ -250,6 +262,6 @@ export class Crowd {
         }
       }
     }
-    this.extras.end();
+    this.cheer(); this.extras.end();
   }
 }

@@ -107,7 +107,7 @@ export class Map3D {
     scene.add(this.me);
     this.label('food jump', 'Le Grand Saut', 'Quatre secondes en l\'air', this.v.set(jump.x + 100, jump.y + 30, jump.z).clone(), 1, { jump: true }, 12000);
     // écartée de sa face à mesure qu'on s'éloigne, sinon les noms voisins la recouvrent
-    this.label('food jump', 'La Grande Ligne', 'Sept passages engagés', this.v.set(line.x, line.y + 20, line.z).clone(), 0, { line: true }, 30000).drift = [0.046, 0.094];
+    this.label('food jump', 'La Grande Ligne', 'Huit passages, une avalanche', this.v.set(line.x, line.y + 20, line.z).clone(), 0, { line: true }, 30000).drift = [0.046, 0.094];
     this.meLabel = this.label('me', 'Vous êtes ici', '', new THREE.Vector3(), 0, undefined, 60000);
     this.drone = this.label('me', 'Drone', '', new THREE.Vector3(), 0, undefined, 60000);
     const go = document.createElement('button'); go.textContent = 'Rejoindre';

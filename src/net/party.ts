@@ -32,6 +32,10 @@ export class Party {
   host = false;
   /** Partie visible dans la liste des parties ouvertes ; décidé par celui qui relaie. */
   listed = false;
+  /** Partie ouverte d'office, pour qu'on puisse nous rejoindre ; `quiet` : personne n'est encore venu, rien ne l'affiche. */
+  auto = false; quiet = false;
+  /** État à montrer : une partie où l'on est seul sans l'avoir demandée n'existe pas pour le joueur. */
+  get shown(): Status { return this.quiet ? 'off' : this.status; }
   me: Player = { uid: random(10), id: 0, name: 'Skieur', color: -1, look: '' };
   readonly players = new Map<string, Player>();
   onChange: () => void = () => { };
@@ -60,19 +64,26 @@ export class Party {
   private peer: Peer | null = null;
   private links = new Set<Link>();
   private run = 0;
-  private quiet = 0;
+  private hushed = 0;
   private beats = 0;
+  private alone = 0;
 
   constructor() {
     setInterval(() => this.beat(), 4000);
     addEventListener('pagehide', () => this.close());
   }
 
-  create(name: string, listed = false) { this.listed = listed; return this.enter(random(8), name, true); }
+  create(name: string, listed = false) {
+    // déjà ouverte en silence : on la montre
+    if (this.quiet && this.status === 'on') { this.auto = this.quiet = false; this.listed = listed; this.me.name = cleanName(name); this.onChange(); return; }
+    this.auto = this.quiet = false; this.listed = listed; return this.enter(random(8), name, true);
+  }
+  /** Skie seul, mais joignable depuis la liste des joueurs connectés. */
+  welcomeAll(name: string) { this.auto = this.quiet = this.listed = true; return this.enter(random(8), name, true); }
   /** `listed` : choisie dans la liste des parties ouvertes. */
-  join(code: string, name: string, listed = false) { this.listed = listed; return this.enter(code, name, false); }
+  join(code: string, name: string, listed = false) { this.auto = this.quiet = false; this.listed = listed; return this.enter(code, name, false); }
 
-  leave() { this.run++; this.close(); this.players.clear(); this.code = ''; this.host = false; this.set('off'); }
+  leave() { this.run++; this.close(); this.players.clear(); this.code = ''; this.host = this.auto = this.quiet = false; this.set('off'); }
 
   /** Dernière trame du joueur local. */
   send(data: Uint8Array<ArrayBuffer>) {
@@ -128,6 +139,7 @@ export class Party {
       await pause(500 + Math.random() * 1200);
       if (run !== this.run) return;
     }
+    if (this.quiet) { this.leave(); return; }
     this.close();
     this.set('failed', 'Connexion impossible. Le réseau bloque peut-être les échanges directs entre joueurs.');
   }
@@ -178,11 +190,11 @@ export class Party {
           const m = this.parse(raw); if (!m) return;
           if (m.t === 'no') { this.run++; this.close(); this.set('failed', m.why === 'full' ? `La partie est complète (${MAX_PLAYERS} joueurs).` : 'Versions du jeu différentes : rechargez tous la page.'); end('refused'); }
           else if (m.t === 'in') {
-            this.host = false; this.me.id = Number(m.id); this.me.color = Number(m.color); this.listed = m.o === true;
+            this.host = false; this.me.id = Number(m.id); this.me.color = Number(m.color); this.listed = m.o === true; this.auto = m.a === true;
             const list = this.roster(m.players);
             for (const p of [...this.players.values()]) if (!list.some(q => q.uid === p.uid)) this.remove(p);
             for (const p of list) this.players.set(p.uid, p);
-            this.quiet = performance.now() + 4000;
+            this.hushed = performance.now() + 4000;
             end('ok');
           } else if (m.t === 'join') this.roster([m.p]).forEach(p => this.add(p));
           else if (m.t === 'bye') { const p = this.players.get(String(m.uid)); if (p) this.remove(p); }
@@ -249,7 +261,7 @@ export class Party {
       const others = [this.me, ...this.players.values()], free = (key: 'id' | 'color', from: number) => { let n = from; while (others.some(p => p[key] === n)) n++; return n; };
       const wish = Number(m.color), color = Number.isInteger(wish) && wish >= 0 && wish < MAX_PLAYERS && !others.some(p => p.color === wish) ? wish : free('color', 0);
       const p: Player = { uid, id: free('id', 1), name: cleanName(m.name), color, look: cleanLook(m.look) };
-      this.push(link, JSON.stringify({ t: 'in', id: p.id, color, players: others, o: this.listed }));
+      this.push(link, JSON.stringify({ t: 'in', id: p.id, color, players: others, o: this.listed, a: this.auto }));
       this.push(link, JSON.stringify({ t: 'lifts', s: this.lifts() }));
       // en ancienneté plutôt qu'en heure : les horloges diffèrent d'un appareil à l'autre
       const past = this.log().slice(-48).map(l => ({ u: l.uid, n: l.name, c: l.color, x: l.text, a: Math.round(Date.now() - l.at) }));
@@ -271,9 +283,9 @@ export class Party {
 
   private add(p: Player) {
     const known = this.players.has(p.uid);
-    this.players.set(p.uid, p);
-    if (!known && performance.now() > this.quiet) this.onArrival(p);
+    this.players.set(p.uid, p); this.quiet = false;
     this.onChange();
+    if (!known && performance.now() > this.hushed) this.onArrival(p);
   }
   private remove(p: Player) { if (this.players.delete(p.uid)) { this.onLeave(p); this.onChange(); } }
 
@@ -298,6 +310,9 @@ export class Party {
 
   private beat() {
     if (this.status !== 'on') return;
+    // les autres sont partis pour de bon : on redevient un skieur seul, toujours joignable
+    this.alone = this.players.size ? 0 : this.alone + 1;
+    if (this.auto && !this.quiet && this.alone > 1) { this.quiet = true; this.onChange(); }
     this.tell(this.host && this.beats++ % 2 ? { t: 'lifts', s: this.lifts() } : { t: 'p' });
     for (const l of [...this.links]) if (performance.now() - l.seen > SILENCE) l.conn.close();
   }

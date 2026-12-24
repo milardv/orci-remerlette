@@ -69,7 +69,7 @@ export class Perso {
   }
 }
 
-const SILENCE = 100e3, CROWD = 3000, SHOWN = 20, EACH = 4;   // sans nouvelles (ms), joueurs suivis, parties montrées, parties par adresse
+const SILENCE = 100e3, CROWD = 3000, SHOWN = 40, EACH = 40;   // sans nouvelles (ms), joueurs suivis, parties montrées, parties par adresse
 const line = (v, most) => String(v ?? '').replace(/[\p{C}<>\s]+/gu, ' ').trim().slice(0, most);
 
 /** Joueurs connectés et parties ouvertes : chacun se signale, puis disparaît s'il se tait. */
@@ -84,10 +84,10 @@ export class Salle {
     if (!fin) {
       const n = Number(partie?.n), good = partie && /^[a-z0-9]{6,12}$/.test(partie.code ?? '') && Number.isInteger(n) && n > 0 && n <= 10
         && [...people.values()].filter(p => p.room && ip && p.ip === ip).length < EACH;
-      const room = good ? { code: partie.code, nom: line(partie.nom, 16) || 'Skieur', n, since: before?.room?.code === partie.code ? before.room.since : now } : null;
+      const room = good ? { code: partie.code, nom: line(partie.nom, 16) || 'Skieur', n, avec: (Array.isArray(partie.avec) ? partie.avec : []).slice(0, n - 1).map(v => line(v, 16) || 'Skieur'), since: before?.room?.code === partie.code ? before.room.since : now } : null;
       if (people.size < CROWD) people.set(moi, { at: now, ip, room });
     }
     const rooms = new Map(); for (const { room } of people.values()) if (room && !(rooms.get(room.code)?.since <= room.since)) rooms.set(room.code, room);
-    return Response.json({ joueurs: people.size, parties: [...rooms.values()].sort((a, b) => b.n - a.n || b.since - a.since).slice(0, SHOWN).map(({ code, nom, n }) => ({ code, nom, n })) });
+    return Response.json({ joueurs: people.size, parties: [...rooms.values()].sort((a, b) => b.n - a.n || b.since - a.since).slice(0, SHOWN).map(({ code, nom, n, avec }) => ({ code, nom, n, avec })) });
   }
 }

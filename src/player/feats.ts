@@ -33,7 +33,7 @@ export function feats(lifts: { name: string; label: string }[], runs: string[]):
     stat('h15', 'Figures', 'height', 15, 'Cinquième étage', 'Saute à 15 m de haut', 'm'),
     stat('b15000', 'Figures', 'best', 15000, 'Légende du Grand Saut', 'Marque 15 000 points en un saut', 'pts'),
     stat('gl1', 'Figures', 'passes', 1, 'Premier passage', 'Réussis un passage de la Grande Ligne'),
-    stat('gl7', 'Figures', 'lines', 1, 'D\'une traite', 'Enchaîne les sept passages de la Grande Ligne'),
+    stat('gl7', 'Figures', 'lines', 1, 'D\'une traite', 'Enchaîne les huit passages de la Grande Ligne'),
     stat('gl20', 'Figures', 'lines', 5, 'Chez soi dans la face', 'Enchaîne la Grande Ligne cinq fois'),
     ...FIGURE_IDS.filter(id => FIGURES[id].fun).map((id): Feat => ({ id: 'x-' + id, group: 'Figures', title: FIGURES[id].name, note: `${FIGURES[id].note}. À réussir une fois`, goal: 1, value: s => s.figures[id] ?? 0 })),
     { id: 'tout', group: 'Figures', title: 'Répertoire complet', note: 'Réussis chaque figure au moins une fois', goal: FIGURE_IDS.length, value: s => FIGURE_IDS.filter(id => s.figures[id]).length },

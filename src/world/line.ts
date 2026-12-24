@@ -12,29 +12,34 @@ const ROUTE = [[700, -2692], [765, -2625], [815, -2555], [865, -2480], [922, -24
 /** Profil en long : distance, altitude, pente. Deux points très proches font une lèvre suivie du vide. */
 const PROFILE = [
   [0, 2648, -0.08], [34, 2642.6, -0.17], [60, 2638.8, -0.1], [70, 2638.4, 0.02], [73.5, 2632, -1.05], [112, 2589, -1.02], [150, 2556, -0.74],
-  [176, 2538.4, -0.64], [214, 2514.2, -0.63], [262, 2482, -0.6], [312, 2456.5, -0.38], [352, 2443, -0.32], [388, 2425, -0.55], [428, 2405.2, -0.4], [445, 2401, -0.05], [454, 2401.7, 0.2],
+  [176, 2538.4, -0.64], [214, 2514.2, -0.62], [250, 2492.6, -0.5], [262, 2488.4, -0.18], [269, 2488, 0.02],
+  [272, 2475.5, -0.7], [300, 2458.4, -0.52], [326, 2448.6, -0.28], [352, 2442, -0.32], [388, 2425, -0.55], [428, 2405.2, -0.4], [445, 2401, -0.05], [454, 2401.7, 0.2],
   [457.5, 2387, -0.6], [520, 2352, -0.55], [560, 2332.5, -0.38], [600, 2319.5, -0.24], [640, 2312.4, -0.1], [656, 2311.4, 0], [668, 2314, 0.4],
   [671, 2306.4, 0], [687, 2306.4, 0.1], [692, 2309.6, 0], [700, 2308.9, -0.2], [728, 2301.5, -0.25], [760, 2296.6, -0.1], [790, 2294.8, -0.03], [803, 2296.6, 0.28],
   [806, 2293.6, 0], [818, 2294.4, -0.08], [850, 2292.2, -0.05], [900, 2290.7, -0.025], [950, 2289.8, -0.015], [1000, 2289.4, 0],
 ];
 const END = 1000, REACH = 44;
 const CAVE = [178, 212], CAT = 679, FENCE = 809;
+/** Lèvre de la cascade de glace, puis celle du grand vide. */
+export const FALLS = 268.4, VOID = 452.4;
 
 /** Passages à enchaîner ; `at` : là où il faut arriver debout pour qu'il compte. */
 export const PASSES = [
   { name: 'La Corniche', from: 44, at: 100, hint: 'Laisse-toi tomber dans la pente' },
-  { name: 'Le Couloir', from: 106, at: 158, hint: 'Entre les deux murs' },
+  { name: 'L\'Avalanche', from: 106, at: 158, hint: 'La plaque est partie : fonce !' },
   { name: 'La Grotte', from: 164, at: 222, hint: 'Vise la lumière' },
+  { name: 'La Cascade', from: 232, at: 312, hint: 'Saute le mur de glace' },
   { name: 'La Paroi', from: 340, at: 432, hint: 'Monte sur le mur de droite' },
-  { name: 'Le Grand Vide', from: 436, at: 545, hint: 'Tout droit, trois secondes de vol' },
+  { name: 'Le Grand Vide', from: 436, at: 545, hint: 'Par-dessus l\'hélico, tout droit' },
   { name: 'La Dameuse', from: 620, at: 704, hint: 'Par-dessus la machine' },
-  { name: 'La Barrière', from: 770, at: 830, hint: 'Un dernier appui et c\'est gagné' },
+  { name: 'La Barrière', from: 770, at: 830, hint: 'Le public t\'attend derrière' },
 ] as const;
 
 /** Lèvres : où, demi-largeur, élan vertical, vitesse à plat au-delà de laquelle on dépasserait la réception. */
 const LIPS = [
   { a: 68.4, half: 9, up: (v: number) => 0.8 + v * 0.1, flat: 13 },
-  { a: 452.4, half: 15, up: (v: number) => 1.6 + v * 0.14, flat: 17.5 },
+  { a: FALLS, half: 12, up: (v: number) => 1.2 + v * 0.13, flat: 15.5 },
+  { a: VOID, half: 15, up: (v: number) => 1.6 + v * 0.14, flat: 17.5 },
   { a: 666.4, half: 7, up: (v: number) => 2.4 + v * 0.26, flat: 17, least: 13.6 },
   { a: 801.4, half: 7, up: (v: number) => 2.2 + v * 0.2, flat: 15, least: 9.5 },
 ] as { a: number; half: number; up: (v: number) => number; flat: number; least?: number }[];
@@ -136,10 +141,10 @@ export class Line {
     return k * Math.max(0.06, firm * (1 - smoothstep(Math.abs(side), 8, 13)));
   }
   /** Neige profonde des grandes pentes : elle retient, on y descend vite sans s'emballer. */
-  deep(x: number, z: number) { const at = this.along(x, z); return at ? smoothstep(at[0], 74, 100) * (1 - 0.55 * smoothstep(at[0], 456, 480)) * (1 - smoothstep(at[0], 570, 610)) * (1 - between(at[0], 430, 456, 4)) * (1 - smoothstep(Math.abs(at[1]), 22, 32)) : 0; }
+  deep(x: number, z: number) { const at = this.along(x, z); return at ? smoothstep(at[0], 74, 100) * (1 - 0.7 * between(at[0], 290, 350, 14)) * (1 - 0.55 * smoothstep(at[0], 456, 480)) * (1 - smoothstep(at[0], 570, 610)) * (1 - between(at[0], 430, 456, 4)) * (1 - smoothstep(Math.abs(at[1]), 22, 32)) : 0; }
   soft(x: number, z: number) {
     const at = this.along(x, z); if (!at || Math.abs(at[1]) > 22) return 1;
-    const a = at[0]; return 1 + 1.9 * Math.max(between(a, 76, 130, 4), 0.6 * between(a, 400, 448, 10), between(a, 462, 590, 4), 0.7 * between(a, 690, 740, 3), 0.6 * between(a, 808, 850, 3));
+    const a = at[0]; return 1 + 1.9 * Math.max(between(a, 76, 130, 4), 0.6 * between(a, 400, 448, 10), 0.8 * between(a, 274, 318, 4), between(a, 462, 590, 4), 0.7 * between(a, 690, 740, 3), 0.6 * between(a, 808, 850, 3));
   }
   private pace = 0;
   lip(position: THREE.Vector3, velocity: THREE.Vector3) {
@@ -287,9 +292,9 @@ export class Line {
       if (s < 10) for (let k = 0; k < 4; k++) add(box(2.16, 0.24, 0.05, 1.05, 0.42 + k * 0.4, -0.09).applyMatrix4(new THREE.Matrix4().makeRotationZ(0.035 * (wave(i, 61 + k) - 0.5))), [0x9a7550, 0x8b6845, 0xa88159, 0x7d5e40][(i + k) % 4], FENCE, s);
     }
     // bambous à disque orange de part et d'autre des passages
-    const poles = [6, 24, 42, 58, 240, 268, 298, 326, 440, 450, 600, 626, 648, 662, 740, 766, 786, 798, 850, 880, 910];
+    const poles = [6, 24, 42, 58, 228, 246, 264, 312, 332, 440, 450, 600, 626, 648, 662, 740, 766, 786, 798, 850, 880, 910];
     for (const a of poles) for (const s of [-1, 1]) {
-      const off = a < 62 ? 4.2 : a > 430 && a < 452 ? 9.6 : 8.6;
+      const off = a < 62 ? 4.2 : a > 430 && a < 452 ? 9.6 : a > 240 && a < 268 ? 10.4 : 8.6;
       add(new THREE.CylinderGeometry(0.022, 0.03, 1.9, 5).translate(0, 0.75, 0), 0xc9a662, a, s * off); add(new THREE.CylinderGeometry(0.17, 0.17, 0.03, 14).rotateX(Math.PI / 2).translate(0, 1.62, 0), 0xf2531b, a, s * off);
     }
     // traits à la bombe sur les lèvres
@@ -309,7 +314,7 @@ export class Line {
     const mesh = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide })); mesh.castShadow = mesh.receiveShadow = true;
     const cv = document.createElement('canvas'); cv.width = 512; cv.height = 224; const c = cv.getContext('2d')!;
     c.fillStyle = '#10212f'; c.fillRect(0, 0, 512, 224); c.fillStyle = '#f2531b'; c.fillRect(0, 0, 14, 224); c.fillStyle = '#fff'; c.font = `800 82px ${FONT}`; c.textBaseline = 'middle'; c.fillText('LA GRANDE LIGNE', 40, 78, 440);
-    c.fillStyle = '#ffc21a'; c.font = `700 44px ${FONT}`; c.fillText('Hors-piste engagé · 7 passages', 40, 160, 440);
+    c.fillStyle = '#ffc21a'; c.font = `700 44px ${FONT}`; c.fillText('Hors-piste engagé · 8 passages', 40, 160, 440);
     const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
     const p = this.spot(11, 4.6), sheet = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.02).translate(0, 1.55, 0.045).applyMatrix4(m.makeRotationY(p.yaw + 0.45 + Math.PI).setPosition(p.x, y(p.x, p.z), p.z)), new THREE.MeshStandardMaterial({ map, roughness: 0.75 }));
     this.group.add(sheet);

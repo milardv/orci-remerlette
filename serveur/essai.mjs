@@ -34,12 +34,13 @@ else {
   // joueurs et parties
   const here = (moi, more) => ask('/presence', { moi, ...more }).then(r => r[1]), a = 'a'.repeat(10), b = 'b'.repeat(10), c = 'c'.repeat(10);
   assert.deepEqual(await here(a), { joueurs: 1, parties: [] });
-  assert.deepEqual(await here(b, { partie: { code: 'neige222', nom: '<b>Léa</b>', n: 1 } }), { joueurs: 2, parties: [{ code: 'neige222', nom: 'b Léa /b', n: 1 }] });
-  assert.equal((await here(c, { partie: { code: 'poudre33', nom: 'Tom', n: 3 } })).parties[0].nom, 'Tom');
+  assert.deepEqual(await here(b, { partie: { code: 'neige222', nom: '<b>Léa</b>', n: 1 } }), { joueurs: 2, parties: [{ code: 'neige222', nom: 'b Léa /b', n: 1, avec: [] }] });
+  assert.equal((await here(c, { partie: { code: 'poudre33', nom: 'Tom', n: 3, avec: ['Zoé', '<i>', 'Trop'] } })).parties[0].nom, 'Tom');
   // une partie déjà annoncée n'est pas prise par un autre
   assert.deepEqual((await here(a, { partie: { code: 'poudre33', nom: 'Faux', n: 9 } })).parties.map(p => p.nom), ['Tom', 'b Léa /b']);
+  assert.deepEqual((await here(a)).parties[0].avec, ['Zoé', 'i']);
   for (const partie of [{ code: 'x', nom: 'A', n: 1 }, { code: 'neige222', nom: 'A', n: 99 }]) assert.equal((await here(a, { partie })).parties.length, 2);
-  assert.deepEqual((await here(c, { fin: true })), { joueurs: 2, parties: [{ code: 'neige222', nom: 'b Léa /b', n: 1 }] });
+  assert.deepEqual((await here(c, { fin: true })), { joueurs: 2, parties: [{ code: 'neige222', nom: 'b Léa /b', n: 1, avec: [] }] });
   const clock = Date.now, t = clock(); Date.now = () => t + 101e3; assert.deepEqual(await here(a), { joueurs: 1, parties: [] }); Date.now = clock;
   assert.equal((await ask('/presence', { moi: 'court' }))[0], 400);
   console.log('Service des persos : tout est bon');

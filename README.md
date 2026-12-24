@@ -71,13 +71,15 @@ Les navigateurs se parlent directement (WebRTC, `src/net/`), sans serveur de jeu
 
 ## La Grande Ligne
 
-Un kilomètre de hors-piste sous le Drouvet, de 2 648 à 2 290 m (menu **Skier**, ou étiquette du plan) : corniche, couloir, grotte, paroi, grand vide, dameuse et barrière. Chaque passage rapporte des points ; les sept d'affilée donnent un chrono et un succès. Tracé, profil et décor sont dans `src/world/line.ts`, qui façonne le relief et écarte les arbres et rochers gênants ; le bandeau est dans `src/ui/passes.ts`.
+Un kilomètre de hors-piste sous le Drouvet, de 2 648 à 2 290 m (menu **Skier**, ou étiquette du plan) : corniche, avalanche, grotte, cascade de glace, paroi, grand vide, dameuse et barrière. Chaque passage rapporte des points ; les huit d'affilée donnent un chrono et un succès. Tracé, profil et décor sont dans `src/world/line.ts`, qui façonne le relief et écarte les arbres et rochers gênants ; le bandeau est dans `src/ui/passes.ts`.
+
+`src/world/saga.ts` anime la descente : la plaque part quand on saute la corniche et l'avalanche poursuit le skieur jusqu'au pied de la cascade (elle rattrape au-dessous de 45 km/h environ), un hélicoptère de tournage attend sous le grand vide et s'écarte si l'on arrive trop lentement, le public et les fumigènes sont à l'arrivée. Trois courts plans au ralenti accompagnent les sauts ; ils se coupent avec l'option « Ralenti et caméras sur les belles figures » et n'existent pas dans la vue masque.
 
 La vue « Dans le masque » (touche C) montre la descente à travers un masque de ski (`src/ui/goggles.ts`).
 
 ## Joueurs et parties en ligne
 
-Le menu indique combien de joueurs sont connectés et propose de rejoindre les parties ouvertes. Une partie est « ouverte à tous » par défaut : son code, le nom de l'hôte et le nombre de joueurs sont alors visibles de tous ; décocher la case la rend privée, et rien n'est envoyé. Le service `serveur/` garde cette liste en mémoire seulement (route `/presence`), sans elle le jeu marche normalement.
+Le menu montre chaque joueur connecté, seul ou en groupe, avec un bouton **Rejoindre** qui place à ses côtés sur les pistes. Pour cela, chacun ouvre en silence une partie dès le chargement ; rien ne l'affiche tant que personne n'est venu (`Party.welcomeAll`, `src/ui/lounge.ts`). Le code de la partie et les noms de ses joueurs sont alors visibles de tous ; décocher « On peut me voir et me rejoindre » ferme cette partie et n'envoie plus rien d'autre que la présence. Le service `serveur/` garde cette liste en mémoire seulement (route `/presence`), sans elle le jeu marche normalement.
 
 ## Mises à jour
 

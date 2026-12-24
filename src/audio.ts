@@ -46,6 +46,23 @@ export class Audio {
       } catch { /* son absent */ }
     }));
     for (const f of [...SKIS, 'wind', 'chairlift', 'draglift', 'resort', 'alpine', 'menu', 'fall-slide']) this.loop(f);
+    this.make('slide', 6, (d, rate) => {
+      // grondement : bruit très grave, parcouru de craquements
+      let low = 0, deep = 0, crack = 0;
+      for (let i = 0; i < d.length; i++) { const n = Math.random() * 2 - 1; low += (n - low) * 0.012; deep += (low - deep) * 0.02; if (Math.random() < 14 / rate) crack = Math.random(); crack *= 0.9992; d[i] = deep * 26 + low * 3 + n * (0.018 + crack * 0.05); }
+    });
+    this.make('rotor', 0.96, (d, rate) => {
+      // douze passages de pale par boucle : claquement sourd et souffle
+      let soft = 0;
+      for (let i = 0; i < d.length; i++) { const t = (i / d.length * 12) % 1, hit = Math.exp(-t * 7) * (1 - Math.exp(-t * 90)); soft += ((Math.random() * 2 - 1) - soft) * 0.12; d[i] = Math.sin(6.283 * 74 * (i / rate)) * hit * 0.5 + soft * (0.25 + 1.5 * hit); }
+    });
+  }
+
+  /** Boucle calculée, raccordée sans clic. */
+  private make(name: string, seconds: number, fill: (d: Float32Array, rate: number) => void) {
+    const c = this.ctx!, n = Math.round(seconds * c.sampleRate), fadeIn = Math.round(0.05 * c.sampleRate), raw = new Float32Array(n + fadeIn), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0); fill(raw, c.sampleRate);
+    for (let i = 0; i < n; i++) d[i] = i < fadeIn ? raw[i] * (i / fadeIn) + raw[n + i] * (1 - i / fadeIn) : raw[i];
+    this.buf.set(name, b); this.loop(name);
   }
 
   applyVolumes() {
@@ -135,6 +152,8 @@ export class Audio {
   /** Compte à rebours, puis départ. */
   beep(go: boolean) { this.tone(0, go ? 1175 : 588, go ? 0.7 : 0.22, 0.22, 'triangle'); this.tone(0, go ? 2350 : 1176, go ? 0.5 : 0.16, 0.06); }
   step() { this.burst(0, 0.07, 'lowpass', 420, 120, 1, 0.5); this.tone(0, 92 + Math.random() * 22, 0.09, 0.14, 'triangle'); }
+  /** Craquement de la plaque qui se détache. */
+  crack() { this.burst(0, 0.12, 'highpass', 1800, 700, 0.8, 0.7); this.burst(0.03, 1.6, 'lowpass', 520, 60, 0.8, 1.1); this.tone(0, 58, 1.1, 0.5); }
   clink() { for (const [f, v] of [[2630, 0.09], [4110, 0.05], [5890, 0.025]]) this.tone(0, f, 0.55, v); this.burst(0, 0.03, 'highpass', 3000, 2500, 1, 0.1); }
   pour(length: number) { this.burst(0, length, 'bandpass', 620, 1750, 3.2, 0.3); this.burst(0, length, 'highpass', 5200, 6800, 0.7, 0.04); }
   gulp() { for (const d of [0, 0.34]) { this.tone(d, 210, 0.11, 0.12); this.burst(d, 0.1, 'bandpass', 420, 240, 4, 0.2); } }

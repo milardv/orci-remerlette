@@ -49,8 +49,10 @@
     <section class="live" id="live" hidden>
       <h2><i></i><span id="live-count"></span></h2>
       <div id="live-list" class="rooms"></div>
-      <p id="live-none">Aucune partie ouverte pour l'instant.</p>
-      <button id="live-new" type="button">Ouvrir une partie</button>
+      <p id="live-none">Dès que quelqu'un se connecte, il apparaît ici.</p>
+      <p id="live-rest" hidden></p>
+      <button id="live-new" type="button">Inviter des potes</button>
+      <label class="live-show"><input id="live-open" type="checkbox" /><span>On peut me voir et me rejoindre</span></label>
     </section>
     <div class="menu-panel hidden" id="panel-play">
       <h2>Point de départ</h2>
@@ -194,7 +196,7 @@
         <button id="party-new" type="button" class="link">Créer plutôt une nouvelle partie</button>
         <button type="button" class="link look-open">Habiller mon skieur</button>
         <p id="party-error" role="alert"></p>
-        <section id="party-rooms" hidden><h3>Parties ouvertes</h3><div id="party-rooms-list" class="rooms"></div></section>
+        <section id="party-rooms" hidden><h3>En ligne maintenant</h3><div id="party-rooms-list" class="rooms"></div></section>
       </form>
       <p id="party-wait" hidden>Connexion à la partie…</p>
       <div id="party-room" hidden>
@@ -207,6 +209,7 @@
             <p id="party-local" class="hint" hidden>Version locale : ce lien ne marche que sur cet ordinateur.</p>
           </div>
         </div>
+        <p id="party-follow" class="party-follow" hidden></p>
         <h3 id="party-count"></h3>
         <ul id="party-list"></ul>
         <label class="party-open" id="party-open"><input id="party-listed" type="checkbox" /><span><b>Partie ouverte à tous</b><small>Elle s'affiche au menu des autres joueurs. Décoche pour ne garder que ceux qui ont le lien.</small></span></label>

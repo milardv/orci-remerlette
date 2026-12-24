@@ -39,6 +39,8 @@ export class Crew {
   /** La partie a changé : entrée, sortie, nombre de joueurs. */
   onRoom: () => void = () => { };
   private invited = ''; private fromList = false;
+  /** On vient de choisir quelqu'un dans la liste : on part à ses côtés dès qu'il est sur les pistes. */
+  private follow = false;
   private clock = 0; private listClock = 0;
   private tags = new Map<Friend, { root: HTMLElement; far: HTMLElement; bubble: Bubble }>();
   private mine = { root: el('div', 'mate me off'), bubble: bubble() };
@@ -90,8 +92,8 @@ export class Crew {
     };
     $('party-share').hidden = !navigator.share;
     $('party-share').onclick = () => { navigator.share({ title: 'Orcières Merlette', text: 'Viens skier avec moi à Orcières', url: this.link }).catch(() => { }); };
-    $('party-leave').onclick = () => { party.leave(); this.invited = ''; this.fromList = false; this.address(''); };
-    $('party-done').onclick = $('party-close').onclick = () => this.onClose();
+    $('party-leave').onclick = () => { this.follow = false; party.leave(); this.invited = ''; this.fromList = false; this.address(''); };
+    $('party-done').onclick = $('party-close').onclick = () => { this.follow = false; this.onClose(); };
     addEventListener('hashchange', () => { const c = Crew.codeFrom(location.hash); if (c && c !== party.code) location.reload(); });
     this.render();
   }
@@ -126,7 +128,7 @@ export class Crew {
 
   /** Ouvre la discussion, prête à écrire ; au doigt, le clavier n'apparaît qu'en touchant la ligne. */
   write() {
-    if (this.party.status !== 'on') { this.notify('Personne à qui parler', 'Crée une partie avec des potes'); return; }
+    if (this.party.shown !== 'on') { this.notify('Personne à qui parler', 'Crée une partie avec des potes'); return; }
     const fresh = !this.open; $('chat').hidden = false; document.body.classList.add('chatting');
     this.unread = 0; this.badge(); this.invite();
     if (fresh) this.toEnd();
@@ -229,23 +231,25 @@ export class Crew {
   }
 
   /** Une nouvelle partie s'affiche chez les autres, sauf choix contraire. */
-  private static get open() { try { return localStorage.getItem('om.open') !== '0'; } catch { return true; } }
+  static get open() { try { return localStorage.getItem('om.open') !== '0'; } catch { return true; } }
+  get name() { return $<HTMLInputElement>('party-name').value.trim() || 'Skieur'; }
   /** Entre dans une partie de la liste ; sans nom, on le demande d'abord. */
   enter(code: string) {
     const { party } = this, name = $<HTMLInputElement>('party-name').value.trim();
     if (code === party.code && party.status !== 'off' && party.status !== 'failed') return;
     if (party.status !== 'off') party.leave();
     this.invited = code; this.fromList = true; this.address('');
+    this.follow = true;
     if (name) void party.join(code, cleanName(name), true); else { this.render(); if (!TOUCH) $('party-name').focus(); }
   }
   /** Arrivée par un lien d'invitation. */
-  get asked() { return !!this.invited && this.party.status === 'off'; }
+  get asked() { return !!this.invited && this.party.shown === 'off'; }
   private static codeFrom(hash: string) { const c = new URLSearchParams(hash.slice(1)).get('partie') ?? ''; return validCode(c) ? c : ''; }
   private get link() { return `${location.origin}${location.pathname}#partie=${this.party.code}`; }
   private address(code: string) { history.replaceState(null, '', code ? `#partie=${code}` : location.pathname + location.search); }
 
   private render() {
-    const { party } = this, s = party.status, on = s === 'on' || (s === 'connecting' && this.friends.size > 0);
+    const { party } = this, s = party.shown, on = s === 'on' || (s === 'connecting' && this.friends.size > 0);
     $('party-form').hidden = on || s === 'connecting';
     $('party-wait').hidden = on || s !== 'connecting';
     $('party-room').hidden = !on;
@@ -256,6 +260,8 @@ export class Crew {
     document.querySelectorAll<HTMLElement>('.chat-open').forEach(b => { b.hidden = s !== 'on'; });
     if (s === 'off' || s === 'failed') this.hush();
     if (on && party.code !== this.room) { this.room = party.code; this.history = []; this.unread = 0; this.reset(); this.badge(); }
+    // redevenu seul : l'adresse n'invite plus personne
+    if (party.quiet && $<HTMLInputElement>('party-link').value) { $<HTMLInputElement>('party-link').value = ''; this.address(''); }
     if (on) {
       const field = $<HTMLInputElement>('party-link');
       if (field.value !== this.link) { field.value = this.link; this.address(party.code); this.draw(this.link); }
@@ -283,11 +289,12 @@ export class Crew {
   /** Joueurs dans la fenêtre d'invitation et sous la mini-carte. */
   private list(focus?: THREE.Vector3) {
     const { party } = this, box = $('party-list'), hud = $('crew-list'), players = [...party.players.values()];
-    $('crew').classList.toggle('hidden', party.status === 'off' || party.status === 'failed');
+    $('crew').classList.toggle('hidden', party.shown === 'off' || party.shown === 'failed');
     hud.replaceChildren();
     if (!players.length) hud.append(el('small', '', party.status === 'connecting' ? 'Connexion…' : 'Partie ouverte · en attente des potes'));
     document.querySelectorAll<HTMLElement>('.race-open').forEach(b => { b.hidden = !players.length; });
     put($('chat-key'), keyLabel(settings.bindings.chat[0])); put($('chat-who'), players.length ? `avec ${players.map(p => p.name).join(', ')}` : 'personne d\'autre pour l\'instant');
+    const idle = this.follow && !!players.length && ![...this.friends.values()].some(f => f.present); $('party-follow').hidden = !idle; if (idle) put($('party-follow'), `${players.map(p => p.name).join(', ')} n'est pas encore sur les pistes. Reste ici pour partir à ses côtés, ou pars devant.`);
     $('party-count').textContent = `Dans la partie · ${players.length + 1} / ${MAX_PLAYERS}`;
     const keep = new Set<string>();
     const row = (uid: string, name: string, color: number, sub: string, go?: () => void) => {
@@ -303,7 +310,7 @@ export class Crew {
       const b = r.children[3] as HTMLButtonElement | undefined;
       if (b) { b.onclick = go!; b.hidden = !this.friends.get(uid)?.present; }
     };
-    if (party.status !== 'off') row(party.me.uid, `${party.me.name} (toi)`, Math.max(0, party.me.color), '');
+    if (party.shown !== 'off') row(party.me.uid, `${party.me.name} (toi)`, Math.max(0, party.me.color), '');
     for (const p of players) {
       const f = this.friends.get(p.uid);
       row(p.uid, p.name, p.color, this.state(f), () => { const g = this.friends.get(p.uid); if (g?.present) this.onVisit(g); });
@@ -336,8 +343,9 @@ export class Crew {
       if (f.gone > (this.party.status === 'connecting' ? 20 : 0.2)) { this.drop(uid); continue; }
       f.update(focus, this.lifts, tracks);
     }
+    if (this.follow && this.party.status === 'on') { const f = [...this.friends.values()].find(f => f.present); if (f) { this.follow = false; this.onVisit(f); } }
     this.lifts.guests = [...this.friends.values()].flatMap(f => f.guest ?? []);
-    if ((this.listClock -= dt) <= 0) { this.listClock = 0.5; if (this.party.status !== 'off') this.list(focus); }
+    if ((this.listClock -= dt) <= 0) { this.listClock = 0.5; if (this.party.shown !== 'off') this.list(focus); }
   }
 
   private tag(f: Friend) {

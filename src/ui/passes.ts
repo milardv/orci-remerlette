@@ -15,6 +15,8 @@ export class PassRun {
     this.box.append(this.name, this.note, row); hud.append(this.box);
   }
 
+  /** Distance à l'avalanche (m), affichée tant qu'elle menace. */
+  alert: number | null = null;
   reset() { this.on = false; this.box.classList.add('hidden'); }
 
   /** `at` : avancée et écart sur la ligne, rien si on en est loin. */
@@ -50,9 +52,9 @@ export class PassRun {
 
   private draw(a: number) {
     const p = PASSES[this.next], left = p ? Math.max(0, Math.ceil((p.from + 25 - a) / 10) * 10) : 0;
-    const text = p ? `${p.name}|${left ? `dans ${left} m` : p.hint}` : 'Rocherousse|Laisse glisser jusqu\'au télésiège', key = text + this.done.join();
+    const text = p ? `${p.name}|${left ? `dans ${left} m` : p.hint}` : 'Rocherousse|Laisse glisser jusqu\'au télésiège', near = this.alert === null ? '' : `Avalanche à ${Math.max(1, Math.round(this.alert))} m`, key = text + near + this.done.join();
     if (key === this.text) return; this.text = key;
-    [this.name.textContent, this.note.textContent] = text.split('|');
+    [this.name.textContent, this.note.textContent] = text.split('|'); if (near) this.note.textContent = near; this.note.className = near ? 'alert' : '';
     this.marks.forEach((m, i) => { m.className = this.done[i] ? 'made' : this.done[i] === false ? 'missed' : i === this.next ? 'now' : ''; });
   }
 }
