@@ -87,7 +87,7 @@ Le menu montre chaque joueur connecté, seul ou en groupe, avec un bouton **Rejo
 
 ## Récompenses
 
-Chaque grade offre une récompense (`src/player/prizes.ts`) : tenues à motif réservé, station de Serre-Eyraud, neige dorée ou arc-en-ciel. L'onglet « À débloquer » montre les étapes, le nombre de succès manquants et les figures à gagner.
+Chaque grade offre une récompense (`src/player/prizes.ts`) : tenues à motif réservé, station de Serre-Eyraud, neige dorée ou arc-en-ciel. L'onglet « À débloquer » les montre comme une montée, puis l'arbre des figures (`src/ui/tree.ts`) : il se construit seul à partir de `how.from` dans `figures.ts`, figure de départ ou endroit du domaine (`SOURCES`). Les branches ouvertes depuis la dernière visite s'animent (`om.arbre`). Dans l'onglet Succès, ceux qui partagent une `line` se suivent sur une même ligne.
 
 ## Persos, succès et figures
 

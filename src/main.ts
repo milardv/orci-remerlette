@@ -369,24 +369,45 @@ class Game {
   // ------------------------------------------------------------ récompenses
   private bindPrizes() {
     const { career, progress: board, profile } = this, shots = new Map<string, string>();
-    let model: Avatar | undefined; const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 30), key = new THREE.DirectionalLight(0xfff0dc, 4.2), rim = new THREE.DirectionalLight(0x7fc4ff, 3.4);
+    // deux skieurs se relaient : celui qui attend garde les matériaux compilés
+    const pair: Avatar[] = []; let shift = 0; const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 30), key = new THREE.DirectionalLight(0xfff0dc, 4.2), rim = new THREE.DirectionalLight(0x7fc4ff, 3.4);
     key.position.set(2.5, 4, 5); rim.position.set(-4, 3, -3.5); scene.add(new THREE.HemisphereLight(0xc4d8ff, 0x3a4658, 1.5), key, rim); scene.background = new THREE.Color(0x27445f);
     // chaque tenue est photographiée une fois sur le skieur du joueur
     const queue: (() => void)[] = [], turn = () => { queue.shift()?.(); if (queue.length) setTimeout(turn, 30); };
+    const later = (id: string, img: HTMLImageElement, take: () => string) => {
+      const old = shots.get(id); if (old) { img.src = old; return; }
+      // une photo à la fois, pour que l'écran s'ouvre tout de suite
+      queue.push(() => { let url = shots.get(id); if (!url) shots.set(id, url = take()); img.src = url; }); if (queue.length === 1) setTimeout(turn, 30);
+    };
+    /** Carré du milieu de l'image rendue. */
+    const crop = (size: number) => {
+      const from = this.renderer.domElement, side = Math.min(from.width, from.height), out = document.createElement('canvas'); out.width = out.height = size;
+      out.getContext('2d')!.drawImage(from, (from.width - side) / 2, (from.height - side) / 2, side, side, 0, 0, size, size); return out.toDataURL('image/jpeg', 0.86);
+    };
+    /** Même image resserrée sur le skieur, repéré par sa différence avec le fond. */
+    const tight = (size: number) => {
+      const from = this.renderer.domElement, side = Math.min(from.width, from.height), n = 96, eye = document.createElement('canvas'), g = eye.getContext('2d', { willReadFrequently: true })!, X = (from.width - side) / 2, Y = (from.height - side) / 2; eye.width = eye.height = n;
+      g.drawImage(from, X, Y, side, side, 0, 0, n, n); const { data } = g.getImageData(0, 0, n, n); let l = n, r = 0, t = n, b = 0;
+      for (let i = 0; i < n * n; i++) if (Math.abs(data[i * 4] - data[0]) + Math.abs(data[i * 4 + 1] - data[1]) + Math.abs(data[i * 4 + 2] - data[2]) > 36) { const x = i % n, y = i / n | 0; l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); }
+      const k = side / n, w = r < l ? side : (Math.max(r - l, b - t) + 3) * k * 1.06, out = document.createElement('canvas'), q = out.getContext('2d')!; out.width = out.height = size; q.fillStyle = `rgb(${data[0]},${data[1]},${data[2]})`; q.fillRect(0, 0, size, size);
+      q.drawImage(from, X + (l + r + 1) / 2 * k - w / 2, Y + (t + b + 1) / 2 * k - w / 2, w, w, 0, 0, size, size); return out.toDataURL('image/jpeg', 0.86);
+    };
+    let studio: Demo | undefined;
+    board.snap = (f, img) => {
+      const code = encode(profile.look), look = decode(code);
+      later(`${f} ${code}`, img, () => { const { width, height } = this.renderer.domElement; studio ??= new Demo(); studio.still(f, look, width, height); this.display.render(studio.scene, studio.camera); return tight(200); });
+    };
     board.picture = (p, img) => {
       if (!p.set) { img.src = `data/${p.id}.jpg`; return; }
-      const look = { ...decode(encode(profile.look)), ...p.set }, id = encode(look), old = shots.get(id); if (old) { img.src = old; return; }
-      // une photo à la fois, pour que l'écran s'ouvre tout de suite
-      queue.push(() => { img.src = shots.get(id) ?? shoot(look, id); }); if (queue.length === 1) setTimeout(turn, 30);
+      const look = { ...decode(encode(profile.look)), ...p.set }, id = encode(look); later(id, img, () => shoot(look));
     };
-    const shoot = (look: ReturnType<typeof decode>, id: string) => {
-      if (!model) { model = new Avatar(look); scene.add(model.root); } else model.dress(look);
+    const shoot = (look: ReturnType<typeof decode>) => {
+      const k = shift++ % 2; if (pair[k]) pair[k].dress(look); else { pair[k] = new Avatar(look); scene.add(pair[k].root); }
+      const model = pair[k]; pair.forEach(a => { a.root.visible = a === model; });
       model.root.rotation.y = -0.5; model.pose({ mode: 'ski', crouch: 0.16, lean: 0, tuck: 0, pole: 0, t: 1 });
-      const from = this.renderer.domElement, side = Math.min(from.width, from.height), out = document.createElement('canvas'); out.width = out.height = 420;
+      const from = this.renderer.domElement, side = Math.min(from.width, from.height);
       cam.aspect = from.width / from.height; cam.fov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(11)) * from.height / side) * 180 / Math.PI; cam.position.set(0, 1.25, 5.4); cam.lookAt(0, 1.0, 0); cam.updateProjectionMatrix();
-      this.display.render(scene, cam);
-      out.getContext('2d')!.drawImage(from, (from.width - side) / 2, (from.height - side) / 2, side, side, 0, 0, 420, 420);
-      const url = out.toDataURL('image/jpeg', 0.86); shots.set(id, url); return url;
+      this.display.render(scene, cam); return crop(420);
     };
     const wears = (p: Prize) => !!p.set && Object.entries(p.set).every(([k, v]) => profile.look[k] === v);
     board.using = p => p.kind === 'snow' ? this.fx.dye === p.id : wears(p);
@@ -1047,12 +1068,14 @@ class Game {
       return;
     }
     // l'écran des progrès couvre tout : seule la démonstration est dessinée
-    if (this.teaching) {
-      const demo = this.demo!; this.crew.send(dt, () => this.local());
+    if (this.state === 'career') {
+      this.crew.send(dt, () => this.local());
       this.crew.update(dt, this.here, this.tracks);
-      demo.update(dt); this.progress.beat(demo.phase, demo.charge); demo.frame(innerWidth, innerHeight);
       this.updateAudio(dt);
-      this.display.render(demo.scene, demo.camera); demo.copy(this.renderer.domElement);
+      if (this.teaching) {
+        const demo = this.demo!; demo.update(dt); this.progress.beat(demo.phase, demo.charge); demo.frame(innerWidth, innerHeight);
+        this.display.render(demo.scene, demo.camera); demo.copy(this.renderer.domElement);
+      }
       inp.endFrame();
       return;
     }

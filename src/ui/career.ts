@@ -6,6 +6,7 @@ import { cleanName } from '../net/party';
 import * as cloud from '../net/cloud';
 import { PRIZES, gradeName, needOf, type Prize } from '../player/prizes';
 import { crest, hueOf, medal } from './medals';
+import { climb, figureMap, freshSince, legend, POSES, ROTATIONS } from './tree';
 import { TOUCH } from './touch';
 import { lessonOf, type Phase } from '../player/lessons';
 import { keyLabel, settings, type Action } from '../settings';
@@ -72,6 +73,8 @@ export class CareerBoard {
   tint: (run: string) => string = () => '';
   /** Image d'une récompense. */
   picture: (p: Prize, img: HTMLImageElement) => void = () => { };
+  /** Photo du skieur en pleine figure. */
+  snap: (id: FigureId, img: HTMLImageElement) => void = () => { };
   /** Porter la tenue, partir à la station, changer la neige. */
   onPrize: (p: Prize) => void = () => { };
   using: (p: Prize) => boolean = () => false;
@@ -79,7 +82,7 @@ export class CareerBoard {
   demo: (id: FigureId, canvas: HTMLCanvasElement) => void = () => { };
   private shownFigure: FigureId = 'flip'; private sheet: HTMLElement | null = null;
   private seen = Number(store()) || Date.now();
-  private tab: Tab = 'prizes'; private queue: News[] = []; private busy = false; private note = '';
+  private tab: Tab = 'prizes'; private picked: Prize | null = null; private places: Partial<Record<Tab, number>> = {}; private queue: News[] = []; private busy = false; private note = '';
 
   constructor(private career: Career) {
     for (const [id, label] of TABS) {
@@ -89,13 +92,13 @@ export class CareerBoard {
     $('career-close').onclick = () => { this.onClick(); this.onClose(); };
   }
 
-  open(tab: Tab = this.tab) { this.note = ''; this.show(tab); }
+  open(tab: Tab = this.tab) { this.note = ''; this.picked = null; this.places = {}; this.show(tab); }
   /** Nouveaux chiffres d'un pote pendant qu'on regarde. */
-  refresh() { if (this.tab === 'stats' && !$('career').classList.contains('hidden')) this.show('stats', true); }
+  refresh() { if (this.tab === 'stats' && !$('career').classList.contains('hidden')) this.show('stats'); }
 
-  private show(tab: Tab, still = false) {
-    const body = $('career-body'), at = still || tab === this.tab ? body.scrollTop : 0, { career } = this, n = career.done, i = gradeOf(n), next = GRADES[i + 1];
-    this.tab = tab;
+  private show(tab: Tab) {
+    const body = $('career-body'), { career } = this, n = career.done, i = gradeOf(n), next = GRADES[i + 1];
+    this.places[this.tab] = body.scrollTop; this.tab = tab;
     document.querySelectorAll<HTMLElement>('#career-tabs button').forEach(b => { b.classList.toggle('on', b.dataset.tab === tab); b.setAttribute('aria-pressed', String(b.dataset.tab === tab)); });
     $('career-name').textContent = career.me.name; $('career-grade').textContent = GRADES[i][1]; $('career-crest').innerHTML = crest(i, true);
     const left = next ? next[0] - n : 0;
@@ -107,7 +110,7 @@ export class CareerBoard {
     }).reverse());
     body.className = `career-body in-${tab}`;
     body.replaceChildren(...{ prizes: () => this.prizes(), stats: () => this.stats(), feats: () => this.list(), figures: () => this.figures(), heroes: () => this.heroes() }[tab]());
-    body.scrollTop = at;
+    body.scrollTop = this.places[tab] ?? 0;
   }
 
   // ------------------------------------------------------------ chiffres
@@ -132,35 +135,31 @@ export class CareerBoard {
   }
 
   // ------------------------------------------------------------ récompenses
-  /** Une récompense par grade, la prochaine en grand, puis les figures à gagner. */
+  /** La récompense choisie en grand, la montée qui y mène, puis l'arbre des figures. */
   private prizes() {
-    const { career } = this, { me } = career, done = career.done, next = PRIZES.find(p => career.missing(p.id));
-    const bar = (part: number) => { const b = el('i'), u = el('u'); u.style.width = `${Math.min(1, part) * 100}%`; b.append(u); return b; };
-    const shot = (p: Prize) => { const i = el('img') as HTMLImageElement; i.alt = ''; i.decoding = 'async'; this.picture(p, i); return i; };
-    const out: HTMLElement[] = [];
-    if (next) {
-      const box = el('section', 'next-prize'), text = el('div'), from = GRADES[next.grade - 1][0], how = el('ul');
-      text.append(el('small', '', 'Prochaine récompense'), el('h3', '', next.name), el('p', '', next.note), bar((done - from) / (needOf(next) - from)), el('strong', '', `${done} / ${needOf(next)} succès, encore ${career.missing(next.id)}`));
+    const { career } = this, next = PRIZES.find(p => career.missing(p.id)), picked = this.picked ?? next ?? PRIZES[PRIZES.length - 1];
+    const fresh = freshSince(career.me.id, [...PRIZES.filter(p => !career.missing(p.id)).map(p => p.id), ...FIGURE_IDS.filter(id => career.has(id))]);
+    const road = el('section', 'road'), tricks = el('section', 'plans'), head = el('h3', '', 'Les figures'), maps = el('div', 'plan-row'), open = (id: FigureId) => { this.onClick(); this.shownFigure = id; this.show('figures'); };
+    road.append(this.prize(picked, picked === next), climb(career, picked, fresh, this.picture, p => { this.onClick(); this.picked = p; this.show('prizes'); if (TOUCH) $('career-body').scrollTo({ top: 0, behavior: 'smooth' }); }));
+    head.append(el('span', '', `${FIGURE_IDS.filter(id => career.has(id)).length} / ${FIGURE_IDS.length}`), legend());
+    maps.append(...[ROTATIONS, POSES].map(([title, slots, sources]) => figureMap(title, career, slots, sources, fresh, this.snap, open))); tricks.append(head, maps);
+    return [road, tricks];
+  }
+
+  /** Une récompense : ce qui manque et comment l'obtenir, ou le bouton pour s'en servir. */
+  private prize(p: Prize, next: boolean) {
+    const { career } = this, { me, done } = career, left = career.missing(p.id), box = el('div', 'next-prize'), text = el('div'), img = el('img') as HTMLImageElement; img.alt = ''; this.picture(p, img);
+    text.append(el('small', '', left ? next ? 'Prochaine récompense' : `Au grade ${gradeName(p)}` : 'Récompense gagnée'), el('h3', '', p.name), el('p', '', p.note));
+    if (left) {
+      const from = next ? GRADES[p.grade - 1][0] : 0, bar = el('i'), fill = el('u'), how = el('ul'); fill.style.width = `${(done - from) / (needOf(p) - from) * 100}%`; bar.append(fill);
+      text.append(bar, el('strong', '', `${done} / ${needOf(p)} succès, encore ${left}`));
       for (const f of this.nearest()) { const li = el('li'); li.innerHTML = medal(f, Math.min(1, f.value(me) / f.goal), false); const words = el('div'); words.append(el('b', '', f.title), el('small', '', f.note)); li.append(words); how.append(li); }
-      text.append(el('h4', '', 'Les succès les plus proches'), how); box.append(shot(next), text); out.push(box);
+      text.append(el('h4', '', 'Les succès les plus proches'), how);
+    } else {
+      const on = this.using(p), go = el('button', on ? 'on' : '', p.kind === 'place' ? 'Y aller' : p.kind === 'snow' ? on ? 'Remettre la neige' : 'Activer' : on ? 'Portée' : 'Porter') as HTMLButtonElement; go.type = 'button';
+      go.onclick = () => { this.onClick(); this.onPrize(p); if (p.kind !== 'place') this.show('prizes'); }; text.append(go);
     }
-    const road = el('section', 'road'), steps = el('ol'), won = PRIZES.filter(p => !career.missing(p.id)).length, title = el('h3', '', 'Les étapes'); title.append(el('span', '', `${won} / ${PRIZES.length}`)); road.append(title, steps);
-    for (const p of PRIZES) {
-      const left = career.missing(p.id), li = el('li', left ? p === next ? 'step now' : 'step' : 'step won'), face = el('div', 'step-face'), words = el('div', 'step-words'); face.append(shot(p));
-      const mark = el('span', 'step-mark'); mark.innerHTML = crest(p.grade, !left); face.append(mark);
-      words.append(el('b', '', p.name), el('small', '', p.note)); li.append(face, words);
-      if (left) words.append(bar(done / needOf(p)), el('em', '', `Grade ${gradeName(p)}, ${done} / ${needOf(p)} succès`));
-      else { const on = this.using(p), go = el('button', on ? 'on' : '', p.kind === 'place' ? 'Y aller' : p.kind === 'snow' ? on ? 'Remettre la neige' : 'Activer' : on ? 'Portée' : 'Porter') as HTMLButtonElement; go.type = 'button'; go.onclick = () => { this.onClick(); this.onPrize(p); if (p.kind !== 'place') this.show('prizes', true); }; words.append(go); }
-      steps.append(li);
-    }
-    out.push(road);
-    const secret = FIGURE_IDS.filter(id => FIGURES[id].how), part = (id: FigureId) => career.has(id) ? 2 : FIGURES[id].how!.value(me) / FIGURES[id].how!.goal, tricks = el('section', 'road'), grid = el('div', 'moves'), head = el('h3', '', 'Les figures');
-    head.append(el('span', '', `${secret.filter(id => career.has(id)).length} / ${secret.length}`)); tricks.append(head, grid);
-    for (const id of secret.sort((a, b) => part(b) % 2 - part(a) % 2 || part(a) - part(b))) {
-      const f = FIGURES[id], got = career.has(id), card = el('div', got ? 'move got' : 'move locked'), now = Math.min(f.how!.goal, Math.floor(f.how!.value(me)));
-      card.append(el('b', '', f.name), el('small', '', got ? f.note : f.how!.text)); if (!got) card.append(bar(now / f.how!.goal)); card.append(el('em', '', got ? `Débloquée, ${fmt(f.points)} pts` : `${now} / ${f.how!.goal}, ${fmt(f.points)} pts à la clé`)); grid.append(card);
-    }
-    out.push(tricks); return out;
+    box.append(img, text); return box;
   }
 
   /** Les trois succès les plus proches, chacun dans sa famille. */
@@ -189,12 +188,20 @@ export class CareerBoard {
       const all = career.feats.filter(f => f.group === group), box = el('section', 'feats'), head = el('h3', '', group), stamps = STAMPS.includes(group), won = all.filter(f => me.done[f.id]).length;
       head.append(el('span', won === all.length ? 'full' : '', `${won} / ${all.length}`)); box.append(head);
       const grid = el('div', stamps ? 'stamps' : 'medals');
-      for (const f of all) {
+      // les succès à paliers se suivent sur une même ligne
+      const flights = new Map<string, HTMLElement>(), before = new Map<string, Feat>();
+      const rank = (f: Feat) => f.line ? all.findIndex(o => o.line === f.line) : all.length;
+      for (const f of stamps ? all : [...all].sort((a, b) => rank(a) - rank(b) || (a.line ? a.goal - b.goal : 0))) {
         const got = !!me.done[f.id], item = el('div', got ? 'feat got' : 'feat'), hue = this.tint(f.title) && group === 'Pistes' ? this.tint(f.title) : hueOf(group); item.style.setProperty('--c', hue);
         if (got && me.done[f.id] > fresh) item.classList.add('new');
         if (stamps) { item.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/>${got ? '<path d="M7.5 12.500l3 3 6-6.500"/>' : ''}</svg>`; item.append(el('b', '', f.title)); if (group === 'Remontées') item.append(el('small', '', f.note)); }
         else { item.innerHTML = medal(f, part(f), got); item.append(el('b', '', f.title), el('small', '', f.note)); if (!got && f.goal > 1 && part(f) > 0) item.append(el('em', '', left(f))); }
-        item.setAttribute('aria-label', `${f.title}, ${got ? 'gagné' : 'à gagner'}`); grid.append(item);
+        item.setAttribute('aria-label', `${f.title}, ${got ? 'gagné' : 'à gagner'}`);
+        if (!f.line || all.filter(o => o.line === f.line).length < 2) { grid.append(item); continue; }
+        const last = before.get(f.line); let flight = flights.get(f.line); before.set(f.line, f);
+        if (!flight) { flight = el('div', 'flight'); flights.set(f.line, flight); grid.append(flight); }
+        if (last) { const rope = el('i'), done = el('u'), from = last.goal < f.goal ? last.goal : 0; done.style.width = `${got ? 100 : me.done[last.id] ? Math.max(0, (f.value(me) - from) / (f.goal - from) * 100) : 0}%`; rope.append(done); item.prepend(rope); }
+        flight.append(item);
       }
       box.append(grid); return box;
     })];
@@ -253,7 +260,7 @@ export class CareerBoard {
     if (open) b.append(el('em', '', `${fmt(f.points)} pts${n ? ` · réussie ${n} fois` : ''}`));
     else { const now = Math.min(f.how!.goal, Math.floor(f.how!.value(this.career.me))), bar = el('i'), fill = el('u'); fill.style.width = `${now / f.how!.goal * 100}%`; bar.append(fill); b.append(bar, el('em', '', `${now} / ${f.how!.goal} · ${fmt(f.points)} pts à la clé`)); }
     b.onclick = () => {
-      this.onClick(); this.shownFigure = id; if (open) this.career.equip(id); this.show('figures', true);
+      this.onClick(); this.shownFigure = id; if (open) this.career.equip(id); this.show('figures');
       // fiche au-dessus des cartes sur petit écran : on y remonte
       if (this.sheet && getComputedStyle(this.sheet).position !== 'sticky') this.sheet.scrollIntoView({ block: 'start', behavior: 'smooth' });
     };

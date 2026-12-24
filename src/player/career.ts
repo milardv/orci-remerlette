@@ -1,5 +1,5 @@
 import { cleanName } from '../net/party';
-import { BASIC, FIGURES, FIGURE_IDS, type FigureId, type Kit, type Slot } from './figures';
+import { BASIC, FIGURES, FIGURE_IDS, nextOf, type FigureId, type Kit, type Slot } from './figures';
 import { feats, gradeOf, type Feat } from './feats';
 import { cleanLook } from './look';
 import { PRIZES, SERRE, SERRE_LIFTS, needOf } from './prizes';
@@ -123,7 +123,8 @@ export class Career {
     for (const f of this.feats) if (!me.done[f.id] && f.value(me) >= f.goal) { me.done[f.id] = Date.now(); if (tell) this.onNews({ title: f.title, sub: f.group === 'Remontées' ? `${f.note} prise pour la première fois` : f.group === 'Pistes' ? 'Piste ajoutée à ton palmarès' : f.note, kind: 'feat' }); }
     for (const id of FIGURE_IDS) if (!this.known.has(id) && this.has(id)) {
       this.known.add(id); if (!tell) continue;
-      this.equip(id); this.onNews({ title: FIGURES[id].name, sub: 'Nouvelle figure, prête à servir', kind: 'figure' });
+      const then = nextOf(id).filter(n => !this.has(n)).map(n => FIGURES[n].name);
+      this.equip(id); this.onNews({ title: FIGURES[id].name, sub: then.length ? `Nouvelle figure. Elle mène à : ${then.join(', ')}` : 'Nouvelle figure, prête à servir', kind: 'figure' });
     }
     const grade = gradeOf(this.done); if (tell && grade > this.grade) this.onNews({ title: '', sub: '', kind: 'grade' });
     this.grade = grade;

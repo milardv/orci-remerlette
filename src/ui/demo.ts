@@ -4,12 +4,14 @@ import { BASIC, FIGURES, isSpin, turnOf, type FigureId, type SpinSlot, type Styl
 import type { Gesture } from '../player/gesture';
 import type { Input } from '../input';
 import type { Phase } from '../player/lessons';
-import type { Look } from '../player/look';
+import { encode, type Look } from '../player/look';
 import type { Skier } from '../player/skier';
 import { Tricks } from '../player/tricks';
 
 const { smoothstep: ss } = THREE.MathUtils;
 const LOAD = 1, LAND = 1, SLOW = 0.55;
+/** Instant de la photo dans le vol, 0..1, quand le milieu ne montre pas bien la figure. */
+const PEAK: Partial<Record<FigureId, number>> = {};
 const IDLE = { hit: () => false, held: () => false } as unknown as Input;
 
 /** Démonstration d'une figure : le skieur du joueur charge, décolle, tourne et se pose, en boucle et au ralenti. */
@@ -22,7 +24,7 @@ export class Demo {
   /** Remplissage de la jauge, 0..1. */
   charge = 0;
   onPhase: (p: Phase) => void = () => { };
-  private avatar: Avatar | null = null; private snow: THREE.Texture;
+  private avatar: Avatar | null = null; private worn = ''; private snow: THREE.Texture; private ground: THREE.Mesh;
   private tricks = new Tricks(); private id: FigureId = 'front';
   private t = 0; private clock = 0; private air = 0; private spun = false; private flat = 0;
   private sk = { airborne: false, airTime: 0, airLeft: 0, fallen: 0, impact: 0.2, landed: 0, vel: new THREE.Vector3(), crash() { } };
@@ -38,16 +40,17 @@ export class Demo {
     const g = document.createElement('canvas'), x = g.getContext('2d')!; g.width = g.height = 128; x.fillStyle = '#dfe8f2'; x.fillRect(0, 0, 128, 128);
     for (let i = 0; i < 42; i++) { x.fillStyle = `rgba(120,150,185,${0.12 + (i * 37 % 10) / 50})`; x.fillRect(i * 53 % 128, i * 29 % 128, 2, 10 + i * 17 % 26); }
     this.snow = new THREE.CanvasTexture(g); this.snow.wrapS = this.snow.wrapT = THREE.RepeatWrapping; this.snow.repeat.set(18, 18); this.snow.colorSpace = THREE.SRGBColorSpace; this.snow.anisotropy = 4;
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(50, 50).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: this.snow, roughness: 0.95 })); ground.receiveShadow = true;
+    const ground = this.ground = new THREE.Mesh(new THREE.PlaneGeometry(50, 50).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: this.snow, roughness: 0.95 })); ground.receiveShadow = true;
     this.scene.add(new THREE.HemisphereLight(0xc4d8ff, 0x8a9ab0, 1.6), key, key.target, rim, ground);
   }
 
   /** L'écran de la figure est ouvert : il y a quelque chose à dessiner. */
   get on() { return !!this.canvas?.isConnected; }
 
-  show(id: FigureId, look: Look, canvas: HTMLCanvasElement) {
+  show(id: FigureId, look: Look, canvas: HTMLCanvasElement | null) {
     this.canvas = canvas;
-    if (!this.avatar) { this.avatar = new Avatar(look); this.scene.add(this.avatar.root); } else this.avatar.dress(look);
+    if (!this.avatar) { this.avatar = new Avatar(look); this.scene.add(this.avatar.root); } else if (encode(look) !== this.worn) this.avatar.dress(look);
+    this.worn = encode(look);
     this.hand.side = FIGURES[id].slot === 'cork' ? -1 : 1;
     this.id = id; this.tricks.kit = { ...BASIC, [FIGURES[id].slot]: id }; this.restart();
   }
@@ -75,6 +78,14 @@ export class Demo {
     const absorb = sk.landed;
     a.pose({ mode: 'ski', t: this.clock, crouch: 0.16 + 0.6 * this.charge + 0.75 * absorb, lean: 0, tuck: 0, pole: 0, load: this.charge, toss: sk.airborne ? 1 - ss(up, 0.14, 0.34) : 0, air: this.flat, absorb, ...tricks.posture });
     this.snow.offset.y += raw * (flying ? SLOW : 1) * 1.6;
+  }
+
+  /** Skieur figé au plus beau moment de la figure, en plein ciel. */
+  still(id: FigureId, look: Look, width: number, height: number) {
+    this.show(id, look, null); this.ground.visible = false; this.scene.background = new THREE.Color(0x6ea6cc);
+    const at = LOAD + this.air * (PEAK[id] ?? 0.5); while (this.t < at) this.update(1 / 45);
+    const cam = this.camera, y = this.avatar!.root.position.y + 0.95, side = Math.min(width, height);
+    cam.aspect = width / height; cam.fov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(17)) * height / side) * 180 / Math.PI; cam.position.set(3.7, y + 0.35, 4.1); cam.lookAt(0, y, 0); cam.updateProjectionMatrix();
   }
 
   /** Cadre le skieur au milieu de l'image, découpée ensuite aux dimensions de la fiche. */

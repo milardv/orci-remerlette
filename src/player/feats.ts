@@ -1,9 +1,9 @@
 import { FIGURE_IDS, FIGURES } from './figures';
 import type { Save, Stats } from './career';
 
-export interface Feat { id: string; group: string; title: string; note: string; goal: number; value: (s: Save) => number; unit?: string; }
+export interface Feat { id: string; group: string; title: string; note: string; goal: number; value: (s: Save) => number; unit?: string; /** Succès qui se suivent, du plus facile au plus dur. */ line?: string; }
 
-const stat = (id: string, group: string, key: keyof Stats, goal: number, title: string, note: string, unit = ''): Feat => ({ id, group, title, note, goal, unit, value: s => s.stats[key] });
+const stat = (id: string, group: string, key: keyof Stats, goal: number, title: string, note: string, unit = '', line: string = key): Feat => ({ id, group, title, note, goal, unit, line, value: s => s.stats[key] });
 
 export const GROUPS = ['Vitesse', 'Figures', 'Gamelles', 'Domaine', 'Avec des potes', 'Remontées', 'Pistes'];
 
@@ -32,9 +32,9 @@ export function feats(lifts: { name: string; label: string }[], runs: string[]):
     stat('h8', 'Figures', 'height', 8, 'Troisième étage', 'Saute à 8 m de haut', 'm'),
     stat('h15', 'Figures', 'height', 15, 'Cinquième étage', 'Saute à 15 m de haut', 'm'),
     stat('b15000', 'Figures', 'best', 15000, 'Légende du Grand Saut', 'Marque 15 000 points en un saut', 'pts'),
-    stat('gl1', 'Figures', 'passes', 1, 'Premier passage', 'Réussis un passage de la Grande Ligne'),
-    stat('gl7', 'Figures', 'lines', 1, 'D\'une traite', 'Enchaîne les huit passages de la Grande Ligne'),
-    stat('gl20', 'Figures', 'lines', 5, 'Chez soi dans la face', 'Enchaîne la Grande Ligne cinq fois'),
+    stat('gl1', 'Figures', 'passes', 1, 'Premier passage', 'Réussis un passage de la Grande Ligne', '', 'ligne'),
+    stat('gl7', 'Figures', 'lines', 1, 'D\'une traite', 'Enchaîne les huit passages de la Grande Ligne', '', 'ligne'),
+    stat('gl20', 'Figures', 'lines', 5, 'Chez soi dans la face', 'Enchaîne la Grande Ligne cinq fois', '', 'ligne'),
     ...FIGURE_IDS.filter(id => FIGURES[id].fun).map((id): Feat => ({ id: 'x-' + id, group: 'Figures', title: FIGURES[id].name, note: `${FIGURES[id].note}. À réussir une fois`, goal: 1, value: s => s.figures[id] ?? 0 })),
     { id: 'tout', group: 'Figures', title: 'Répertoire complet', note: 'Réussis chaque figure au moins une fois', goal: FIGURE_IDS.length, value: s => FIGURE_IDS.filter(id => s.figures[id]).length },
 
@@ -68,8 +68,8 @@ export function feats(lifts: { name: string; label: string }[], runs: string[]):
     stat('y1', 'Avec des potes', 'mates', 1, 'On est deux', 'Skie avec un pote'),
     stat('y4', 'Avec des potes', 'mates', 4, 'La bande', 'Skie à cinq'),
     stat('u1', 'Avec des potes', 'shared', 1, 'Pousse-toi un peu', 'Partage un siège avec un pote'),
-    stat('i1', 'Avec des potes', 'races', 1, 'Sur la ligne', 'Termine une course'),
-    stat('i2', 'Avec des potes', 'wins', 1, 'Premier en bas', 'Gagne une course'),
+    stat('i1', 'Avec des potes', 'races', 1, 'Sur la ligne', 'Termine une course', '', 'course'),
+    stat('i2', 'Avec des potes', 'wins', 1, 'Premier en bas', 'Gagne une course', '', 'course'),
 
     ...lifts.map((l): Feat => ({ id: 'l-' + l.name, group: 'Remontées', title: l.name, note: l.label, goal: 1, value: s => s.lifts[l.name] ?? 0 })),
     ...runs.map((r): Feat => ({ id: 'p-' + r, group: 'Pistes', title: r, note: 'Skie la piste', goal: 1, value: s => s.runs[r] ?? 0 })),
