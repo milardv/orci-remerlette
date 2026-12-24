@@ -94,8 +94,8 @@ class Marmot {
     skin.material = skinMaterial(this.far); skin.castShadow = skin.receiveShadow = true;
     // chaque marmotte règle le nombre de ses couches : géométrie partagée, compte à part
     this.fur = new THREE.InstancedBufferGeometry(); this.fur.index = fur.index; Object.assign(this.fur.attributes, fur.attributes); this.fur.instanceCount = shells;
-    this.coat = new THREE.SkinnedMesh(this.fur, furMaterial(this.grain)); this.coat.bind(skin.skeleton, skin.bindMatrix); this.coat.receiveShadow = true; this.coat.onBeforeRender = () => { };
-    skin.parent!.add(this.coat); for (const m of [skin, this.bits, this.coat]) m.frustumCulled = false;
+    this.coat = new THREE.SkinnedMesh(this.fur, furMaterial(this.grain)); this.coat.bind(skin.skeleton, skin.bindMatrix); this.coat.receiveShadow = true;
+    skin.parent!.add(this.coat); for (const m of [skin, this.bits, this.coat]) { m.frustumCulled = false; m.onBeforeRender = m.onBeforeShadow = () => { }; }   // pas d'allègement automatique : il avale les pattes
     this.mixer = new THREE.AnimationMixer(body); for (const c of clips) this.clips.set(c.name, this.mixer.clipAction(c));
   }
 
