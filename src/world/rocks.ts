@@ -90,7 +90,7 @@ export class Rocks {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94 });
     mat.customProgramCacheKey = () => 'rocher' + far + fixed;
     mat.onBeforeCompile = sh => {
-      Object.assign(sh.uniforms, this.uniforms, { uGrit, uLightT: { value: this.L.tex.light }, uHalf: { value: this.L.near.half } });
+      Object.assign(sh.uniforms, this.uniforms, { uGrit, uLightT: this.L.light, uHalf: { value: this.L.near.half } });
       sh.vertexShader = 'uniform vec3 uFocus; uniform float uNear; varying vec3 vRock, vPlace;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
         vec4 spot = instanceMatrix * vec4(0., 0., 0., 1.);
         vPlace = (instanceMatrix * vec4(transformed, 1.)).xyz;

@@ -68,6 +68,8 @@ async function unpackRelief(file: ArrayBuffer, n: number) {
 
 export interface Loaded {
   world: World; near: HeightField; far: HeightField; trees: Float32Array; rocks: Float32Array;
+  /** Ombres portées du moment, partagées par toutes les matières. */
+  light: THREE.IUniform<THREE.Texture>; farNormal: THREE.IUniform<THREE.Texture>;
   tex: { splat: THREE.Texture; light: THREE.Texture; normal: THREE.Texture; ortho: THREE.Texture; orthoFar: THREE.Texture; farNormal: THREE.Texture };
 }
 
@@ -100,6 +102,7 @@ export async function loadWorld(onProgress: (f: number, label: string) => void):
     world, trees, rocks,
     near: new HeightField(nearD, world.near.n, world.near.size),
     far: new HeightField(farD, world.far.n, world.far.size),
+    light: { value: light }, farNormal: { value: farNormal },
     tex: { splat, light, normal, ortho, orthoFar, farNormal },
   };
 }

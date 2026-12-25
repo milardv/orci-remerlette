@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import type { Run } from './courses';
 import type { Atmosphere } from './sky';
+import type { Ambience } from './ambience';
 import type { Effects } from '../player/effects';
 import type { Skier } from '../player/skier';
 import type { Condition } from '../player/story';
 
-const { clamp, damp, smoothstep, lerp } = THREE.MathUtils;
-const MIST = new THREE.Color(0xdde5ee), CLEAR = 0.000022, WHITE = 0.0125;
+const { clamp, damp, smoothstep } = THREE.MathUtils;
 /** Annonce de la rafale, puis sa durée (s). */
 const WARN = 1.2, BLOW = 2.3;
 interface Patch { x: number; z: number; dx: number; dz: number; long: number; wide: number; }
@@ -18,11 +18,10 @@ export class Weather {
   /** Rafale : de quel côté elle pousse (1 vers la gauche du skieur), et sa force ; `warn` pendant l'annonce. */
   side = 1; gust = 0; warn = false;
   private power = 0; private clock = 4; private patches: Patch[] = []; private last: Patch | null = null;
-  private haze: THREE.Color; private sun: number; private sky: number; private drift = new THREE.Vector3(); private at = new THREE.Vector3();
+  private drift = new THREE.Vector3(); private at = new THREE.Vector3();
   private ice: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
 
-  constructor(private scene: THREE.Scene, private atmo: Atmosphere, private fx: Effects, private ground: (x: number, z: number) => number) {
-    const fog = scene.fog as THREE.FogExp2; this.haze = fog.color.clone(); this.sun = atmo.sun.intensity; this.sky = atmo.dome.intensity;
+  constructor(private air: Ambience, atmo: Atmosphere, private fx: Effects, private ground: (x: number, z: number) => number) {
     this.ice = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: { uSun: { value: atmo.sunDir } },
       vertexShader: `varying vec2 vUv; varying vec3 vW; varying float vD;
@@ -84,9 +83,7 @@ export class Weather {
   }
 
   private light() {
-    const k = this.kind === 'mist' ? this.power : 0, e = k * k * (3 - 2 * k), fog = this.scene.fog as THREE.FogExp2, { atmo } = this;
-    fog.density = CLEAR * (WHITE / CLEAR) ** e; if (!e) fog.density = CLEAR; fog.color.lerpColors(this.haze, MIST, e); atmo.veil(e, fog.color);
-    atmo.sun.intensity = lerp(this.sun, this.sun * 0.3, e); atmo.dome.intensity = lerp(this.sky, this.sky * 1.35, e);
+    const k = this.kind === 'mist' ? this.power : 0; this.air.white = k * k * (3 - 2 * k);
   }
 
   /** Annonce, puis pousse les skis de côté : il faut contrer, ou se ramasser pour offrir moins de prise. */

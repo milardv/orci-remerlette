@@ -23,6 +23,8 @@ export class StoryBoard {
   onClick: () => void = () => { };
   onContinue: () => void = () => { };
   onLift: (name: string) => void = () => { };
+  /** Météo de la station, en tête du menu. */
+  sky: () => HTMLElement | null = () => null;
   onRun: (name: string) => void = () => { };
   onRace: (name: string) => void = () => { };
   /** Un contre-la-montre occupe l'écran : les annonces attendent. */
@@ -51,7 +53,7 @@ export class StoryBoard {
     if (next) { const row = el('p'); row.append(this.pips(STEPS[story.step].need, next.need, story.down), this.rest(story.left)); words.append(row); }
     goal.innerHTML = next ? CABIN : star(true); goal.append(words);
     const go = el('button', 'go') as HTMLButtonElement; go.type = 'button'; go.append(el('b', '', fresh ? 'Commencer' : 'Continuer'), el('small', '', `Au pied de ${story.tale.from}`)); go.onclick = () => { this.onClick(); this.onContinue(); };
-    const out: HTMLElement[] = [goal, go];
+    const out: HTMLElement[] = [goal, go], sky = this.sky(); if (sky) out.unshift(sky);
     if (fresh) out.push(el('p', 'brief', 'Ton forfait n\'ouvre qu\'une remontée. Descends une piste jusqu\'en bas : elle s\'ajoute à ton plan et ton forfait s\'étend.'));
     if (dare) {
       const day = el('button', `dare${dare.won ? ' won' : ''}`) as HTMLButtonElement, text = el('div'), { streak } = story; day.type = 'button'; day.innerHTML = star(dare.won);

@@ -39,6 +39,8 @@ export interface Pose {
   pilot?: boolean;
   gait?: number;       // marche : phase du pas (rad)
   pace?: number;       // marche : amplitude 0..1
+  settle?: number;     // transat : 0 debout devant, 0,55 assis au bord, 1 allongé
+  stoop?: number;      // penché pour poser ou reprendre le sac 0..1
   hold?: number;       // 0..1 un verre dans la main droite
   twist?: number;      // rotation du buste par rapport aux skis (rad)
   look?: number;       // 0..1 regard par-dessus l'épaule droite
@@ -218,8 +220,17 @@ export class Avatar {
     return out;
   }
 
+  /** Copie rigide du sac, dans le repère du buste ; `low` : son point le plus bas. */
+  bag(out: THREE.Group) { this.rigid(this.pack, [out], ['Spine']); const box = new THREE.Box3(); for (const o of out.children as THREE.Mesh[]) { o.geometry.computeBoundingBox(); box.union(o.geometry.boundingBox!.clone().applyMatrix4(o.matrix)); } return box; }
+  /** Le buste, pour y accrocher le sac. */
+  get back() { this.torso.updateWorldMatrix(true, false); return this.torso.matrixWorld; }
+
   private fillLoose(out: Loose) {
-    const split = (source: THREE.Group, groups: THREE.Group[], bones: string[]) => groups.forEach((group, side) => {
+    this.rigid(this.skis, out.skis, ['BootRight', 'BootLeft']); this.rigid(this.poles, out.poles, ['GripRight', 'GripLeft']);
+  }
+
+  private rigid(source: THREE.Group, groups: THREE.Group[], bones: string[]) {
+    groups.forEach((group, side) => {
       for (const o of group.children) (o as THREE.Mesh).geometry.dispose();
       group.clear();
       const bone = this.skeleton.bones.findIndex(b => b.name === bones[side]);
@@ -239,7 +250,6 @@ export class Avatar {
         group.add(mesh);
       }
     });
-    split(this.skis, out.skis, ['BootRight', 'BootLeft']); split(this.poles, out.poles, ['GripRight', 'GripLeft']);
   }
 
   /** Jambes et buste imposés (chausse et déchausse), par-dessus la pose en cours. */
@@ -331,6 +341,8 @@ export class Avatar {
   pose(p: Pose) {
     const ski = p.mode === 'ski';
     const walk = p.mode === 'walk', lounge = p.mode === 'lounge';
+    // s'asseoir : le bassin descend vers le bord, puis le dos bascule et les jambes s'étendent
+    const settle = lounge ? p.settle ?? 1 : 0, down1 = THREE.MathUtils.smootherstep(settle, 0, 0.62), back1 = THREE.MathUtils.smootherstep(settle, 0.5, 1), bow = Math.sin(Math.PI * down1), stoop = lounge ? p.stoop ?? 0 : 0;
     const pace = walk ? p.pace ?? 0 : 0, gait = p.gait ?? 0;
     const dt = Math.min(0.1, Math.max(0, p.t - this.lastT)); this.lastT = p.t;
     const tuck = ski ? p.tuck : 0;
@@ -354,8 +366,8 @@ export class Avatar {
     const stride = ski ? p.stride ?? 0 : 0;
     const sit = p.mode === 'chair' ? p.sit ?? 1 : 0, rise = (p.rise ?? 0) * sit, rest = (p.rest ?? 0) * sit, dodge = (p.dodge ?? 0) * sit;
     const flex = p.mode === 'chair' ? 0.35 : p.mode === 'drag' ? p.crouch : walk ? 0.03 + 0.07 * pace * (1 + Math.cos(gait * 2)) / 2 : c;
-    const hipH = (lounge ? 0.42 : THREE.MathUtils.lerp(0.98 - flex * 0.44 - 0.035 * stride ** 2, 0.61, sit) + 0.13 * rise) - 0.13 * Math.abs(Math.sin(p.cross ?? 0));
-    const hipZ = (lounge ? 0.04 : walk ? 0 : THREE.MathUtils.lerp(-0.05 - flex * 0.16, 0.085, sit)) + hipH * Math.sin(p.along ?? 0) * 0.8;
+    const hipH = (lounge ? THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.967, 0.56, down1), 0.42, back1) - 0.12 * stoop : THREE.MathUtils.lerp(0.98 - flex * 0.44 - 0.035 * stride ** 2, 0.61, sit) + 0.13 * rise) - 0.13 * Math.abs(Math.sin(p.cross ?? 0));
+    const hipZ = (lounge ? 0.04 * back1 - 0.1 * stoop : walk ? 0 : THREE.MathUtils.lerp(-0.05 - flex * 0.16, 0.085, sit)) + hipH * Math.sin(p.along ?? 0) * 0.8;
     // inclinaison vers l'intérieur du virage (le +x local est à gauche du skieur vu de dos)
     const bank = ski || p.mode === 'drag' ? p.lean * (1 - (p.air ?? 0)) : 0;
     // en dévers le corps reste d'aplomb : la jambe amont se plie, le ski amont avance, le buste penche un peu vers l'aval
@@ -373,17 +385,17 @@ export class Avatar {
       const raise = pace * 0.13 * Math.max(0, Math.cos(phase)) + velo * (0.24 + 0.2 * Math.sin(pedal)) + poulet * 0.12;
       const s = Math.sign(leg.x), stretch = leg.x * (3.5 * eagle - 0.25 * grab + 1.7 * wedge + 0.35 * wide + 0.55 * spot - 0.5 * laid + 0.4 * absorb - 1.1 * croise);
       const lift = skiLift + raise + shake * s, footY = 0.1 + lift;
-      const pitch = (lounge ? -0.28 : -flip * 0.21 + pace * 0.24 * Math.max(0, Math.cos(phase - 0.9))) - s * daffy * 0.95 + velo * 0.35 * Math.cos(pedal) + (superman + crawl) * 0.55 + crawl * 0.25 * kick - grab * 0.12 + dodge * 0.35 - toss * 0.2 + spot * 0.1 + tail * 0.78 - truck * 0.62 - croise * 0.34 + laid * 0.16;
+      const pitch = (lounge ? -0.28 * back1 : -flip * 0.21 + pace * 0.24 * Math.max(0, Math.cos(phase - 0.9))) - s * daffy * 0.95 + velo * 0.35 * Math.cos(pedal) + (superman + crawl) * 0.55 + crawl * 0.25 * kick - grab * 0.12 + dodge * 0.35 - toss * 0.2 + spot * 0.1 + tail * 0.78 - truck * 0.62 - croise * 0.34 + laid * 0.16;
       leg.foot.rotation.set(pitch, s * (0.4 * eagle - spin * 0.22 * (1 - grab) * (1 - croise) - 0.2 * grab - 0.3 * wedge - 0.62 * croise) - way * shifty * 1.05 + way * whip * 0.12, THREE.MathUtils.clamp(bank * 0.8 + cross * 0.3, -0.85, 0.85) + s * (0.5 * eagle + 0.2 * wedge) - way * whip * 0.2 + way * shifty * 0.25);
       const angle = this.bank.rotation.z;
       const dx = leg.x * (Math.cos(angle) - 1) + footY * Math.sin(angle) + stretch - shift;
       const down = hipH + leg.x * Math.sin(angle) - footY * Math.cos(angle) + 0.1 * (1 - Math.cos(pitch));
-      const advance = (lounge ? 0.83 : s * stagger + THIGH * sit + pace * 0.32 * Math.sin(phase)) + s * daffy * 0.62 + velo * (0.12 + 0.3 * Math.cos(pedal)) + crawl * 0.16 * kick + sieste * (leg.x > 0 ? 0.16 : 0) - (superman + crawl) * 0.22 + 0.16 * grab + 0.08 * rest - 0.2 * dodge - 0.3 * tail + 0.26 * truck + 0.12 * croise + s * 0.07 * croise - 0.12 * laid;
+      const advance = (lounge ? 0.5 * down1 + 0.33 * back1 : s * stagger + THIGH * sit + pace * 0.32 * Math.sin(phase)) + s * daffy * 0.62 + velo * (0.12 + 0.3 * Math.cos(pedal)) + crawl * 0.16 * kick + sieste * (leg.x > 0 ? 0.16 : 0) - (superman + crawl) * 0.22 + 0.16 * grab + 0.08 * rest - 0.2 * dodge - 0.3 * tail + 0.26 * truck + 0.12 * croise + s * 0.07 * croise - 0.12 * laid;
       this.bend(leg, dx, down, advance - hipZ + (daffy + superman) * 0.1 * Math.sin(pitch));
       leg.foot.position.set(leg.x + stretch, lift, advance);
     }
     // buste : droit debout, couché en œuf, plié pendant la poussée ; angulation (le haut du corps reste plus vertical)
-    const fwd = lounge ? -0.56 : walk ? 0.05 + 0.05 * pace : p.mode === 'chair' ? 0.32 - 0.21 * sit - 0.12 * rise : p.mode === 'drag' ? -0.02 + p.crouch * 0.45 : 0.1 + c * 0.35 + tuck * 0.75 + push * 0.55;
+    const fwd = lounge ? 0.05 + 0.5 * bow + 0.8 * stoop - 0.61 * back1 : walk ? 0.05 + 0.05 * pace : p.mode === 'chair' ? 0.32 - 0.21 * sit - 0.12 * rise : p.mode === 'drag' ? -0.02 + p.crouch * 0.45 : 0.1 + c * 0.35 + tuck * 0.75 + push * 0.55;
     const turned = p.twist ?? 0, lead = p.lead ?? 0;
     this.torso.rotation.set(fwd + along * 0.8 + Math.abs(ski ? turned : 0) * 0.16 + flip * 0.38 * (1 - open) + grab * 0.62 - superman * 0.25 + load * 0.3 - toss * 0.26 + truck * 0.62 - tail * 0.16 - laid * 0.34 - spot * 0.1 + absorb * 0.24,
       (ski ? 0 : bank * 0.22) + way * spin * 0.2 * (1 - grab) + lead * 0.42 * (1 - grab) + grab * 0.35 + way * shifty * 0.62 + coil + turned - 0.55 * (p.look ?? 0),
@@ -392,7 +404,7 @@ export class Avatar {
     this.head.rotation.set(-fwd * 0.85 + flip * 0.15 - (p.sip ?? 0) * 0.22 + (p.nod ?? 0) - load * 0.24 - truck * 0.4 + laid * 0.1, (p.gaze === undefined ? -bank * 0.38 : p.gaze - turned) + lead * 0.72 - coil * 0.75 - way * shifty * 0.35 - 0.75 * (p.look ?? 0), -bank * 0.23 - way * whip * 0.12);
     // bras : angles cibles dans le monde
     let aW: number, fW: number, pW: number, spread = 0.25;
-    if (walk || lounge) { aW = lounge ? -0.25 : -0.04; fW = lounge ? -1.25 : -0.3 - 0.35 * pace; pW = 0; spread = lounge ? 0.2 : 0.12; }
+    if (walk || lounge) { aW = lounge ? -0.04 - 0.21 * back1 + 0.55 * bow : -0.04; fW = lounge ? -0.3 - 0.95 * back1 + 0.5 * bow : -0.3 - 0.35 * pace; pW = 0; spread = lounge ? 0.12 + 0.08 * back1 + 0.12 * bow : 0.12; }
     else if (p.mode === 'chair') { aW = -0.65; fW = -1.55; pW = -0.35; spread = 0.1; }
     else if (p.mode === 'drag') { aW = -0.8; fW = -1.4; pW = 0.8; spread = 0.35; }
     else if (dp >= 0) {

@@ -506,10 +506,12 @@ export class Map3D {
   }
 
   /** Place les étiquettes, masque celles cachées par le relief ou qui se chevauchent. */
+  private kept: number[][] = [];
   private place(width: number, height: number) {
-    // bandeau du haut et légende réservés
-    const taken: number[][] = [[0, 0, 440, 104], [width - 160, 0, width, 76], [0, height - 48, width, height]], eye = this.camera.position;
-    const check = this.tick++ % 5 === 0, chosen = this.pins.get(this.picked);
+    // bandeau du haut, bouton Fermer et légende réservés, à leur taille du moment
+    const eye = this.camera.position, check = this.tick++ % 5 === 0;
+    if (check) this.kept = [...document.querySelectorAll('.map-head, .map-close, .map-foot')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
+    const taken = [...this.kept], chosen = this.pins.get(this.picked);
     // le fanion garde à peu près la même taille à l'écran, face à nous
     if (this.spot) { const s = clamp(eye.distanceTo(this.flag.position) / 1900, 0.25, 4); this.flag.scale.setScalar(s); this.flag.rotation.y = this.now.yaw; }
     const card = chosen ? this.card : this.spotCard, at = chosen ? this.v.copy(chosen.label.at) : this.spot && this.v.copy(this.flag.position).setY(this.flag.position.y + 68 * this.flag.scale.x);

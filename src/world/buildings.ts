@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Building, Loaded } from './data';
 import { NOISE_GLSL, uGrit } from './noise';
+import { uNight } from './hour';
 
 function inPoly(pts: [number, number][], x: number, z: number) {
   let inside = false;
@@ -197,12 +198,12 @@ export class Buildings {
       add(roof, 9);
     }
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.85 });
-    const half = L.near.half, lightTex = L.tex.light;
+    const half = L.near.half;
     mat.onBeforeCompile = (sh) => {
-      sh.uniforms.uLightT = { value: lightTex }; sh.uniforms.uHalf = { value: half }; sh.uniforms.uGrit = uGrit;
+      sh.uniforms.uLightT = L.light; sh.uniforms.uNight = uNight; sh.uniforms.uHalf = { value: half }; sh.uniforms.uGrit = uGrit;
       sh.vertexShader = sh.vertexShader.replace('void main() {', `attribute vec2 aWall; attribute float aStyle; attribute vec3 aInfo; varying vec2 vWall; varying float vStyle; varying vec3 vWP; varying vec3 vN; varying vec3 vInfo;
 void main() { vWall = aWall; vStyle = aStyle; vWP = position; vN = normal; vInfo = aInfo;`);
-      sh.fragmentShader = sh.fragmentShader.replace('void main() {', `uniform sampler2D uLightT; uniform float uHalf; varying vec2 vWall; varying float vStyle; varying vec3 vWP; varying vec3 vN; varying vec3 vInfo;
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', `uniform sampler2D uLightT; uniform float uHalf, uNight; vec3 gLamp = vec3(0.0); varying vec2 vWall; varying float vStyle; varying vec3 vWP; varying vec3 vN; varying vec3 vInfo;
 ${NOISE_GLSL}
 vec3 matCol(float m, vec2 uv, vec3 wood, vec3 stucco, vec3 stone) {
   if (m < 0.5) return vec3(-1.0);
@@ -272,6 +273,7 @@ void main() {`)
               col *= 0.66 + 0.34 * smoothstep(0.0, 0.09, 0.85 - fv);
               float mullion = 1.0 - smoothstep(0.007, 0.014 + paneWidth, abs(fu - 0.5));
               col = mix(col, wood * 0.45, mullion * (1.0 - smoothstep(30.0, 90.0, distance(cameraPosition, vWP))));
+              if (uNight > 0.0) gLamp = vec3(1.0, 0.62, 0.28) * step(0.45, room) * (0.35 + 0.65 * room) * uNight * 0.9;
               gRough = 0.15; gMetal = 0.2;
             }
             // encadrement
@@ -284,6 +286,7 @@ void main() {`)
           diffuseColor.rgb = col;`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gMetal;')
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += gLamp;')
         .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= gSun; reflectedLight.directSpecular *= gSun;');
     };
     for (const list of sectors.values()) {

@@ -8,9 +8,11 @@ import { Gear, type Rest, type Slope } from './gear';
 import { BITES, FRIES, Snack } from '../world/snack';
 import { toLocal, toWorld, worldHeading, type Chalet } from '../world/chalet';
 
-const { lerp, clamp, smoothstep } = THREE.MathUtils;
+const { lerp, clamp, smoothstep, smootherstep } = THREE.MathUtils;
 const UP = THREE.Object3D.DEFAULT_UP;
 const POUR = 4.2, FRY = 3.4;
+/** Place debout devant le transat (m), puis durée des gestes : poser le sac, s'asseoir, se relever (s). */
+const FRONT = 0.78, BAG = 1.05, SIT = 2.3, RISE = 1.9;
 /** Durée d'une bouchée (s), instant où elle est prise, bouchées en tout. */
 const BITE = { beer: { time: 2.5, at: 0.5, total: 7 }, fries: { time: 1.9, at: 0.6, total: FRIES }, panini: { time: 2.3, at: 0.46, total: BITES } };
 export type Order = keyof typeof BITE;
@@ -37,14 +39,16 @@ export class Visit {
   private snack: Snack; private meal = new THREE.Group(); private chew = 0;
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private q2 = new THREE.Quaternion(); private side = new THREE.Vector3(); private fwd = new THREE.Vector3(); private rest = new THREE.Vector3(); private lips = new THREE.Vector3();
   private speed = 0; private gait = 0;
-  private seat: { p: THREE.Vector3; h: number; t: number } | null = null;
+  private seat: { p: THREE.Vector3; h: number; t: number; stage: 'go' | 'bag' | 'sit' | 'rest' | 'rise' | 'take'; from: THREE.Vector3 } | null = null;
+  private low = 0; private stoop = 0;               // 0 debout, 1 allongé dans le transat ; penché vers le sac
+  private bag = new THREE.Group(); private bagLow = new THREE.Box3(); private bagOn = new THREE.Matrix4(); private bagAt = new THREE.Matrix4(); private bagPut = 0;
   private order = -1;                             // secondes depuis la commande
   private shown = 0; private holding = 0;
   private sip = -1;
   private camera = new THREE.Vector3();
   private savour = 0;                             // la caméra passe devant pour montrer le geste
   private aside = 0;                              // la caméra s'écarte pour montrer le serveur
-  private front = 0;
+  private front = 0; private near1 = 0;           // et se rapproche du transat
   private glide = false;                          // la caméra repart de sa place actuelle
   private fresh = true; private step = 0; private dim = 1; private time = 0;
   private probe = new THREE.Vector3();
@@ -55,7 +59,7 @@ export class Visit {
   private warned = 0;
 
   constructor(private chalet: Chalet, private avatar: Avatar, private audio: Audio, private ground: Ground, private tipsy: Tipsy) {
-    this.gear = new Gear(avatar, audio, ground); this.snack = new Snack(this.meal); chalet.hero.parent?.add(this.meal); this.meal.visible = false;
+    this.gear = new Gear(avatar, audio, ground); this.snack = new Snack(this.meal); this.bag.matrixAutoUpdate = false; this.bag.visible = false; chalet.hero.parent?.add(this.meal, this.bag); this.meal.visible = false;
   }
 
   get seated() { return !!this.seat; }
@@ -70,7 +74,7 @@ export class Visit {
   /** À pied, skis sur l'épaule ; ou depuis les skis, en déchaussant. */
   start(p: THREE.Vector3, heading: number, off?: Rest) {
     this.pos.copy(p); this.heading = heading;
-    this.speed = 0; this.seat = null; this.order = -1; this.sip = -1; this.level = this.shown = this.holding = 0;
+    this.speed = 0; this.unseat(); this.order = -1; this.sip = -1; this.level = this.shown = this.holding = 0;
     this.leaving = false; this.fresh = true; this.walkTo = null;
     this.glide = !!off;
     if (off) this.gear.takeOff(p, heading, off);
@@ -90,7 +94,7 @@ export class Visit {
     this.chalet.hero.visible = this.meal.visible = false;
     this.chalet.serving = 0;
     this.avatar.shade(1); this.dim = 1;
-    this.seat = null; this.prompt = null;
+    this.unseat(); this.prompt = null;
   }
 
   private distance(x: number, z: number) { const p = toLocal(this.pos.x, this.pos.z); return Math.hypot(p.x - x, p.z - z); }
@@ -106,7 +110,7 @@ export class Visit {
     this.pouring(dt);
 
     // gorgée
-    if (this.level > 0 && this.order < 0 && this.sip < 0 && inp.hit('jump')) this.sip = 0;
+    if (this.level > 0 && this.order < 0 && this.sip < 0 && (!this.seat || this.seat.stage === 'rest') && inp.hit('jump')) this.sip = 0;
     if (this.sip >= 0) {
       const before = this.sip, { time, at, total } = BITE[this.item]; this.sip += dt / time;
       if (before < at && this.sip >= at) {
@@ -122,7 +126,7 @@ export class Visit {
     const carry = this.order < 0 && (this.level > 0 || this.sip >= 0);
     this.holding += ((carry ? 1 : 0) - this.holding) * (1 - Math.exp(-dt * 8));
     this.chew = Math.max(0, this.chew - dt);
-    this.pose();
+    this.pose(); this.stow();
     this.serve();
     this.dim += ((this.inside ? 0.62 : 1) - this.dim) * (1 - Math.exp(-dt * 4)); this.avatar.shade(this.dim);
     const attended = this.order >= 0 || (!this.seat && this.distance(...chalet.plan.bar) < 2.2);
@@ -219,7 +223,7 @@ export class Visit {
     for (const s of chalet.plan.seats) { const d = this.distance(s[0], s[1]); if (d < best) { best = d; seat = s; } }
     if (seat) {
       this.prompt = { title: 'S\'asseoir face au soleil', sub: this.level > 0 ? 'Transat libre, à déguster au soleil' : 'Transat libre' };
-      if (act) { this.seat = { p: toWorld(seat[0] + 0.17, 0.03, seat[1]), h: worldHeading(seat[2]), t: 0 }; this.speed = 0; }
+      if (act) { this.seat = { p: toWorld(seat[0] + 0.17, 0.03, seat[1]), h: worldHeading(seat[2]), t: 0, stage: 'go', from: pos.clone() }; this.speed = 0; this.sip = -1; }
       return;
     }
     if (this.level > 0) this.prompt = { title: '', sub: this.inside ? 'Terrasse au sud, transats libres face au soleil' : 'Un transat libre t\'attend au soleil' };
@@ -227,17 +231,47 @@ export class Visit {
   }
 
   private sitting(dt: number, inp: Input, act: boolean) {
-    const s = this.seat!;
-    s.t = Math.min(1, s.t + dt * 1.6);
-    this.pos.lerp(s.p, 1 - Math.exp(-dt * 7));
-    this.heading += Math.atan2(Math.sin(s.h - this.heading), Math.cos(s.h - this.heading)) * (1 - Math.exp(-dt * 7));
-    if (s.t < 1) return;
+    const s = this.seat!, { pos } = this, fx = Math.sin(s.h), fz = Math.cos(s.h), next = (stage: typeof s.stage) => { s.stage = stage; s.t = 0; };
+    const turn = (to: number, k: number) => { const d = Math.atan2(Math.sin(to - this.heading), Math.cos(to - this.heading)); this.heading += d * (1 - Math.exp(-dt * k)); return Math.abs(d); };
+    dt *= inp.fast ? 2.2 : 1; s.t += dt;
+    if (s.stage === 'go') {
+      // contourne le transat, s'arrête devant, dos tourné
+      const ox = pos.x - s.p.x, oz = pos.z - s.p.z, ahead = ox * fx + oz * fz, lat = ox * fz - oz * fx, way = lat < 0 ? -1 : 1, clear = ahead > 0.66, wide = Math.abs(lat) > 0.62;
+      const [l, a] = clear ? [0, FRONT] : wide ? [way * 0.72, FRONT] : [way * 0.74, Math.min(ahead, -0.7)], dx = s.p.x + fx * a + fz * l - pos.x, dz = s.p.z + fz * a - fx * l - pos.z, d = Math.hypot(dx, dz), near = clear && d < 0.05;
+      const go = near ? 0 : Math.min(d, Math.min(1.5, 0.4 + 3 * d) * dt), off = near ? turn(s.h, 7) : turn(d > 0.3 ? Math.atan2(dx, dz) : s.h, 9); this.speed = near ? 0 : Math.min(1.5, 0.4 + 3 * d);
+      if (d > 0) { pos.x += dx / d * go; pos.z += dz / d * go; } pos.y += (s.p.y - pos.y) * (1 - Math.exp(-dt * 12)); this.gait += go * 4.3; this.footfall(true);
+      if ((near && off < 0.05) || s.t > 6) { this.speed = 0; this.heading = s.h; next('bag'); this.bagLow = this.avatar.bag(this.bag); this.bagPut = 0; }
+      return;
+    }
+    this.heading = s.h;
+    if (s.stage === 'bag' || s.stage === 'take') {
+      const k = clamp(s.t / BAG, 0, 1); this.stoop = Math.sin(Math.PI * k) ** 1.5; this.bagPut = s.stage === 'bag' ? smoothstep(k, 0.05, 0.62) : 1 - smoothstep(k, 0.38, 0.95);
+      if (k === 1) { this.stoop = 0; if (s.stage === 'bag') next('sit'); else { this.unseat(); return; } }
+    } else if (s.stage !== 'rest') {
+      const k = clamp(s.t / (s.stage === 'sit' ? SIT : RISE), 0, 1); this.low = s.stage === 'sit' ? k : 1 - k;
+      if (s.stage === 'sit' && s.t - dt < SIT * 0.5 && s.t >= SIT * 0.5) this.audio.step();
+      if (k === 1) next(s.stage === 'sit' ? 'rest' : 'take');
+    }
+    // les pieds ne bougent pas : c'est le bassin qui recule vers la toile
+    const slide = FRONT - 0.5 * smootherstep(this.low, 0, 0.62) - (FRONT - 0.5) * smootherstep(this.low, 0.5, 1); pos.set(s.p.x + fx * slide, s.p.y, s.p.z + fz * slide);
+    if (s.stage !== 'rest') return;
     this.prompt = { title: 'Se lever', sub: this.level > 0 ? '' : 'Le comptoir est à l\'intérieur' };
     if (act || inp.push) {
-      this.seat = null;
-      const p = toLocal(s.p.x, s.p.z);
-      toWorld(p.x - 1.1, 0, p.z, this.pos);
+      this.sip = -1; next('rise');
     }
+  }
+
+  private unseat() { this.seat = null; this.low = this.stoop = 0; this.bag.visible = false; }
+
+  /** Le sac passe de l'épaule au plancher, à côté du transat ; la main gauche le tient. */
+  private stow() {
+    const s = this.seat, on = !!s && s.stage !== 'go'; this.bag.visible = on; if (!on) return;
+    const { avatar, bagPut: k, bagLow: { min, max } } = this, fx = Math.sin(s.h), fz = Math.cos(s.h), lat = 0.6, ahead = 0.42, p = this.a, v = this.b;
+    this.bagOn.copy(avatar.back); this.bagOn.decompose(p, this.q, v);
+    this.q2.setFromAxisAngle(UP, s.h + 2.7); this.rest.set(s.p.x + fx * ahead + fz * lat, s.p.y - 0.045 - min.y, s.p.z + fz * ahead - fx * lat).add(this.side.set(0, 0, -(min.z + max.z) / 2).applyQuaternion(this.q2));
+    p.lerp(this.rest, k); p.x += fz * 0.22 * Math.sin(Math.PI * k); p.z -= fx * 0.22 * Math.sin(Math.PI * k); this.bag.matrix.compose(p, this.q.slerp(this.q2, k), v.set(1, 1, 1)); this.bag.matrixWorldNeedsUpdate = true;
+    const w = this.stoop > 0.05 && (this.holding < 0.05 || this.item === 'beer') ? smoothstep(this.stoop, 0.05, 0.4) : 0;
+    if (w > 0) avatar.reach(1, this.hand.set(0, max.y - 0.03, (min.z + max.z) / 2).applyMatrix4(this.bag.matrix), w, this.b.set(0.7, -0.5, -0.4));
   }
 
   /** Le serveur tire la bière puis pose le verre sur le comptoir. */
@@ -289,9 +323,9 @@ export class Visit {
     const rests = (x: number, y: number, z: number) => rest.copy(lips).addScaledVector(side, x).addScaledVector(fwd, z).addScaledVector(UP, y + bob);
     const k = this.lift(), arc = Math.sin(Math.PI * k);
     if (item === 'beer') {
-      rests(0.15, this.seat ? -0.32 : -0.44, this.seat ? 0.33 : 0.17);
+      rests(0.15, lerp(-0.44, -0.32, this.low), lerp(0.17, 0.33, this.low));
       // plus le verre est vide, plus il faut le lever
-      const tilt = k * k * (this.seat ? 0.42 : 0.6) + smoothstep(k, 0.75, 1) * 0.62 * (1 - this.level), q = hero.quaternion.setFromAxisAngle(side, tilt).multiply(yaw);
+      const tilt = k * k * lerp(0.6, 0.42, this.low) + smoothstep(k, 0.75, 1) * 0.62 * (1 - this.level), q = hero.quaternion.setFromAxisAngle(side, tilt).multiply(yaw);
       // le bord du verre, côté visage, vient se poser sur la lèvre
       this.a.set(0, 0.163, -0.038).applyQuaternion(q); lips.sub(this.a).addScaledVector(fwd, 0.004);
       hero.position.lerpVectors(rest, lips, k).addScaledVector(fwd, 0.05 * arc).addScaledVector(side, 0.02 * arc);
@@ -301,7 +335,7 @@ export class Visit {
     meal.position.set(0, 0, 0); meal.quaternion.identity();
     if (item === 'panini') {
       const { panini } = this.snack, tip = this.snack.tip(this.level);
-      rests(0.03, this.seat ? -0.28 : -0.36, this.seat ? 0.36 : 0.2);
+      rests(0.03, lerp(-0.36, -0.28, this.low), lerp(0.2, 0.36, this.low));
       // l'avant du panini regarde la bouche, un peu relevé vers elle
       const q = panini.quaternion.setFromAxisAngle(side, lerp(-0.15, -0.32, k)).multiply(this.q.setFromAxisAngle(UP, this.heading + Math.PI + lerp(0.5, 0.06, k)));
       this.a.set(0, 0, tip - 0.016).applyQuaternion(q); lips.sub(this.a);
@@ -312,9 +346,9 @@ export class Visit {
     }
     // barquette dans la main gauche ; la droite pioche, porte à la bouche, redescend
     const { tray, fry } = this.snack, s = this.sip < 0 ? 0 : this.sip, dip = smoothstep(s, 0, 0.18) * (1 - smoothstep(s, 0.2, 0.34)), up = smoothstep(s, 0.24, 0.56) * (1 - smoothstep(s, 0.66, 0.95));
-    rests(-0.05, this.seat ? -0.3 : -0.38, this.seat ? 0.36 : 0.2); tray.position.copy(rest); tray.quaternion.copy(yaw).multiply(this.q.setFromAxisAngle(this.a.set(1, 0, 0), -0.12));
+    rests(-0.05, lerp(-0.38, -0.3, this.low), lerp(0.2, 0.36, this.low)); tray.position.copy(rest); tray.quaternion.copy(yaw).multiply(this.q.setFromAxisAngle(this.a.set(1, 0, 0), -0.12));
     this.hand.set(0.03, -0.028, 0).applyQuaternion(tray.quaternion).add(tray.position); avatar.reach(1, this.hand, w, this.b.set(0.6, -0.75, -0.1));
-    const pinch = rests(0.15, this.seat ? -0.28 : -0.36, this.seat ? 0.33 : 0.17); this.a.copy(tray.position).addScaledVector(UP, 0.135).addScaledVector(side, 0.03); pinch.lerp(this.a, dip);
+    const pinch = rests(0.15, lerp(-0.36, -0.28, this.low), lerp(0.17, 0.33, this.low)); this.a.copy(tray.position).addScaledVector(UP, 0.135).addScaledVector(side, 0.03); pinch.lerp(this.a, dip);
     this.a.copy(lips).addScaledVector(fwd, 0.085).addScaledVector(UP, -0.045).addScaledVector(side, 0.02); pinch.lerp(this.a, up); avatar.reach(0, pinch, w, this.b.set(-0.7, -0.6, -0.1));
     fry.visible = s > 0.2 && s < BITE.fries.at;
     if (fry.visible) {
@@ -329,9 +363,9 @@ export class Visit {
     const root = this.avatar.root;
     root.position.copy(this.pos); root.position.y -= 0.045;
     root.quaternion.setFromAxisAngle(UP, this.heading);
-    const { tipsy } = this; if (tipsy.k && !this.seat) { root.rotateZ(tipsy.roll); root.rotateX(tipsy.pitch); }
+    const { tipsy } = this; if (tipsy.k && this.low < 1) { root.rotateZ(tipsy.roll * (1 - this.low)); root.rotateX(tipsy.pitch * (1 - this.low)); }
     this.avatar.pose({
-      mode: this.seat ? 'lounge' : 'walk', gait: this.gait, pace: clamp(Math.abs(this.speed) / 2.1, 0, 1.25),
+      mode: this.seat && this.seat.stage !== 'go' ? 'lounge' : 'walk', settle: this.low, stoop: this.stoop, gait: this.gait, pace: clamp(Math.abs(this.speed) / 2.1, 0, 1.25),
       hold: this.holding, sip: this.item === 'beer' ? this.lift() * (0.7 + 0.9 * (1 - this.level)) : 0, nod: tipsy.nod * (1 - this.lift()) + (this.chew > 0 ? 0.03 * Math.sin(this.chew * 17) * Math.min(1, this.chew * 2) : 0), crouch: 0, lean: 0, tuck: 0, pole: 0, t: this.time,
     });
     this.gear.carry(this.gait);
@@ -349,15 +383,16 @@ export class Visit {
       return;
     }
     const room = this.inside;
+    this.near1 += ((this.seat ? 1 : 0) - this.near1) * (1 - Math.exp(-dt * 2.5));
     const show = this.gear.move === 'on' || this.gear.move === 'off';
     this.aside += ((this.order >= 0 ? 0.6 : show ? 1.15 : 0) - this.aside) * (1 - Math.exp(-dt * 3));
     if (this.sip >= 0) this.savour = 2.2;
     this.savour = Math.abs(this.speed) > 0.3 ? 0 : Math.max(0, this.savour - dt);
     this.front += ((this.savour > 0 ? 1 : 0) - this.front) * (1 - Math.exp(-dt * 3.2));
-    const a = this.heading + yaw + lerp(this.seat ? 0.5 : this.aside, -2.05, this.front);
+    const a = this.heading + yaw + lerp(lerp(this.aside, 0.5, this.near1), -2.05, this.front);
     const el = clamp((this.seat || room ? 0.2 : 0.3) + pitch, -0.25, 1.35);
-    const dist = lerp(this.seat ? 2.5 : room ? 2.3 : 3.7, 1.75, this.front) * clamp(zoom, 0.6, 2);
-    const head = this.a.copy(this.pos); head.y += this.seat ? 0.95 : 1.5;
+    const dist = lerp(lerp(room ? 2.3 : 3.7, lerp(3, 2.5, this.low), this.near1), 1.75, this.front) * clamp(zoom, 0.6, 2);
+    const head = this.a.copy(this.pos); head.y += lerp(1.5, 0.95, smootherstep(this.low, 0, 1));
     const want = this.b.set(head.x - Math.sin(a) * Math.cos(el) * dist, head.y + Math.sin(el) * dist, head.z - Math.cos(a) * Math.cos(el) * dist);
     want.lerpVectors(head, want, Math.max(0.12, this.chalet.clear(head, want) - 0.03));
     if (!room) for (let t = 0.15; t <= 1; t += 0.085) if (this.ground.solid(this.probe.lerpVectors(head, want, t), 0.4)) { want.lerpVectors(head, want, Math.max(0.12, t - 0.12)); break; }
@@ -368,9 +403,9 @@ export class Visit {
     this.fresh = false;
     cam.position.copy(this.camera.lerp(want, k));
     // cadrage décalé : le verre et la vue restent dégagés
-    head.addScaledVector(this.b.set(-Math.cos(a), 0, Math.sin(a)), this.seat ? 0.55 : 0.32);
+    head.addScaledVector(this.b.set(-Math.cos(a), 0, Math.sin(a)), lerp(0.32, 0.55, this.low));
     head.addScaledVector(this.b.set(Math.sin(a), 0, Math.cos(a)), 1.2 * (1 - this.front));
-    head.y -= this.seat ? 0.02 : 0.12;
+    head.y -= lerp(0.12, 0.02, this.low);
     cam.lookAt(head);
   }
 }

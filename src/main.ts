@@ -76,6 +76,9 @@ import { chronoPage, TrialBoard } from './ui/trial';
 import { Tipsy } from './player/tipsy';
 import { Welcome } from './player/welcome';
 import { Weather } from './world/weather';
+import { Ambience } from './world/ambience';
+import { Meteo, NOON, SKIES, stationHour, type Sky } from './world/meteo';
+import { skyCard, skyControls } from './ui/sky';
 import { CLEAN, CONDITIONS, STEPS, Story, TOTAL } from './player/story';
 import { Career, packCard } from './player/career';
 import * as cloud from './net/cloud';
@@ -242,7 +245,8 @@ class Game {
       groomed: (x, z) => {
         if (this.park.contains(x, z)) return 1;
         // une fine couche soufflée se skie presque comme une piste, une congère freine
-        return 1 - (1 - Math.max(this.pistes.grooming(x, z), this.kickers.smoothed(x, z), this.bigair.smoothed(x, z), this.line.smoothed(x, z))) * (0.55 + 0.45 * this.snow.depth(x, z));
+        const made = Math.max(this.kickers.smoothed(x, z), this.bigair.smoothed(x, z), this.line.smoothed(x, z));
+        return 1 - (1 - Math.max(this.pistes.grooming(x, z) * (1 - 0.6 * (this.terrain.uniforms.uFresh.value as number)), made)) * (0.55 + 0.45 * this.snow.depth(x, z));
       },
       takeoff: (from, position, velocity) => this.park.takeoff(from, position, velocity) || this.bigair.takeoff(from, position, velocity) || this.line.takeoff(from, position, velocity) || this.kickers.takeoff(from, position, velocity),
       snow: (x, z) => this.snow.surface(x, z, 0.95),
@@ -264,7 +268,7 @@ class Game {
     this.career = new Career([...new Map(this.lifts.lifts.map(l => [l.data.name, { name: l.data.name, label: l.label }])).values()],
       [...new Set(L.world.pistes.flatMap(p => p.name && p.kind === 'downhill' ? [p.name] : []))].sort((a, b) => a.localeCompare(b, 'fr')));
     this.story = new Story(this.career, buildRuns(L));
-    this.profile = new Profile(this.atmo.sunDir);
+    this.profile = new Profile(new THREE.Vector3(...L.world.sun));
     this.avatar = await Avatar.load(this.profile.look);
     this.visit = new Visit(this.chalet, this.avatar, this.audio, {
       height: (x, z) => L.near.height(x, z) + this.snow.surface(x, z, 0.85),
@@ -305,7 +309,8 @@ class Game {
     this.scene.add(this.avatar.root, this.visit.gear.group);
     this.scene.add(this.drone.model);
     this.fx = new Effects(this.scene, L.near, this.tracks);
-    this.weather = new Weather(this.scene, this.atmo, this.fx, (x, z) => L.near.height(x, z) + this.snow.surface(x, z, 0.5)); this.scene.add(this.weather.group);
+    this.climate = new Ambience(this.scene, this.atmo, this.terrain, L, this.renderer, Q); this.scene.add(this.climate.group); this.meteo = new Meteo(() => { if (!$('panel-story').classList.contains('hidden')) this.tale?.menu(); }); this.dawn(true);
+    this.weather = new Weather(this.climate, this.atmo, this.fx, (x, z) => L.near.height(x, z) + this.snow.surface(x, z, 0.5)); this.scene.add(this.weather.group);
     this.marmots = new Marmots({
       pistes: L.world.pistes, height: (x, z) => L.near.height(x, z) + this.snow.surface(x, z, 0.15), normal: (x, z, out) => L.near.normal(x, z, out), free: (x, z, r) => L.near.inside(x, z, 60) && this.clear(x, z, r) && !this.details.hit(x, z, r), barred: (a, b) => this.details.fenced(a, b),
       print: (x, z, dx, dz) => this.tracks.stamp(x, z, dx, dz, 0.07, 0.03, 0.8, 0.2), puff: (p, count) => this.fx.puff(p, count), whistle: (vol, pan) => this.audio.whistle(vol, pan),
@@ -318,7 +323,7 @@ class Game {
     for (const o of [this.terrain.group, this.forest.group, this.rocks.group, this.buildings.mesh, this.town.parent!, this.pistes.group, this.details.group, this.kickers.group, this.bigair.group, this.line.group]) freeze(o);
     $('stat-pistes').textContent = String(new Set(L.world.pistes.filter(p => p.name && p.kind === 'downhill').map(p => p.name)).size);
     $('stat-lifts').textContent = String(this.lifts.lifts.length);
-    $('sources').textContent = L.world.sources + '. Sons : ElevenLabs.';
+    $('sources').textContent = L.world.sources + '. Sons : ElevenLabs. Météo : Open-Meteo.com (CC BY 4.0).';
     this.crew = new Crew(this.scene, this.lifts);
     this.tandem = new Tandem(this.crew, this.lifts);
     this.crew.notify = (title, sub) => { if (this.state === 'play') this.toast(title, sub); };
@@ -443,6 +448,7 @@ class Game {
     ui.onClick = () => audio.play('click', 0.5);
     ui.onShow = big => audio.play(big ? 'cheer' : 'gate', big ? 0.7 : 0.6);
     ui.onMap = () => this.setState('map');
+    ui.sky = () => skyCard(this.meteo.sky, this.storyHour);
     ui.onContinue = () => this.fresh ? this.greet() : this.toLift(story.tale.from);
     ui.onLift = name => this.fresh ? this.greet() : this.toLift(name);
     ui.onRun = name => { story.on = true; if (story.mask(name)) this.atTop(pistes.find(p => p.name === name)!); else this.toLift(story.liftFor(name), name); };
@@ -521,6 +527,14 @@ class Game {
   private follow(dt: number) {
     const { story, skier: sk } = this; if (!story.on || this.race.active) return;
     story.descents.update(dt, { x: sk.pos.x, z: sk.pos.z, vx: sk.vel.x, vz: sk.vel.z, fallen: sk.fallen > 0 });
+  }
+  // ------------------------------------------------------------ ciel
+  private climate!: Ambience; private meteo!: Meteo; private storyHour = NOON; private dusted: [Sky, Sky] | null = null;
+  /** Vraie météo en histoire, ciel choisi en libre. */
+  private dawn(sharp = false) {
+    const story = this.story.on, { sky } = this.meteo, asked = settings.sky; let want: Sky = story || asked === 'real' ? sky ?? SKIES.sun : SKIES[asked] ?? SKIES.sun;
+    if (!story && settings.powder && want.fresh < 1) { if (this.dusted?.[0] !== want) this.dusted = [want, { ...want, fresh: 1 }]; want = this.dusted![1]; }
+    const hour = story ? this.storyHour : settings.hour; if (sharp || want !== this.climate.sky || hour !== this.climate.hour) this.climate.set(want, hour, sharp);
   }
   /** Conditions du jour de la piste sous les skis ; jamais pendant un chrono ni une course. */
   private updateWeather(dt: number) {
@@ -838,6 +852,7 @@ class Game {
 
   /** `race` : départ de course ; la première mesure qui suit, faussée par le chargement du décor, est ignorée. */
   begin(x: number, z: number, h: number, race = false, exact = false, foot = false) {
+    this.storyHour = stationHour(); void this.meteo.refresh();
     this.story.descents.drop(); this.story.exposed = ''; this.weather.clear(); if (!this.arming) this.endTrial();
     if (this.race.active && !this.lining) { if (this.race.me?.done) this.raceUi.dismiss(); else this.race.quit(); }
     if (this.mode === 'walk') this.offFoot();
@@ -950,8 +965,8 @@ class Game {
       if (a === 'career') { this.openCareer(); return; }
       if (a === 'race') { this.openRace(); return; }
       document.querySelectorAll('.menu-nav button').forEach(x => x.classList.toggle('on', x === b));
-      if (a === 'play') { this.story.on = false; this.redraw(); this.buildStarts(); }
-      if (a === 'story') { this.story.on = true; this.redraw(); this.tale.menu(); }
+      if (a === 'play') { this.story.on = false; this.redraw(); this.buildStarts(); $('free-sky').replaceChildren(skyControls(() => this.meteo.sky, () => this.audio.play('click', 0.4), true)); }
+      if (a === 'story') { this.story.on = true; this.storyHour = stationHour(); void this.meteo.refresh(); this.redraw(); this.tale.menu(); }
       for (const p of panels) $(`panel-${p}`).classList.toggle('hidden', p !== a);
       $('live').classList.add('hidden');
     });
@@ -966,6 +981,7 @@ class Game {
       const a = b.dataset.action;
       if (a === 'resume') this.setState('play');
       if (a === 'options') this.openOptions();
+      if (a === 'sky') this.openOptions('sky');
       if (a === 'map') this.setState('map');
       if (a === 'party') this.openParty();
       if (a === 'profile') this.openProfile();
@@ -1003,9 +1019,9 @@ class Game {
 
   openParty() { this.partyFrom = this.state; this.setState('party'); }
 
-  openOptions() {
+  openOptions(tab = '') {
     if (this.state !== 'options') this.optionsFrom = this.state;
-    this.setState('options');
+    this.setState('options'); if (tab) document.querySelectorAll<HTMLElement>('#opt-tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     const on = document.querySelector<HTMLButtonElement>('#opt-tabs button.on')!;
     this.buildOptions(on.dataset.tab!);
   }
@@ -1036,7 +1052,10 @@ class Game {
     };
     const hint = (text: string) => { const p = document.createElement('p'); p.className = 'hint'; p.textContent = text; body.append(p); };
     const pct = (v: number) => `${Math.round(v * 100)} %`;
-    if (tab === 'gfx') {
+    if (tab === 'sky') {
+      if (this.story.on) { body.append(skyCard(this.meteo.sky, this.storyHour)); hint('En mode histoire, le ciel suit la vraie météo de la station. En mode libre, tu choisis le temps et l\'heure.'); }
+      else body.append(skyControls(() => this.meteo.sky, () => this.audio.play('click', 0.4)));
+    } else if (tab === 'gfx') {
       const q = document.createElement('select');
       q.innerHTML = '<option value="0">Légère' + (TOUCH ? ' · conseillée sur téléphone' : '') + '</option><option value="1">Équilibrée</option><option value="2">Élevée</option>';
       q.value = String(settings.quality);
@@ -1186,7 +1205,7 @@ class Game {
     document.querySelector('#map-close kbd')!.textContent = keyLabel(settings.bindings.map[0]);
     // construite à la première ouverture
     if (!this.relief) {
-      this.relief = new Map3D(this.L, this.lifts.lifts, this.map, [this.buildings.mesh, this.town], this.chalet, this.bigair.start, this.line.spot(260), this.atmo.sunDir, $('map-view'), $('map-tags'));
+      this.relief = new Map3D(this.L, this.lifts.lifts, this.map, [this.buildings.mesh, this.town], this.chalet, this.bigair.start, this.line.spot(260), new THREE.Vector3(...this.L.world.sun), $('map-view'), $('map-tags'));
       this.relief.guide = s => this.guide(s); this.relief.onReveal = () => this.audio.play('cheer', 0.6);
       this.relief.closed = d => this.story.on && ('jump' in d ? !this.story.spot('jump') : 'line' in d ? !this.story.spot('line') : 'restaurant' in d ? !this.story.opens('Rocherousse') : 'serre' in d ? !this.story.opens('Louret') : false);
       this.relief.onGo = d => {
@@ -1345,6 +1364,7 @@ class Game {
     this.forest.update(this.camera.position, focus);
     this.rocks.update(focus, this.camera.position);
     this.chalet.update(this.state === 'play' || this.state === 'menu' ? dt : 0, this.camera.position, focus);
+    this.dawn(); this.climate.update(dt, this.camera, this.mode === 'walk' && this.visit.inside, this.mode === 'lift' && this.ride?.lift.kind === 'gondola', this.renderer.domElement.height); this.fx.shine(this.climate.level);
     this.atmo.follow(focus);
     this.updateAudio(dt);
     this.display.daze(this.under === 'menu' ? 0 : this.tipsy.k, this.tipsy.t);
@@ -2316,7 +2336,7 @@ class Game {
     if (on) {
       const facing = ahead.dot(this.atmo.sunDir), s = this.v1.copy(this.atmo.sunDir).applyQuaternion(this.swivel.copy(this.camera.quaternion).invert());
       const reach = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), z = Math.max(0.2, -s.z);
-      sun.x = THREE.MathUtils.clamp(s.x / z / reach / this.camera.aspect, -1.2, 1.2); sun.y = THREE.MathUtils.clamp(s.y / z / reach, -1.2, 1.2); sun.k = THREE.MathUtils.smoothstep(facing, 0.35, 0.9);
+      sun.x = THREE.MathUtils.clamp(s.x / z / reach / this.camera.aspect, -1.2, 1.2); sun.y = THREE.MathUtils.clamp(s.y / z / reach, -1.2, 1.2); sun.k = THREE.MathUtils.smoothstep(facing, 0.35, 0.9) * this.climate.glare;
     }
     this.goggles.update(dt, { on, speed: ski ? sk.speed : 0, powder: ski ? sk.powder : 0, skid: ski ? sk.skid : 0, airborne: sk.airborne, sun, yaw, pitch }, PALETTE[this.avatar.look.eyes1] ?? '#ff7a1a');
   }
@@ -2402,7 +2422,7 @@ class Game {
     const v = playing ? this.mode === 'drone' ? this.drone.velocity.length() : sk.speed : 0;
     const vn = Math.min(1, v / 25);
     a.set('menu', this.state === 'menu' ? settings.music * 0.7 : 0, 1, 0.6);
-    a.set('wind', playing ? (this.mode === 'lift' ? 0.18 : 0.03 + vn * vn * 0.9) + 0.6 * this.weather.gust + (this.weather.warn ? 0.18 : 0) : 0, 0.8 + vn * 0.5 + 0.35 * this.weather.gust);
+    a.set('wind', playing ? (this.mode === 'lift' ? 0.18 : 0.03 + vn * vn * 0.9) + 0.6 * this.weather.gust + (this.weather.warn ? 0.18 : 0) + (this.visit.inside ? 0 : 0.02 * Math.min(16, Math.max(0, this.climate.sky.wind - 3))) : 0, 0.8 + vn * 0.5 + 0.35 * this.weather.gust);
     // neige sous les skis : mêmes grandeurs que la pose du corps, sans lissage audible
     const firm = 1 - sk.powder, load = sk.carveLoad, skid = Math.max(sk.skid, sk.slick * 0.5, this.mode === 'ski' ? this.form.wedge * 0.45 : 0), quick = 0.018;
     a.set('ski-glide', skiing ? Math.min(0.55, v / 14) * firm * (1 - 0.55 * load) * (1 - 0.8 * skid) : 0, 0.8 + vn * 0.5, quick, 2500 + 12000 * vn);

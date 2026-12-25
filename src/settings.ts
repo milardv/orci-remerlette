@@ -1,3 +1,4 @@
+import { NOON, type SkyName } from './world/meteo';
 /** Réglages persistants (graphismes, caméra, commandes, sons). */
 export type Action = 'help' | 'left' | 'right' | 'forward' | 'brake' | 'tuck' | 'jump' | 'lift' | 'fast' | 'skip' | 'camera' | 'camReset' | 'map' | 'respawn' | 'drone' | 'skis' | 'spin' | 'flip' | 'front' | 'cork' | 'grab' | 'eagle' | 'daffy' | 'superman' | 'chat';
 
@@ -56,6 +57,7 @@ export interface Settings {
   speedFx: number;        // intensité des effets de vitesse
   slowFall: boolean;      // ralenti pendant les chutes
   tipsy: boolean;         // ivresse après une bière
+  sky: SkyName | 'real'; hour: number; powder: boolean;   // ciel du mode libre
   wild: boolean;          // verglas, jour blanc et vent en mode histoire
   slowTrick: boolean;     // ralenti et changements de plan pendant les belles figures
   master: number; sfx: number; ambience: number; music: number;
@@ -65,7 +67,7 @@ export interface Settings {
 
 // un téléphone part sur les réglages légers
 const DEFAULTS: Settings = {
-  tipsy: true, wild: true, quality: matchMedia('(pointer: coarse)').matches ? 0 : 1, renderScale: 1, adaptive: true, showPerf: false, fps: matchMedia('(pointer: coarse)').matches ? 60 : 0, shadows: true, pisteHelpers: false, fov: 62, camDistance: 1, camAutoCenter: true, mouseSens: 1, invertY: false, steerSens: 1, speedFx: 1, slowFall: true, slowTrick: true,
+  sky: 'sun', hour: NOON, powder: false, tipsy: true, wild: true, quality: matchMedia('(pointer: coarse)').matches ? 0 : 1, renderScale: 1, adaptive: true, showPerf: false, fps: matchMedia('(pointer: coarse)').matches ? 60 : 0, shadows: true, pisteHelpers: false, fov: 62, camDistance: 1, camAutoCenter: true, mouseSens: 1, invertY: false, steerSens: 1, speedFx: 1, slowFall: true, slowTrick: true,
   master: 0.8, sfx: 1, ambience: 0.7, music: 0.5,
   touchSize: 1, touchOpacity: 0.75, touchSwap: false,
   bindings: DEFAULT_BINDINGS,

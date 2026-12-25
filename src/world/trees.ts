@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Loaded } from './data';
 import { resend, split } from './tiles';
+import { uShadow, uShine } from './hour';
 
 const STRIDE = 6; // x, y, z, échelle, type, rotation
 
@@ -76,11 +77,11 @@ export class Forest {
     const t = L.trees; this.count = t.length / STRIDE;
     this.nearRadius = quality > 1 ? 280 : quality > 0 ? 150 : 130;
     this.farUniforms.uNearR.value = this.nearRadius;
-    const lightTex = L.tex.light, half = L.near.half;
+    const half = L.near.half;
 
     const shade = (mat: THREE.Material, alphaVeil = false) => {
       mat.onBeforeCompile = (sh) => {
-        sh.uniforms.uLightT = { value: lightTex }; sh.uniforms.uHalf = { value: half };
+        sh.uniforms.uLightT = L.light; sh.uniforms.uHalf = { value: half };
         sh.vertexShader = sh.vertexShader.replace('void main() {', 'uniform sampler2D uLightT; uniform float uHalf; varying float vSun;\nvoid main() {')
           .replace('#include <begin_vertex>', `#include <begin_vertex>
             vec4 ipos = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
@@ -130,19 +131,19 @@ export class Forest {
     };
     const farMat = new THREE.MeshBasicMaterial({ map: atlas, alphaTest: 0.5, side: THREE.DoubleSide, alphaToCoverage: true });
     farMat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.farUniforms, { uLightT: { value: lightTex }, uHalf: { value: half } });
+      Object.assign(sh.uniforms, this.farUniforms, { uLightT: L.light, uShine, uShadow, uHalf: { value: half } });
       sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute float aKind; uniform vec3 uCam; uniform float uNearR; uniform sampler2D uLightT; uniform float uHalf; varying float vSun;\nvoid main() {')
         .replace('#include <uv_vertex>', `#include <uv_vertex>\n          vMapUv.x += aKind / ${KINDS.length.toFixed(1)};`)
         .replace('#include <project_vertex>', `#include <project_vertex>
           vec4 ip = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
           if (distance(ip.xz, uCam.xz) < uNearR) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
           vSun = texture(uLightT, (ip.xz + uHalf) / (2.0 * uHalf)).r;`);
-      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vSun;\nvoid main() {')
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vSun; uniform vec3 uShine, uShadow;\nvoid main() {')
         // les rameaux fins gardent leur densité au loin malgré la réduction de texture
         .replace('#include <map_fragment>', `#include <map_fragment>
           vec2 texel = vMapUv * vec2(textureSize(map, 0));
           diffuseColor.a *= 1.0 + 0.4 * max(0.0, 0.5 * log2(max(dot(dFdx(texel), dFdx(texel)), dot(dFdy(texel), dFdy(texel)))));
-          diffuseColor.rgb *= mix(0.42, 1.0, vSun) * 1.45;`);
+          diffuseColor.rgb *= (0.42 * uShadow + 0.58 * vSun * uShine) * 1.45;`);
     };
     // toutes les espèces dans le même lot
     const cross = quad(), kinds = new Float32Array(this.count); cross.setAttribute('aKind', new THREE.InstancedBufferAttribute(kinds, 1));

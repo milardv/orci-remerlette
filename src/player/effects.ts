@@ -51,6 +51,8 @@ export class Effects {
   private snowMat: THREE.PointsMaterial;
   /** Grains à la bonne taille quand la scène est calculée moins fine que l'écran. */
   fine(ratio: number) { this.snowMat.size = 0.3 * ratio; }
+  /** Clarté du moment : la neige soulevée ne brille pas la nuit. */
+  shine(k: number) { this.snowMat.color.setRGB(PLAIN.r * k, PLAIN.g * k, PLAIN.b * k); if (this.dye === 'neige-or') this.snowMat.color.setRGB(1.6 * k, k, 0.16 * k); this.airMat.color.setScalar(1.5 * k); }
   /** Couleur de la neige soulevée : récompense choisie, vide pour de la neige. */
   dye = ''; private arc = { value: 0 };
 

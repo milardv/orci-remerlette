@@ -199,9 +199,9 @@ export class Terrain {
       uSnowNormal: { value: snowNormal },
       uMarkers: { value: markers },
       uHeight: { value: heightTex }, uN: { value: hf.n }, uCell: { value: hf.cell }, uHalf: { value: hf.half },
-      uSplat: { value: L.tex.splat }, uLight: { value: L.tex.light }, uNormalT: { value: L.tex.normal }, uOrtho: { value: L.tex.ortho },
+      uSplat: { value: L.tex.splat }, uLight: L.light, uNormalT: { value: L.tex.normal }, uOrtho: { value: L.tex.ortho },
       uSkirt: { value: 40 }, uSunVis: { value: 1 }, uTime: { value: 0 }, uSunDir: { value: new THREE.Vector3(...L.world.sun) },
-      uGlow: { value: new THREE.Vector3() },
+      uGlow: { value: new THREE.Vector3() }, uFresh: { value: 0 },
       uTint: { value: [...DIFF_COLOR, '#f4f7fa'].map(c => new THREE.Color(c)) },
       ...snow.uniforms,
     };
@@ -268,7 +268,7 @@ ${NOISE_GLSL}
 ${SNOW_GLSL}
 ${LAYER_GLSL}
 ${FLOW_GLSL}
-uniform vec3 uGlow; uniform vec3 uTint[6];
+uniform vec3 uGlow; uniform vec3 uTint[6]; uniform float uFresh;
 uniform sampler2D uSnowNormal, uHeight, uLumpS; uniform float uCell;
 uniform vec4 uMarkers;
 // pente lissée du relief, pour les bosses absentes de la texture de normales
@@ -307,25 +307,27 @@ void main() {`)
             steepness = mix(steepness, (1.0 - wn.y) * 0.9, loaded); gSp.b *= 1.0 - loaded; gSp.a *= 1.0 - loaded;
           }
           vec3 gFlat = wn;
-          gSp.r = max(gSp.r, park);
+          // neige fraîche : le damage et les plaques disparaissent dessous
+          float fresh = uFresh * (1.0 - park); gSp.r = max(gSp.r * (1.0 - 0.9 * fresh), park);
 ${relief}
           // damage : sillons de la dameuse, bandes de passage, traces des autres skieurs
-          float inside = 1.0 - smoothstep(-0.9, 0.3, edge), level = cover.r + (lump.g - 0.5) * 0.3 + (lump.b - 0.5) * 0.12;
+          float inside = 1.0 - smoothstep(-0.9, 0.3, edge), level = cover.r + 0.6 * fresh + (lump.g - 0.5) * 0.3 + (lump.b - 0.5) * 0.12;
           float cord = 0.0, groove = 0.0, churn = 0.0, furrow = 0.0, scraped = 0.0, seam = 0.0, stripe = 0.0;
+          float covered = 1.0 - smoothstep(0.1, 0.8, fresh);
           float reachP = 1.0 - smoothstep(${light ? '120.0, 260.0' : '260.0, 700.0'}, dist);
           if (reachP > 0.0 && edge < 9.0 && park <= 0.0) {
             vec4 fl = pisteFlow(vWP.xz, uHalf);
             vec2 along = normalize(fl.zw + 1e-5), across = vec2(along.y, -along.x), jx = dFdx(vWP.xz), jy = dFdy(vWP.xz);
             float size = abs(dot(jx, across)) + abs(dot(jy, across)), firm = keep * cover.b;
-            scraped = (1.0 - smoothstep(0.16, 0.36, level)) * inside * firm;
-            cord = inside * firm * smoothstep(0.2, 0.4, level) * (1.0 - smoothstep(0.66, 0.86, level)) * (1.0 - pressed);
+            scraped = (1.0 - smoothstep(0.16, 0.36, level)) * inside * firm * covered;
+            cord = inside * firm * covered * smoothstep(0.2, 0.4, level) * (1.0 - smoothstep(0.66, 0.86, level)) * (1.0 - pressed);
             // sillons fins tout près, puis stries larges qui portent la direction de loin
             float lane = fl.x / 4.6, bed = fract(lane) - 0.5, sharp = 1.0 - smoothstep(0.024, 0.052, size), wave = fl.x * 6.28319 / 0.09;
             furrow = 0.5 + 0.5 * cos(wave);
             float slopeC = sin(wave) * 0.34 * sharp * cord;
             ${light ? 'vec2 wide = noiseX(vec2(fl.x * 2.3, fl.y * 0.05)); float s0 = wide.x, s1 = s0 + 0.5 * wide.y;' : 'float s0 = noise(vec2(fl.x * 2.3, fl.y * 0.05)), s1 = noise(vec2((fl.x + 0.22) * 2.3, fl.y * 0.05));'}
-            stripe = (s0 - 0.5) * (1.0 - smoothstep(0.2, 0.6, size)) * inside;
-            slopeC += (s0 - s1) * 0.55 * inside * firm * (1.0 - smoothstep(0.2, 0.6, size));
+            stripe = covered * (s0 - 0.5) * (1.0 - smoothstep(0.2, 0.6, size)) * inside;
+            slopeC += covered * (s0 - s1) * 0.55 * inside * firm * (1.0 - smoothstep(0.2, 0.6, size));
             seam = smoothstep(0.455, 0.49, abs(bed)) * cord * (1.0 - smoothstep(0.1, 0.35, size));
             slopeC += sign(bed) * seam * 0.35;
             wn = normalize(wn + vec3(across.x, 0.0, across.y) * slopeC * (1.0 - 0.75 * scraped));
@@ -334,7 +336,7 @@ ${relief}
             vec2 uvp = fl.xy / vec2(${PASS_SIZE.map(v => v.toFixed(1)).join(', ')}), sx = vec2(dot(jx, across), dot(jx, along)), sy = vec2(dot(jy, across), dot(jy, along));
             const vec2 per = 1.0 / vec2(${PASS_SIZE.map(v => v.toFixed(1)).join(', ')});
             vec4 pass = textureGrad(uPass, uvp, sx * per, sy * per);
-            float used = mix(0.3 * (1.0 - smoothstep(3.0, 9.0, edge)), 0.55 + 0.45 * smoothstep(0.4, 0.75, level + 0.2 * (lump.b - 0.5)), inside) * firm * reachP * (1.0 - pressed) * (1.0 - 0.6 * scraped);
+            float used = mix(0.3 * (1.0 - smoothstep(3.0, 9.0, edge)), 0.55 + 0.45 * smoothstep(0.4, 0.75, level + 0.2 * (lump.b - 0.5)), inside) * firm * reachP * (1.0 - pressed) * (1.0 - 0.6 * scraped) * (0.12 + 0.88 * covered);
             vec2 tilt = (pass.rg * 2.0 - 1.0) * used * 1.5;
             wn = normalize(wn + vec3(across.x * tilt.x + along.x * tilt.y, 0.0, across.y * tilt.x + along.y * tilt.y));
             groove = pass.b * used; churn = pass.a * used;
@@ -352,7 +354,7 @@ ${relief}
           }
           // peu de neige : herbe et cailloux affleurent hors piste, plaques dures et lisses sur piste
           float groomed = 1.0 - smoothstep(-1.0, 1.5, edge);
-          float amount = cover.r + (lump.g - 0.5) * 0.22;
+          float amount = cover.r + 0.5 * fresh + (lump.g - 0.5) * 0.22;
           float bare = (1.0 - smoothstep(0.03, 0.2, amount)) * (1.0 - groomed) * keep * cover.b * 0.6;
           vec4 blades = bare > 0.0 ? textureLod(uLump, vWP.xz / 7.3, lod + 2.8) : vec4(0.0);
           float tuft = smoothstep(0.7 - 0.3 * bare, 0.8 - 0.26 * bare, 0.3 * lump.a + 0.3 * lump.b + 0.4 * blades.a) * bare;
@@ -491,7 +493,7 @@ export class FarTerrain {
       mat.customProgramCacheKey = () => 'lointain' + hollow;
       mat.onBeforeCompile = (sh) => {
         sh.uniforms.uGrit = uGrit; sh.uniforms.uCrag = uCrag;
-        sh.uniforms.uFarN = { value: L.tex.farNormal };
+        sh.uniforms.uFarN = L.farNormal;
         sh.uniforms.uOrthoF = { value: L.tex.orthoFar };
         sh.uniforms.uFarHalf = { value: hf.half };
         sh.uniforms.uNearHalf = { value: nearHalf };

@@ -50,6 +50,12 @@ Commandes (modifiables dans Options) : gauche/droite ou Q/D = virer, Maj = schus
 
 Paliers, temps à battre et suivi des descentes : `src/player/story.ts` ; écrans : `src/ui/story.ts`.
 
+## Météo et heure
+
+- **Histoire** : le ciel suit la vraie météo de la station. `src/world/meteo.ts` lit Open-Meteo (CC BY 4.0, sans clé) à 1 850, 2 250 et 2 650 m, garde le relevé 20 minutes et retombe sur le dernier connu, puis sur un grand soleil, sans connexion. L'heure est celle de Paris, ramenée entre 9 h 15 et 16 h.
+- **Libre** : neuf ciels (dont la vraie météo), l'heure de 6 h à 22 h et la poudreuse partout, depuis le menu Mode libre, Options > Météo ou la pause.
+- **Rendu** : `src/world/ambience.ts` compose lumière, brouillard par altitude, bancs de brume, mer de nuages, flocons et pluie ; `src/world/shade.ts` recalcule les ombres portées des montagnes quand l'heure change, un carreau par image. La neige fraîche recouvre le damage et freine.
+
 ## Contre la montre
 
 Sur chacune des 60 pistes, dans les deux modes : depuis le départ de la piste, la carte 3D ou Progrès, onglet « Chronos ». R relance.
@@ -163,13 +169,13 @@ Accès : **Skier → Restaurant de Rocherousse**, la carte 3D, ou à skis. À l'
 
 L'extérieur (pignons, cheminée, terrasse, transats) suit des photos publiques du restaurant. L'intérieur est une interprétation, faute de photo. `blender -b --factory-startup --python-exit-code 1 -P tools/rocherousse.py` remplace `tools/rocherousse.blend` et `public/data/rocherousse.glb`. `src/world/chalet.ts` affiche le chalet et aplanit le terrain, `src/player/visit.ts` gère le joueur à pied.
 
-Au comptoir : bière, barquette de frites ou panini (`src/world/snack.ts`), à déguster debout ou dans un transat ; la caméra passe devant pendant la bouchée. Une bière finie rend ivre trois minutes (`src/player/tipsy.ts`) : vue double, réflexes lents, cap qui flotte et embardées à contrer sous peine de chute. Réglage « Ivresse après une bière ».
+Au comptoir : bière, barquette de frites ou panini (`src/world/snack.ts`), à déguster debout ou dans un transat (sac posé à côté, assis, puis allongé) ; la caméra passe devant pendant la bouchée. Une bière finie rend ivre trois minutes (`src/player/tipsy.ts`) : vue double, réflexes lents, cap qui flotte et embardées à contrer sous peine de chute. Réglage « Ivresse après une bière ».
 
 ## Rochers, arbres et nuages
 
 - `blender -b --factory-startup --python-exit-code 1 -P tools/nature.py` produit les modèles (`public/data/nature.glb`).
 - `.venv/bin/python tools/nature_place.py` les implante hors des pistes, remontées, routes et bâtiments : 49 000 végétaux et environ 58 000 rochers, là où la neige ne tient pas. Les arbres et les gros rochers arrêtent le skieur.
-- `src/world/clouds.ts` calcule cumulus et cirrus une seule fois au chargement, dans un panorama.
+- `src/world/clouds.ts` calcule cumulus et cirrus dans un panorama, au chargement puis à chaque changement de météo, une tuile par image.
 
 ## Neige
 

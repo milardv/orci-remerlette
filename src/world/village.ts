@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, uGrit } from './noise';
+import { uNight } from './hour';
 import { CHALET } from './chalet';
 import { reach } from './lighten';
 import { fade, resend } from './tiles';
@@ -9,7 +10,7 @@ import { fade, resend } from './tiles';
 function facade() {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .77 });
   mat.onBeforeCompile = shader => {
-    shader.uniforms.uGrit = uGrit;
+    shader.uniforms.uGrit = uGrit; shader.uniforms.uNight = uNight;
     shader.vertexShader = 'varying vec3 vVillage;\n' + shader.vertexShader.replace('#include <project_vertex>', `
       vec4 site = vec4(transformed,1.);
       #ifdef USE_INSTANCING
@@ -18,7 +19,7 @@ function facade() {
       vVillage = (modelMatrix * site).xyz;
       #include <project_vertex>
     `);
-    shader.fragmentShader = 'varying vec3 vVillage;\n' + NOISE_GLSL + shader.fragmentShader.replace('#include <normal_fragment_maps>', `
+    shader.fragmentShader = 'varying vec3 vVillage; uniform float uNight;\n' + NOISE_GLSL + shader.fragmentShader.replace('#include <normal_fragment_maps>', `
       #include <normal_fragment_maps>
       vec3 base = diffuseColor.rgb;
       vec3 nw = inverseTransformDirection(normal,viewMatrix);
@@ -31,7 +32,8 @@ function facade() {
         tint = mix(tint,vec3(.035,.12,.27),sky);
         tint *= .68+.32*hash12(floor(uv/vec2(2.,3.)));
         diffuseColor.rgb = tint*.44;
-        totalEmissiveRadiance += tint*.32;
+        float room = hash12(floor(uv/vec2(2.,3.))+7.);
+        totalEmissiveRadiance += tint*.32*(1.-uNight) + vec3(1.,.6,.27)*step(.42,room)*(.3+.6*room)*uNight*.8;
         roughnessFactor=.28;
       } else if(base.r>.93 && base.b<.3) {
         totalEmissiveRadiance += base*.88;

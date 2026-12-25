@@ -61,7 +61,8 @@
     </div>
     <div class="menu-panel hidden" id="panel-play">
       <h2>Mode libre</h2>
-      <p class="lead">Toutes les remontées de Merlette sont ouvertes. Choisis ton point de départ.</p>
+      <p class="lead">Toutes les remontées sont ouvertes. Choisis ton point de départ.</p>
+      <div id="free-sky"></div>
       <div id="starts" class="starts"></div>
     </div>
     <div class="menu-panel hidden" id="panel-credits">
@@ -139,6 +140,7 @@
       <button data-action="resume" class="go">Reprendre <kbd class="by-mouse">Échap</kbd></button>
       <div class="pause-list">
         <button data-action="map">Carte 3D <kbd id="pause-map" class="by-mouse"></kbd></button>
+        <button data-action="sky">Météo et heure</button>
         <button data-action="tale" hidden>Histoire <small id="pause-tale"></small></button>
         <button data-action="respawn"><span id="pause-back"></span> <kbd id="pause-respawn" class="by-mouse"></kbd></button>
         <button data-action="forfeit" hidden>Abandonner la course</button>
@@ -164,6 +166,7 @@
         <h2>Options</h2>
         <nav id="opt-tabs" class="opt-tabs">
           <button data-tab="gfx" class="on">Graphismes</button>
+          <button data-tab="sky">Météo</button>
           <button data-tab="cam">Caméra</button>
           <button data-tab="keys">Commandes</button>
           <button data-tab="snd">Sons</button>

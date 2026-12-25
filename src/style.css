@@ -43,6 +43,9 @@ kbd { font-family: var(--display); font-weight: 700; font-size: 13px; letter-spa
 .menu-nav button { background: none; border: 0; padding: var(--s2) 0; font-family: var(--display); font-weight: 700; font-size: 30px; letter-spacing: 0.02em; text-transform: uppercase; color: var(--text-2); cursor: pointer; transition: color 150ms ease-out, transform 150ms ease-out; }
 .menu-nav button:hover, .menu-nav button.on { color: var(--text); transform: translateX(6px); }
 .menu-nav button.primary { color: var(--text); font-size: 44px; }
+.menu-nav:has(.on) button.primary:not(.on) { color: var(--text-2); }
+.menu-nav button.on::after { content: ''; display: block; height: 3px; width: 48px; background: var(--accent); margin-top: 2px; }
+.menu-nav:has(.on) button.primary:not(.on)::after { background: transparent !important; }
 .menu-nav button.primary::after { content: ''; display: block; height: 3px; width: 48px; background: var(--accent); margin-top: 2px; }
 .menu-foot { color: var(--text-3); font-size: 13px; font-variant-numeric: tabular-nums; }
 
@@ -164,14 +167,14 @@ kbd { font-family: var(--display); font-weight: 700; font-size: 13px; letter-spa
 .spd b.fast { color: var(--accent); }
 
 /* ---------- options */
-.opt-box { width: min(680px, 92vw); max-height: 88vh; display: flex; flex-direction: column; background: var(--ink); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
+.opt-box { width: min(720px, 92vw); height: min(640px, 88vh); display: flex; flex-direction: column; background: var(--ink); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
 .opt-head { padding: var(--s5) var(--s6) 0; border-bottom: 1px solid var(--line); }
 .opt-head h2 { margin: 0 0 var(--s3); font-family: var(--display); font-weight: 700; font-size: 28px; letter-spacing: 0.02em; text-transform: uppercase; }
 .opt-tabs { display: flex; gap: var(--s5); }
 .opt-tabs button { background: none; border: 0; padding: var(--s2) 0 var(--s3); font-family: var(--display); font-weight: 700; font-size: 18px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-3); cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -1px; }
 .opt-tabs button:hover { color: var(--text-2); }
 .opt-tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
-.opt-body { padding: var(--s3) var(--s6) var(--s5); overflow: auto; }
+.opt-body { flex: 1; min-height: 0; padding: var(--s3) var(--s6) var(--s5); overflow: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.3) transparent; }
 .opt-body .row { grid-template-columns: 1fr 260px; }
 .opt-body .row:first-child { border-top: 0; }
 .ctl { display: flex; align-items: center; gap: var(--s3); }
@@ -473,6 +476,7 @@ body:not(.touch) .by-touch, .touch .by-mouse { display: none; }
 .touch .menu-foot { font-size: 11px; }
 .touch .menu-panel { flex: 1; width: auto; max-height: calc(100% - 24px); margin: 0 var(--rr) 0 0; padding: var(--s4); }
 .touch .menu-panel h2 { margin-bottom: var(--s2); font-size: 22px; }
+.touch .menu-panel .lead { margin: 0 0 var(--s3); font-size: 14px; }
 .touch .pause-box { display: grid; grid-template-columns: 1fr 1fr; align-content: center; gap: 0 var(--s5); width: min(560px, 74vw); padding: var(--t) var(--s5) var(--b) max(var(--s5), var(--l)); }
 .touch .pause-box header { gap: var(--s3); }
 .touch .pause-box h2 { font-size: 25px; }
@@ -486,7 +490,7 @@ body:not(.touch) .by-touch, .touch .by-mouse { display: none; }
 .touch .pause-list button { min-height: 44px; font-size: 20px; }
 .touch .pause-list:last-child { grid-column: 1 / -1; display: flex; border-top: 1px solid var(--line); }
 .touch.paused .chat { left: auto; right: var(--rr); top: var(--t); bottom: var(--b); }
-.touch .opt-box { max-height: 96vh; }
+.touch .opt-box { height: min(560px, 96vh); }
 .touch .opt-head, .touch .opt-body, .touch .opt-foot { padding-left: var(--s4); padding-right: var(--s4); }
 .touch .opt-head { padding-top: var(--s3); }
 .touch .opt-head h2, .touch .opt-foot span { display: none; }
@@ -822,7 +826,8 @@ body:has(#career:not(.hidden)) .feat-pop { top: auto; bottom: var(--s5); }
 .stamps .feat b:last-child { grid-row: 1 / 3; }
 
 .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: var(--s4); margin-top: var(--s4); }
-.stats.big { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); margin-top: 0; }
+.stats.big { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 0; }
+@media (max-width: 1100px) { .stats.big { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .stat { padding: var(--s4); border-radius: 12px; background: rgba(255, 255, 255, 0.05); }
 .stat.big { padding: var(--s5); background: rgba(255, 255, 255, 0.09); }
 .stat > small { display: block; color: var(--text-2); font-size: 14px; }
@@ -1388,3 +1393,61 @@ body:not(.touch) #hud.walking .prompt { bottom: 148px; }
 .visit u { text-decoration: none; }
 .visit small .eat u { position: static; height: auto; background: none; border: 0; }
 .visit.dry .eat { display: none; }
+
+/* ------------------------------------------------------------ ciel : météo et heure */
+.sky-set { display: grid; gap: var(--s4); }
+details.sky-box { margin-bottom: var(--s4); border: 1px solid var(--line); border-radius: var(--r); background: rgba(255, 255, 255, 0.05); }
+details.sky-box .sky-set { padding: 0 var(--s4) var(--s2); }
+.sky-title { display: flex; align-items: center; gap: var(--s3); min-height: 60px; padding: var(--s2) var(--s4); cursor: pointer; list-style: none; }
+.sky-title::-webkit-details-marker { display: none; }
+.sky-title svg { flex: none; width: 30px; height: 30px; }
+.sky-title span { flex: 1; min-width: 0; color: var(--text-2); font-size: 13px; line-height: 1.3; }
+.sky-title small { display: block; font-size: 12px; }
+.sky-title b { display: block; color: var(--text); font-size: 16px; }
+.sky-title em { flex: none; padding: 7px 14px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); color: var(--text); font-style: normal; font-size: 13px; font-weight: 600; }
+.sky-title em::before { content: 'Changer'; }
+[open] > .sky-title em::before { content: 'Fermer'; }
+.sky-title:hover em { background: rgba(255, 255, 255, 0.18); }
+.sky-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s2); }
+.sky-grid button { display: grid; justify-items: center; align-content: center; gap: var(--s1); min-height: 76px; padding: var(--s2); border: 1px solid var(--line); border-radius: var(--r); background: rgba(255, 255, 255, 0.05); color: var(--text-2); font: inherit; font-size: 13px; font-weight: 600; line-height: 1.2; text-align: center; cursor: pointer; transition: background 0.15s, border-color 0.15s, color 0.15s; }
+.sky-grid button:first-child { grid-column: 1 / -1; grid-auto-flow: column; justify-content: center; justify-items: start; gap: var(--s3); min-height: 48px; text-align: left; }
+.sky-grid svg, .sky-card > svg { width: 28px; height: 28px; }
+.sky-grid small { display: block; margin-top: 1px; font-size: 12px; font-weight: 400; opacity: 0.85; }
+.sky-grid button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.11); color: var(--text); }
+.sky-grid button[aria-checked=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.sky-grid button:disabled { opacity: 0.45; cursor: default; }
+.sky-time { display: grid; gap: var(--s2); }
+.sky-time > div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); }
+.sky-time output { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sky-time input { width: 100%; height: 28px; margin: 0; accent-color: var(--accent); }
+.sky-powder { display: flex; justify-content: space-between; align-items: center; gap: var(--s4); padding: var(--s3) 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.sky-powder small { display: block; color: var(--text-2); font-size: 13px; }
+.sky-powder i { flex: none; width: 46px; height: 26px; border-radius: 999px; background: rgba(255, 255, 255, 0.16); position: relative; transition: background 0.15s; }
+.sky-powder i::after { content: ''; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+.sky-powder[aria-checked=true] i { background: var(--accent); }
+.sky-powder[aria-checked=true] i::after { transform: translateX(20px); }
+.sky-card { display: flex; align-items: center; gap: var(--s4); padding: var(--s3) var(--s4); margin-bottom: var(--s3); border: 1px solid var(--line); border-radius: var(--r); background: rgba(255, 255, 255, 0.05); }
+.sky-card > svg { flex: none; width: 34px; height: 34px; }
+.sky-card div { display: grid; gap: 1px; min-width: 0; }
+.sky-card small, .sky-card span { color: var(--text-2); font-size: 13px; }
+.sky-card b { font-size: 17px; }
+
+/* ------------------------------------------------------------ rien ne se recouvre */
+/* écran d'ordinateur moyen : l'invite se range à droite du compteur au lieu de passer dessus */
+@media (max-width: 1500px) {
+  body:not(.touch) #hud:not(.walking) > .speedo { padding: var(--s3) var(--s4); }
+  body:not(.touch) #hud:not(.walking) > .speedo .meta { gap: var(--s3); font-size: 15px; }
+}
+#hud:has(> .banner.show, > .quest:not(.hidden)) .cmd:not(:has(.cmd-panel:not(.hidden))) { opacity: 0; pointer-events: none; }
+.touch .prompt:not(.bare) small { white-space: normal; max-width: 150px; font-size: 12px; }
+.touch .pause-list:last-child { gap: var(--s4); }
+.touch .pause-list:last-child button { width: auto; white-space: nowrap; }
+.touch :is(.piste small, .crew-row small, .pause-box dt, .tag.food small) { font-size: 11px; }
+.toast small { color: #fff; text-shadow: 0 0 3px rgba(6, 14, 24, 0.9), 0 1px 10px rgba(6, 14, 24, 0.8); }
+#hud:has(> .passes:not(.hidden)) > .banner { display: none; }
+/* la croix reste toujours visible : ce sont les onglets qui défilent */
+#career-tabs { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+#career-tabs button { flex: none; white-space: nowrap; }
+#career-close { flex: none; }
+@media (max-width: 1200px) { body:not(.touch) #career-tabs { gap: var(--s4); } body:not(.touch) #career-tabs button { font-size: 19px; } .look-tabs { gap: var(--s3); } .look-tabs button { font-size: 16px; } }
+@media (max-width: 760px) and (orientation: landscape) { .touch .prompt:has(button + button) small { display: none; } .touch .prompt b { font-size: 17px; } .touch .prompt button { padding: 6px 14px; } #hud:not(.walking) > .prompt { left: 48%; } }
