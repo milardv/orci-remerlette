@@ -1,15 +1,26 @@
 import { FIGURE_IDS, FIGURES } from './figures';
 import type { Save, Stats } from './career';
+import { downIn, starsIn, stepIn, STEPS, TOTAL } from './story';
 
 export interface Feat { id: string; group: string; title: string; note: string; goal: number; value: (s: Save) => number; unit?: string; /** Succès qui se suivent, du plus facile au plus dur. */ line?: string; }
 
 const stat = (id: string, group: string, key: keyof Stats, goal: number, title: string, note: string, unit = '', line: string = key): Feat => ({ id, group, title, note, goal, unit, line, value: s => s.stats[key] });
 
-export const GROUPS = ['Vitesse', 'Figures', 'Gamelles', 'Domaine', 'Avec des potes', 'Remontées', 'Pistes'];
+export const GROUPS = ['Histoire', 'Vitesse', 'Figures', 'Gamelles', 'Domaine', 'Avec des potes', 'Remontées', 'Pistes'];
 
 /** Tous les succès du jeu : ceux écrits ici, puis un par remontée et un par piste. */
 export function feats(lifts: { name: string; label: string }[], runs: string[]): Feat[] {
   return [
+    { id: 'h1', group: 'Histoire', title: 'Forfait étendu', note: 'Ouvre une deuxième remontée en mode histoire', goal: 1, value: stepIn, line: 'forfait' },
+    { id: 'h5', group: 'Histoire', title: 'La moitié du domaine', note: 'Ouvre cinq paliers du mode histoire', goal: 5, value: stepIn, line: 'forfait' },
+    { id: 'h10', group: 'Histoire', title: 'Forfait saison', note: 'Ouvre toutes les remontées en mode histoire', goal: STEPS.length - 1, value: stepIn, line: 'forfait' },
+    { id: 'hp', group: 'Histoire', title: 'Plan complet', note: 'Descends les 60 pistes en mode histoire', goal: TOTAL, value: downIn },
+    { id: 'he30', group: 'Histoire', title: 'Trente étoiles', note: 'Gagne 30 étoiles en mode histoire', goal: 30, value: starsIn, line: 'etoiles' },
+    { id: 'he90', group: 'Histoire', title: 'Ciel étoilé', note: 'Gagne 90 étoiles en mode histoire', goal: 90, value: starsIn, line: 'etoiles' },
+    { id: 'he180', group: 'Histoire', title: 'Le ciel entier', note: 'Gagne 180 étoiles en mode histoire', goal: 180, value: starsIn, line: 'etoiles' },
+    { id: 'hj3', group: 'Histoire', title: 'Week-end prolongé', note: 'Réussis le défi du jour trois jours de suite', goal: 3, value: s => s.story.streak, line: 'jours' },
+    { id: 'hj7', group: 'Histoire', title: 'Une semaine à la neige', note: 'Réussis le défi du jour sept jours de suite', goal: 7, value: s => s.story.streak, line: 'jours' },
+
     stat('v50', 'Vitesse', 'speed', 50, 'Ça glisse', 'Atteins 50 km/h', 'km/h'),
     stat('v70', 'Vitesse', 'speed', 70, 'Bien lancé', 'Atteins 70 km/h', 'km/h'),
     stat('v90', 'Vitesse', 'speed', 90, 'Les yeux qui pleurent', 'Atteins 90 km/h', 'km/h'),

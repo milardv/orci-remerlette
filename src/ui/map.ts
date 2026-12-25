@@ -19,6 +19,9 @@ function box(pts: readonly (readonly number[])[], z = 1): Box {
   return b;
 }
 
+/** Ce que le joueur voit du domaine : 0 rien, 1 à découvrir, 2 acquis. */
+export interface Access { key: string; lift: (name: string) => boolean; run: (p: Piste) => 0 | 1 | 2; }
+
 /** Plan des pistes : relief ombré préparé une fois, tracés redessinés à l'échelle demandée pour rester nets. */
 export class PisteMap {
   readonly half: number;
@@ -30,9 +33,11 @@ export class PisteMap {
   private food?: { x: number; z: number };
   /** Morceau de plan autour du joueur, gardé tant qu'il n'en approche pas le bord. */
   private patch = document.createElement('canvas');
-  private at = { x: 0, z: 0, zoom: 0, px: 0 };
+  private at = { x: 0, z: 0, zoom: 0, px: 0, key: '' };
   private drawn = { key: '', x: 0, z: 0, heading: 0 };
   private css = 0;
+  /** Plan limité à ce qui est ouvert ; rien : tout est montré. */
+  access: Access | null = null;
 
   constructor(private L: Loaded, lifts: LiftRuntime[]) {
     this.half = L.near.half;
@@ -64,7 +69,7 @@ export class PisteMap {
     return c;
   }
 
-  /** Habillage du sol de la carte en relief : bâtiments et pistes, sans remontées. */
+  /** Habillage du sol de la carte en relief : bâtiments et courbes de niveau. */
   paint(S: number) {
     const { L } = this, c = document.createElement('canvas'); c.width = c.height = S;
     const g = c.getContext('2d')!, img = g.createImageData(S, S), hf = L.near, n = hf.n, step = (n - 1) / S, shade = 0.93;
@@ -84,14 +89,24 @@ export class PisteMap {
     g.scale(S / (2 * this.half), S / (2 * this.half)); g.translate(this.half, this.half);
     g.fillStyle = 'rgba(90,70,60,0.9)';
     for (const b of L.world.buildings) { trace(g, b.pts); g.fill(); }
-    g.lineCap = 'round'; g.lineJoin = 'round';
-    for (const p of [...L.world.pistes].sort((a, b) => a.difficulty - b.difficulty)) {
-      const link = p.kind === 'connection';
-      g.strokeStyle = link ? 'rgba(60,60,60,0.6)' : DIFF_COLOR[p.difficulty]; g.lineWidth = (link ? 2 : 5) * u;
-      trace(g, p.pts);
-      if (p.area) { g.fillStyle = DIFF_COLOR[p.difficulty] + '55'; g.fill(); } else g.stroke();
-    }
     return c;
+  }
+
+  /** Pistes de la carte en relief, sur fond transparent : pleines une fois acquises, en pointillés tant qu'elles restent à descendre. */
+  trails(c: HTMLCanvasElement, without: string[] = []) {
+    const g = c.getContext('2d')!, S = c.width, u = 2 * this.half / 2048, { access } = this;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, S, S); g.setLineDash([]);
+    g.scale(S / (2 * this.half), S / (2 * this.half)); g.translate(this.half, this.half); g.lineCap = 'round'; g.lineJoin = 'round';
+    const all = this.L.world.pistes.map(p => ({ p, state: access ? access.run(p) : 2 })).filter(o => o.state && !without.includes(o.p.name ?? '')).sort((a, b) => a.p.difficulty - b.p.difficulty);
+    if (access) for (const { p, state } of all) if (state === 2 && !p.area && p.kind !== 'connection') { trace(g, p.pts); g.strokeStyle = '#fff'; g.lineWidth = 8.5 * u; g.stroke(); }
+    for (const { p, state } of all) {
+      const link = p.kind === 'connection', todo = state === 1 && !link;
+      g.strokeStyle = link ? 'rgba(60,60,60,0.6)' : DIFF_COLOR[p.difficulty]; g.lineWidth = (link ? 2 : todo ? 3.6 : 5) * u;
+      trace(g, p.pts);
+      if (p.area) { g.fillStyle = DIFF_COLOR[p.difficulty] + '55'; g.fill(); continue; }
+      g.setLineDash(todo ? [9 * u, 8 * u] : []); g.stroke();
+    }
+    g.setLineDash([]);
   }
 
   /** Dessine le plan centré sur (x, z), nord en haut : `ppm` pixels par mètre, `k` épaisseur des traits. */
@@ -115,17 +130,17 @@ export class PisteMap {
     g.fillStyle = '#9a8578'; g.strokeStyle = '#6d5b51'; g.lineWidth = 0.7 * u;
     for (const { b, box } of this.houses) if (seen(box)) { trace(g, b.pts); g.closePath(); g.fill(); g.stroke(); }
     // pistes : liseré blanc d'abord, pour que les croisements restent lisibles
-    const runs = this.pistes.filter(o => seen(o.box));
+    const { access } = this, runs = this.pistes.filter(o => seen(o.box) && (!access || access.run(o.p))), dashed = (p: Piste) => access?.run(p) === 1 && p.kind !== 'connection';
     for (const { p } of runs) if (p.area) { trace(g, p.pts); g.fillStyle = DIFF_COLOR[p.difficulty] + '40'; g.fill(); }
-    for (const { p } of runs) if (!p.area && p.kind !== 'connection') { trace(g, p.pts); g.strokeStyle = '#fff'; g.lineWidth = 6.6 * u; g.stroke(); }
+    for (const { p } of runs) if (!p.area && p.kind !== 'connection' && !dashed(p)) { trace(g, p.pts); g.strokeStyle = '#fff'; g.lineWidth = 6.6 * u; g.stroke(); }
     for (const { p } of runs) {
       if (p.area) continue;
       const link = p.kind === 'connection';
       trace(g, p.pts); g.strokeStyle = link ? '#6c7a8c' : DIFF_COLOR[p.difficulty]; g.lineWidth = (link ? 1.3 : 3.8) * u;
-      g.setLineDash(link ? [3 * u, 3.5 * u] : []); g.stroke(); g.setLineDash([]);
+      g.setLineDash(link ? [3 * u, 3.5 * u] : dashed(p) ? [8 * u, 6.5 * u] : []); g.stroke(); g.setLineDash([]);
     }
     // remontées : câble fin, une pastille à chaque gare
-    const lines = this.lines.filter(o => seen(o.box));
+    const lines = this.lines.filter(o => seen(o.box) && (!access || access.lift(o.l.data.name)));
     for (const { l } of lines) {
       trace(g, l.data.pts, 2); g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 3.4 * u; g.stroke();
       g.strokeStyle = '#33404f'; g.lineWidth = 1.5 * u; g.setLineDash(l.kind === 'drag' ? [5 * u, 3.6 * u] : []); g.stroke(); g.setLineDash([]);
@@ -191,12 +206,13 @@ export class PisteMap {
     const small = D < 150, k = small ? 0.72 : Math.min(1, 0.55 + D / 510); if (small) zoomM *= 0.75;
     const ppm = D / zoomM, turn = Math.PI + heading, R = D / 2, cos = Math.cos(turn), sin = Math.sin(turn);
     // rien n'a bougé d'un demi-pixel : l'image reste bonne
-    const was = this.drawn, mates = this.mates(), key = `${px} ${zoomM} ${hl?.color}${hl?.pts.length}${mates.map(m => `${m.color}${Math.round(m.x * ppm * 2)},${Math.round(m.z * ppm * 2)}`)}`;
+    const was = this.drawn, mates = this.mates(), key = `${this.access?.key} ${px} ${zoomM} ${hl?.color}${hl?.pts.length}${mates.map(m => `${m.color}${Math.round(m.x * ppm * 2)},${Math.round(m.z * ppm * 2)}`)}`;
     if (was.key === key && Math.hypot(x - was.x, z - was.z) * ppm * dpr < 0.4 && Math.abs(heading - was.heading) * R * dpr < 0.6) return;
     this.drawn = { key, x, z, heading };
     const a = this.at, slack = zoomM * 0.25;
-    if (a.zoom !== zoomM || a.px !== px || Math.abs(x - a.x) > slack || Math.abs(z - a.z) > slack) {
-      this.at = { x, z, zoom: zoomM, px }; this.patch.width = this.patch.height = Math.round(px * 1.5 * 1.25);
+    const seen = this.access?.key ?? '';
+    if (a.key !== seen || a.zoom !== zoomM || a.px !== px || Math.abs(x - a.x) > slack || Math.abs(z - a.z) > slack) {
+      this.at = { x, z, zoom: zoomM, px, key: seen }; this.patch.width = this.patch.height = Math.round(px * 1.5 * 1.25);
       this.draw(this.patch.getContext('2d')!, this.patch.width, this.patch.width, x, z, ppm * dpr * 1.25, k * dpr * 1.25);
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, D, D);

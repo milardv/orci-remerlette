@@ -60,8 +60,8 @@ const cap = (a: Action) => keyLabel(settings.bindings[a][0]);
 const NAMED: Record<string, Action> = { up: 'forward', down: 'brake' };
 /** Texte où `{jump}`, `{up}`… deviennent des touches. */
 const rich = (text: string) => text.split(/\{(\w+)\}/).map((part, i) => i % 2 ? el('span', 'cap', cap(NAMED[part] ?? part as Action)) : document.createTextNode(part));
-type Tab = 'prizes' | 'stats' | 'feats' | 'figures' | 'heroes';
-const TABS: [Tab, string][] = [['prizes', 'À débloquer'], ['feats', 'Succès'], ['stats', 'Stats'], ['figures', 'Figures'], ['heroes', 'Persos']];
+type Tab = 'story' | 'prizes' | 'stats' | 'feats' | 'figures' | 'heroes';
+const TABS: [Tab, string][] = [['story', 'Histoire'], ['prizes', 'À débloquer'], ['feats', 'Succès'], ['stats', 'Stats'], ['figures', 'Figures'], ['heroes', 'Persos']];
 export interface Rival { name: string; color: string; card: Card | null; }
 
 /** Écran des progrès : chiffres comparés aux potes, succès, figures à choisir, persos gardés. */
@@ -78,11 +78,13 @@ export class CareerBoard {
   /** Porter la tenue, partir à la station, changer la neige. */
   onPrize: (p: Prize) => void = () => { };
   using: (p: Prize) => boolean = () => false;
+  /** Page du mode histoire. */
+  tale: () => HTMLElement[] = () => [];
   /** Joue la figure dans la fiche. */
   demo: (id: FigureId, canvas: HTMLCanvasElement) => void = () => { };
   private shownFigure: FigureId = 'flip'; private sheet: HTMLElement | null = null;
   private seen = Number(store()) || Date.now();
-  private tab: Tab = 'prizes'; private picked: Prize | null = null; private places: Partial<Record<Tab, number>> = {}; private queue: News[] = []; private busy = false; private note = '';
+  private tab: Tab = 'story'; private picked: Prize | null = null; private places: Partial<Record<Tab, number>> = {}; private queue: News[] = []; private busy = false; private note = '';
 
   constructor(private career: Career) {
     for (const [id, label] of TABS) {
@@ -109,7 +111,7 @@ export class CareerBoard {
       const li = el('li', k === i ? 'now' : k < i ? 'past' : ''); li.innerHTML = crest(k, k <= i); li.append(el('b', '', name), el('small', '', k <= i ? '' : `${need}`)); return li;
     }).reverse());
     body.className = `career-body in-${tab}`;
-    body.replaceChildren(...{ prizes: () => this.prizes(), stats: () => this.stats(), feats: () => this.list(), figures: () => this.figures(), heroes: () => this.heroes() }[tab]());
+    body.replaceChildren(...{ story: () => this.tale(), prizes: () => this.prizes(), stats: () => this.stats(), feats: () => this.list(), figures: () => this.figures(), heroes: () => this.heroes() }[tab]());
     body.scrollTop = this.places[tab] ?? 0;
   }
 
@@ -364,7 +366,7 @@ export class CareerBoard {
   announce(n: News) { this.queue.push(n); if (!this.busy) this.next(); }
   private next() {
     // rien par-dessus un ralenti
-    if ($('hud').classList.contains('staged')) { this.busy = true; setTimeout(() => this.next(), 500); return; }
+    if ($('hud').classList.contains('staged') || $('won').classList.contains('show')) { this.busy = true; setTimeout(() => this.next(), 500); return; }
     const box = $('feat'), all = this.queue.filter(n => n.kind === 'feat'); let n: News | undefined;
     if (all.length > 3) { this.queue = this.queue.filter(q => q.kind !== 'feat'); n = { title: `${all.length} succès`, sub: all.map(a => a.title).slice(0, 3).join(', ') + '…', kind: 'feat' }; } else n = this.queue.shift();
     this.busy = !!n; if (!n) return;

@@ -77,6 +77,23 @@ function smooth(pts: Point[]) {
   return out;
 }
 
+/** Descente d'une piste nommée. Une piste en plusieurs morceaux éloignés en a plusieurs. */
+export interface Run { name: string; difficulty: number; half: number; pts: Point[]; length: number; }
+export function buildRuns(L: Loaded): Run[] {
+  const hf = L.near, high = ([x, z]: Point) => hf.smooth(x, z), named = new Map<string, Piste[]>(), out: Run[] = [];
+  for (const p of L.world.pistes) if (p.name && p.kind === 'downhill' && !p.area) named.set(p.name, [...named.get(p.name) ?? [], p]);
+  for (const [name, parts] of named) {
+    let left = parts.map(p => high(p.pts[0]) < high(p.pts[p.pts.length - 1]) ? p.pts.slice().reverse() : p.pts);
+    for (let first = true; left.length; first = false) {
+      const line = chain(left), used = new Set(line); left = left.filter(p => !p.every(q => used.has(q)));
+      // un bout de raccord ne fait pas une descente
+      if (!first && along(line) < 220) continue;
+      const pts = smooth(line); out.push({ name, difficulty: parts[0].difficulty, half: halfW(parts[0]), pts, length: (pts.length - 1) * STEP });
+    }
+  }
+  return out;
+}
+
 export function buildCourses(L: Loaded, kickers: Kickers) {
   const hf = L.near, named = new Map<string, Piste[]>(), high = ([x, z]: Point) => hf.smooth(x, z);
   for (const p of L.world.pistes) if (p.name && p.kind === 'downhill' && !p.area) named.set(p.name, [...named.get(p.name) ?? [], p]);

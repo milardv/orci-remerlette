@@ -5,6 +5,7 @@ import type { LiftRuntime } from '../world/lifts';
 import type { Chalet } from '../world/chalet';
 import { DIFF_COLOR, DIFF_NAME } from '../world/pistes';
 import { RESTAURANT, type PisteMap } from './map';
+import { TOUCH } from './touch';
 
 const RELIEF = 1.3;                       // relief légèrement accentué, comme sur un plan peint
 const { clamp, lerp } = THREE.MathUtils;
@@ -12,7 +13,9 @@ const { clamp, lerp } = THREE.MathUtils;
 export type Destination = { lift: LiftRuntime } | { restaurant: true } | { jump: true } | { line: true } | { serre: true } | { friend: Friend } | { run: Piste } | { spot: Spot };
 /** Point choisi sur la neige, et la piste qui y passe. */
 export interface Spot { x: number; z: number; run: Piste | null; }
-interface Label { el: HTMLElement; at: THREE.Vector3; rank: number; go?: Destination; w: number; h: number; hidden: boolean; far: number; drift?: [number, number]; }
+/** Fiche d'un point du plan, avec ses boutons, le principal d'abord. */
+export interface Guide { name: string; sub: string; more?: HTMLElement; go: [string, () => void][]; }
+interface Label { el: HTMLElement; at: THREE.Vector3; rank: number; go?: Destination; w: number; h: number; hidden: boolean; far: number; drift?: [number, number]; shut?: boolean; }
 
 /** Carte du domaine en relief, plein écran : glisser pour se déplacer, clic droit pour tourner, molette pour zoomer. */
 export class Map3D {
@@ -32,7 +35,7 @@ export class Map3D {
   private tick = 0;
   private site: { x: number; z: number };
 
-  constructor(private L: Loaded, private lifts: LiftRuntime[], map: PisteMap, buildings: THREE.Object3D[], chalet: Chalet, jump: THREE.Vector3, line: { x: number; y: number; z: number }, sun: THREE.Vector3, private view: HTMLElement, private layer: HTMLElement) {
+  constructor(private L: Loaded, private lifts: LiftRuntime[], private map: PisteMap, buildings: THREE.Object3D[], chalet: Chalet, jump: THREE.Vector3, line: { x: number; y: number; z: number }, sun: THREE.Vector3, private view: HTMLElement, private layer: HTMLElement) {
     const { scene } = this, hf = L.near;
     scene.background = new THREE.Color(0x9fbad6);
     scene.fog = new THREE.Fog(0x9fbad6, 9000, 21000);
@@ -44,13 +47,15 @@ export class Map3D {
     ground.computeVertexNormals();
     const paint = new THREE.CanvasTexture(map.paint(4096));
     paint.colorSpace = THREE.SRGBColorSpace; paint.anisotropy = 8; paint.flipY = true;
+    this.sheet.width = this.sheet.height = TOUCH ? 2048 : 4096; const trails = this.trails = new THREE.CanvasTexture(this.sheet); trails.colorSpace = THREE.SRGBColorSpace; trails.anisotropy = 8; trails.flipY = true; trails.premultiplyAlpha = true;
     const terrain = new THREE.MeshStandardMaterial({ map: paint, roughness: 1 });
     // parois rocheuses teintées selon la raideur
     terrain.onBeforeCompile = sh => {
-      sh.uniforms.uSplat = { value: L.tex.splat };
-      sh.fragmentShader = 'uniform sampler2D uSplat;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      sh.uniforms.uSplat = { value: L.tex.splat }; sh.uniforms.uTrails = { value: trails };
+      sh.fragmentShader = 'uniform sampler2D uSplat, uTrails;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
         float cliff = texture2D(uSplat, vec2(vMapUv.x, 1. - vMapUv.y)).b;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.19, .185, .19), cliff * .72);`);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.19, .185, .19), cliff * .72);
+        vec4 trail = texture2D(uTrails, vMapUv); diffuseColor.rgb = diffuseColor.rgb * (1. - trail.a) + trail.rgb;`);
     };
     scene.add(new THREE.Mesh(ground, terrain));
     this.skirt();
@@ -121,7 +126,7 @@ export class Map3D {
     const ring = new THREE.Mesh(new THREE.RingGeometry(9, 14, 28).rotateX(-Math.PI / 2).translate(0, 3, 0), new THREE.MeshBasicMaterial({ color: 0xff5a1f, fog: false, depthTest: false, transparent: true }));
     this.flag.add(pole, cloth, ring); this.flag.visible = false; scene.add(this.flag);
     const here = document.createElement('button'), top = document.createElement('button'); here.textContent = 'Partir d\'ici'; top.textContent = 'Du sommet de la piste'; top.className = 'other';
-    here.onclick = () => this.leave(); top.onclick = () => { const run = this.spot?.run; this.plant(null); if (run) this.onGo({ run }); };
+    here.onclick = () => this.leave(); top.onclick = () => { const run = this.spot?.run, go = this.told?.go[1]; this.plant(null); if (go) go[1](); else if (run) this.onGo({ run }); };
     this.spotCard.className = 'mate-card spot-card off'; this.spotCard.append(document.createElement('b'), document.createElement('small'), here, top); layer.append(this.spotCard);
     this.bind();
   }
@@ -166,18 +171,78 @@ export class Map3D {
     if (id) this.card.style.setProperty('--c', this.pins.get(id)!.label.el.style.getPropertyValue('--c'));
   }
 
+  /** Ce que dit la fiche d'un point ; rien : on part d'où l'on veut. */
+  guide: (s: Spot) => Guide | null = () => null;
+  private told: Guide | null = null;
+  /** Lieux cachés tant qu'ils ne sont pas ouverts. */
+  closed: (d: Destination) => boolean = () => false;
+  private sheet = document.createElement('canvas'); private trails!: THREE.CanvasTexture; private drawn: string | null = null;
+  private visible(l: LiftRuntime) { return !this.map.access || this.map.access.lift(l.data.name); }
+
+  /** Remet au plan ce qui est ouvert : câbles, pistes, étiquettes. */
+  refresh() {
+    const key = this.map.access?.key ?? '';
+    if (key !== this.drawn) { this.drawn = key; this.map.trails(this.sheet); this.trails.needsUpdate = true; }
+    for (const [l, line] of this.lines) line.visible = this.visible(l);
+    for (const l of this.labels) l.shut = !!l.go && ('lift' in l.go ? !this.visible(l.go.lift) : this.closed(l.go));
+  }
+
+  private show: { lift: LiftRuntime; runs: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; wait: number; time: number }[]; t: number; said: boolean; drawn?: boolean } | null = null;
+  onReveal: () => void = () => { };
+  /** Une remontée vient d'ouvrir : la vue s'en approche, le câble se tire, puis les pistes se dessinent. */
+  reveal(name: string, runs: string[]) {
+    this.finish(); const lift = this.lifts.find(l => l.data.name === name); if (!lift) return;
+    const far = [...runs]; let n = 0; const found: NonNullable<Map3D['show']>['runs'] = [];
+    for (const { piste, at } of this.runs) {
+      if (piste.area || piste.kind === 'connection' || !piste.name || !far.includes(piste.name)) continue;
+      const pts = at[0].y < at[at.length - 1].y ? at.slice().reverse() : at, path = new THREE.CurvePath<THREE.Vector3>();
+      for (let i = 1; i < pts.length; i++) if (pts[i].distanceToSquared(pts[i - 1]) > 1) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
+      if (!path.curves.length) continue;
+      const mesh = new THREE.Mesh(new THREE.TubeGeometry(path as unknown as THREE.Curve<THREE.Vector3>, pts.length * 3, 13, 5), new THREE.MeshBasicMaterial({ color: DIFF_COLOR[piste.difficulty] === '#151515' ? 0x151515 : DIFF_COLOR[piste.difficulty], transparent: true, fog: false }));
+      mesh.geometry.setDrawRange(0, 0); this.scene.add(mesh); found.push({ mesh, wait: 1.9 + 0.12 * n++, time: clamp(path.getLength() / 900, 0.5, 1.8) });
+    }
+    // les nouvelles pistes n'apparaissent qu'une fois tracées
+    this.map.trails(this.sheet, far); this.trails.needsUpdate = true;
+    this.show = { lift, runs: found, t: 0, said: false }; this.lines.get(lift)!.geometry.setDrawRange(0, 0);
+    const a = lift.data.pts[0], b = lift.data.pts[lift.data.pts.length - 1];
+    this.home = { ...this.goal }; this.goal = { x: (a[0] + b[0]) / 2, z: (a[2] + b[2]) / 2 + 120, dist: Math.max(1900, lift.data.length * 1.75), yaw: 0, pitch: 0.78 };
+    const label = this.labels.find(l => l.go && 'lift' in l.go && l.go.lift === lift); label?.el.classList.add('fresh');
+  }
+  private home: { x: number; z: number; dist: number; yaw: number; pitch: number } | null = null;
+  private unroll(dt: number) {
+    const s = this.show; if (!s) return; s.t += dt;
+    const cable = this.lines.get(s.lift)!, k = clamp((s.t - 0.7) / 1.2, 0, 1), n = cable.geometry.index!.count; cable.geometry.setDrawRange(0, k < 1 ? Math.floor(n * k / 30) * 30 : Infinity); cable.material.color.set(0xff5a1f); cable.material.emissive.set(0x8a2a08);
+    if (k > 0 && !s.said) { s.said = true; this.onReveal(); }
+    let end = 1.9;
+    for (const r of s.runs) { const count = r.mesh.geometry.index!.count, p = clamp((s.t - r.wait) / r.time, 0, 1); r.mesh.geometry.setDrawRange(0, Math.floor(count * p / 30) * 30); end = Math.max(end, r.wait + r.time); }
+    if (!s.drawn && s.t > end) { s.drawn = true; this.drawn = null; this.refresh(); }
+    const out = clamp((s.t - end - 0.8) / 0.8, 0, 1); for (const r of s.runs) r.mesh.material.opacity = 1 - out;
+    if (out >= 1) { const { home } = this; this.finish(); if (home) this.goal = home; }
+  }
+  /** Fin de la présentation, ou interrompue par le joueur. */
+  private finish() {
+    const s = this.show; if (!s) return; this.show = null; this.home = null; if (!s.drawn) { this.drawn = null; this.refresh(); }
+    for (const { mesh } of s.runs) { mesh.removeFromParent(); mesh.geometry.dispose(); mesh.material.dispose(); }
+    const cable = this.lines.get(s.lift)!; cable.geometry.setDrawRange(0, Infinity); cable.material.color.set(0x141b26); cable.material.emissive.set(0);
+    this.labels.forEach(l => l.el.classList.remove('fresh'));
+  }
+
   private flag = new THREE.Group(); private spot: Spot | null = null; private spotCard = document.createElement('div');
   /** Plante le fanion et ouvre sa fiche ; rien pour l'enlever. */
   private plant(spot: Spot | null) {
     this.spot = spot; this.flag.visible = !!spot; this.spotCard.classList.toggle('off', !spot);
     if (!spot) return;
     this.flag.position.set(spot.x, this.y(spot.x, spot.z), spot.z);
-    const { near } = this.L, n = near.normal(spot.x, spot.z, this.v, 5), slope = Math.round(Math.acos(n.y) * 180 / Math.PI), { run } = spot, [name, sub, , top] = this.spotCard.children;
+    const { near } = this.L, n = near.normal(spot.x, spot.z, this.v, 5), slope = Math.round(Math.acos(n.y) * 180 / Math.PI), { run } = spot, [name, sub] = this.spotCard.children;
     name.textContent = run ? run.name ?? (run.kind === 'connection' ? 'Liaison' : 'Piste sans nom') : 'Hors-piste';
     sub.textContent = `${Math.round(near.smooth(spot.x, spot.z)).toLocaleString('fr-FR')} m · ${slope < 4 ? 'terrain plat' : `pente de ${slope}°`}`;
-    top.classList.toggle('hidden', !run); this.spotCard.style.setProperty('--c', run ? DIFF_COLOR[run.difficulty] : '#ff5a1f');
+    const told = this.told = this.guide(spot), here = this.spotCard.querySelector('button')!; this.spotCard.querySelector('.more')?.remove();
+    if (told) { name.textContent = told.name; sub.textContent = told.sub; if (told.more) { told.more.classList.add('more'); sub.after(told.more); } }
+    here.textContent = told ? told.go[0]?.[0] ?? '' : 'Partir d\'ici'; here.classList.toggle('hidden', !!told && !told.go.length);
+    const last = this.spotCard.querySelector('.other')!; last.textContent = told ? told.go[1]?.[0] ?? '' : 'Du sommet de la piste';
+    last.classList.toggle('hidden', told ? !told.go[1] : !run); this.spotCard.style.setProperty('--c', run ? DIFF_COLOR[run.difficulty] : '#ff5a1f');
   }
-  private leave() { const { spot } = this; this.plant(null); this.unpoint(); if (spot) this.onGo({ spot }); }
+  private leave() { const { spot } = this, go = this.told?.go[0]; if (this.told && !go) return; this.plant(null); this.unpoint(); if (go) go[1](); else if (spot) this.onGo({ spot }); }
 
   /** Point de la neige sous le pointeur, à l'intérieur du domaine. */
   private groundAt(cx: number, cy: number) {
@@ -307,7 +372,7 @@ export class Map3D {
     const fingers = new Map<number, { x: number; y: number }>();
     v.addEventListener('pointerdown', e => {
       if ((e.target as HTMLElement).closest('button, .mate-card')) return;
-      this.unpoint();
+      this.unpoint(); this.finish();
       fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (fingers.size > 1) { v.setPointerCapture(e.pointerId); if (drag) drag.moved = 99; return; }
       drag = { x: e.clientX, y: e.clientY, moved: 0, turn: e.button === 2 || e.shiftKey }; v.setPointerCapture(e.pointerId);
@@ -356,7 +421,7 @@ export class Map3D {
     });
     v.addEventListener('pointercancel', e => { fingers.delete(e.pointerId); drag = null; });
     v.addEventListener('pointerleave', () => { if (!drag) { this.unpoint(); this.setHover(null); } });
-    v.addEventListener('wheel', e => { e.preventDefault(); this.goal.dist = clamp(this.goal.dist * Math.exp(e.deltaY * 0.0011), 420, 13000); }, { passive: false });
+    v.addEventListener('wheel', e => { e.preventDefault(); this.finish(); this.goal.dist = clamp(this.goal.dist * Math.exp(e.deltaY * 0.0011), 420, 13000); }, { passive: false });
   }
 
   /** Remontée la plus proche du pointeur, à l'écran. */
@@ -364,7 +429,7 @@ export class Map3D {
     const r = this.view.getBoundingClientRect(), a = this.v, b = this.w;
     let best: LiftRuntime | null = null, bd = reach;
     const put = (v: THREE.Vector3, [x, y, z]: number[]) => { v.set(x, Math.max(this.y(x, z) + 9, y * RELIEF), z).project(this.camera); v.x = (v.x + 1) / 2 * r.width + r.left; v.y = (1 - v.y) / 2 * r.height + r.top; };
-    for (const l of this.lifts) for (let i = 1; i < l.data.pts.length; i++) {
+    for (const l of this.lifts) if (this.visible(l)) for (let i = 1; i < l.data.pts.length; i++) {
       put(a, l.data.pts[i - 1]); put(b, l.data.pts[i]);
       const dx = b.x - a.x, dy = b.y - a.y, t = clamp(((cx - a.x) * dx + (cy - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
       const d = Math.hypot(cx - a.x - dx * t, cy - a.y - dy * t);
@@ -378,6 +443,7 @@ export class Map3D {
     const r = this.view.getBoundingClientRect(), a = this.v, b = this.w, eye = this.camera.position, found: { run: Map3D['runs'][number]; d: number; at: THREE.Vector3; inside: boolean }[] = [];
     const put = (v: THREE.Vector3, p: THREE.Vector3) => { v.copy(p).project(this.camera); v.x = (v.x + 1) / 2 * r.width + r.left; v.y = (1 - v.y) / 2 * r.height + r.top; };
     for (const run of this.runs) {
+      if (this.map.access && !this.map.access.run(run.piste)) continue;
       let bd = reach, at: THREE.Vector3 | null = null, inside = false;
       put(b, run.at[0]);
       for (let i = 1; i < run.at.length; i++) {
@@ -412,11 +478,19 @@ export class Map3D {
     this.now = { x: p.x, z: p.z, dist: 900, yaw: this.goal.yaw, pitch: 1.35 };
     // cadrage par défaut : le joueur et le cœur du domaine, vus du sud
     this.goal = { x: lerp(p.x, 700, 0.55), z: lerp(p.z, -650, 0.55), dist: 5600, yaw: 0, pitch: 0.74 };
+    // en histoire, le cadre s'élargit avec le domaine
+    const own = this.map.access ? this.lifts.filter(l => this.visible(l)) : [];
+    if (own.length) {
+      const xs = [p.x, ...own.flatMap(l => [l.board.x, l.exit.x])], zs = [p.z, ...own.flatMap(l => [l.board.z, l.exit.z])], span = (v: number[]) => [Math.min(...v), Math.max(...v)], [x0, x1] = span(xs), [z0, z1] = span(zs);
+      this.goal = { x: (x0 + x1) / 2, z: (z0 + z1) / 2 + 60, dist: clamp(Math.max((x1 - x0) * 1.15, (z1 - z0) * 1.55) + 600, 2300, 6400), yaw: 0, pitch: 0.8 };
+    }
+    this.finish(); this.refresh();
     for (const l of this.labels) l.w = 0;
     this.unpoint(); this.setHover(null); this.pickMate(''); this.plant(null);
   }
 
   update(dt: number, width: number, height: number) {
+    this.unroll(dt);
     const k = 1 - Math.exp(-dt * 5.5), n = this.now, g = this.goal, cam = this.camera;
     for (const key of ['x', 'z', 'yaw', 'pitch'] as const) n[key] += (g[key] - n[key]) * k;
     n.dist *= (g.dist / n.dist) ** k;
@@ -451,7 +525,7 @@ export class Map3D {
       if (check) l.hidden = !this.clear(l.at, eye);
       const x = (p.x + 1) / 2 * width, y = (1 - p.y) / 2 * height, below = l === this.meLabel;
       const box = below ? [x - l.w / 2 - 4, y, x + l.w / 2 + 4, y + l.h + 4] : [x - l.w / 2 - 4, y - l.h - 4, x + l.w / 2 + 4, y];
-      const show = d < l.far && !(l.hidden && l.rank > 0) && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05 && Math.abs(p.z) <= 1
+      const show = !l.shut && d < l.far && !(l.hidden && l.rank > 0) && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05 && Math.abs(p.z) <= 1
         && !taken.some(t => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1]);
       if (show) taken.push(box);
       l.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, ${below ? 0 : -100}%)`;

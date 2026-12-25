@@ -35,7 +35,8 @@
         <h1>Orcières<span>Merlette 1850</span></h1>
       </div>
       <nav class="menu-nav">
-        <button data-action="play" class="primary">Skier</button>
+        <button data-action="story" class="primary">Histoire</button>
+        <button data-action="play">Mode libre</button>
         <button data-action="party">Avec des potes</button>
         <button data-action="race" class="race-open" hidden>Faire une course</button>
         <button data-action="profile">Mon skieur</button>
@@ -54,8 +55,13 @@
       <button id="live-new" type="button">Inviter des potes</button>
       <label class="live-show"><input id="live-open" type="checkbox" /><span>On peut me voir et me rejoindre</span></label>
     </section>
+    <div class="menu-panel story hidden" id="panel-story">
+      <h2>Mode histoire <span id="story-count"></span></h2>
+      <div id="story-body"></div>
+    </div>
     <div class="menu-panel hidden" id="panel-play">
-      <h2>Point de départ</h2>
+      <h2>Mode libre</h2>
+      <p class="lead">Toutes les remontées de Merlette sont ouvertes. Choisis ton point de départ.</p>
       <div id="starts" class="starts"></div>
     </div>
     <div class="menu-panel hidden" id="panel-credits">
@@ -72,6 +78,7 @@
     <div id="goggles" class="goggles" aria-hidden="true"></div>
     <div id="speedfx" class="speedfx"></div>
     <div id="piste" class="piste"><i></i><div><b>—</b><small></small></div></div>
+    <div id="quest" class="quest hidden"><span id="quest-stars" class="stars"></span><div><b id="quest-text"></b><small id="quest-sub"></small></div><i><u id="quest-fill"></u></i></div>
     <button id="mini" class="mini" title="Ouvrir la carte 3D" aria-label="Ouvrir la carte 3D"><canvas id="minimap" width="230" height="230"></canvas></button>
     <div class="speedo">
       <div id="jump-height" class="hidden"></div>
@@ -108,6 +115,7 @@
     <div id="toast" class="toast"></div>
     <div id="banner" class="banner"><i></i><div><b></b><small></small></div></div>
     <div id="cam-label" class="cam-label"></div>
+    <div id="won" class="won" role="status"></div>
     <div id="cmd" class="cmd by-mouse"><button type="button" class="cmd-open" tabindex="-1" aria-expanded="false"></button><div class="cmd-panel hidden"></div></div>
     <div id="perf" class="perf hidden"></div>
     <div id="cine" class="cine" aria-hidden="true"><b></b></div>
@@ -124,6 +132,7 @@
       <button data-action="resume" class="go">Reprendre <kbd class="by-mouse">Échap</kbd></button>
       <div class="pause-list">
         <button data-action="map">Carte 3D <kbd id="pause-map" class="by-mouse"></kbd></button>
+        <button data-action="tale" hidden>Histoire <small id="pause-tale"></small></button>
         <button data-action="respawn"><span id="pause-back"></span> <kbd id="pause-respawn" class="by-mouse"></kbd></button>
         <button data-action="forfeit" hidden>Abandonner la course</button>
       </div>
@@ -246,7 +255,7 @@
 
   <div id="bigmap" class="screen hidden">
     <div id="map-view" class="map-view"><div id="map-tags"></div></div>
-    <div class="map-head"><h2>Plan du domaine</h2><p><span class="by-mouse">Clique</span><span class="by-touch">Touche</span> où tu veux pour partir de là, même hors des pistes<br>Une remontée ou une étiquette t’y emmène directement</p></div>
+    <div class="map-head"><h2>Plan du domaine</h2><div id="map-mode" class="map-mode" role="radiogroup" aria-label="Mode de jeu"><button type="button" data-mode="story" role="radio">Histoire</button><button type="button" data-mode="free" role="radio">Libre</button></div><div id="map-tale" class="map-tale" hidden></div><p id="map-help"><span class="by-mouse">Clique</span><span class="by-touch">Touche</span> où tu veux pour partir de là, même hors des pistes<br>Une remontée ou une étiquette t’y emmène directement</p></div>
     <button id="map-close" class="map-close">Fermer <kbd>M</kbd></button>
     <div class="map-foot">
       <div id="map-legend" class="map-legend"></div>

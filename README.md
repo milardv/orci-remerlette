@@ -36,6 +36,17 @@ Version optimisée : `npm run build` puis `npm run preview` (http://localhost:51
 
 Commandes (modifiables dans Options) : gauche/droite ou Q/D = virer, Maj = schuss (œuf), haut ou Z = pousser sur les bâtons, bas ou S = freiner, Espace = saut (maintenir pour sauter plus haut) et se lever du siège à l'arrivée, E = prendre la remontée, quitter la file, lâcher la perche, baisser ou relever la barre du siège, T = chausser ou déchausser à l'arrêt, F maintenu = accélérer la remontée, Tab = passer devant dans la file, puis arriver en haut, C = caméra, souris glissée = tourner autour du skieur, molette = distance, V = recentrer, M ou clic sur la mini-carte = carte 3D (glisser pour se déplacer, clic droit pour tourner, molette pour zoomer, clic sur une piste pour partir de son sommet, sur une remontée ou sur le restaurant pour s'y rendre ; au doigt, un premier appui affiche le nom de la piste, un second y emmène), R = dernier départ, Échap = pause et options (graphismes, caméra, commandes, sons). Manette prise en charge.
 
+## Mode histoire et mode libre
+
+- **Histoire** : le forfait n'ouvre que Drouvet 1. Chaque piste descendue jusqu'en bas (60 % du tracé au moins) s'ajoute au plan, et leur nombre ouvre les remontées une par une : Botte Croze (1), Rocherousse (3), Méollion (6), Estaris (10), Muande (14), Manrouse (19), Drouvet 2 (24), Croze des Hommes (29), Gnourou (34), Serre-Eyraud (40).
+- **Étoiles** : trois par piste (descendue, sans chute, sous le temps du haut en bas). Elles ouvrent le Snowpark (6), le slalom (12), le Grand Saut (20) et la Grande Ligne (35).
+- **Défi du jour** : une étoile de plus, sur une piste ouverte tirée de la date, avec une série de jours.
+- **Plan** : la carte 3D et la boussole ne montrent que ce qui est ouvert, en pointillés tant que la piste reste à descendre. Une remontée qui vient d'ouvrir s'y dessine.
+- **Entre amis** : une remontée fermée laisse passer si un ami s'y trouve déjà.
+- **Libre** : tout est ouvert comme avant. Le mode se change aussi depuis la carte.
+
+Paliers, temps à battre et suivi des descentes : `src/player/story.ts` ; écrans : `src/ui/story.ts`.
+
 ## Chausser et déchausser
 
 **Skier → Front de neige** démarre à pied au bas des pistes, skis sur l'épaule. T les pose dans la neige et chausse un pied après l'autre ; T à l'arrêt déchausse et les remet sur l'épaule. Espace plante les skis ou les reprend, F accélère le geste. Les autres départs se font skis aux pieds.

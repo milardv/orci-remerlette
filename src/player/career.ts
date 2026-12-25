@@ -2,6 +2,7 @@ import { cleanName } from '../net/party';
 import { BASIC, FIGURES, FIGURE_IDS, nextOf, type FigureId, type Kit, type Slot } from './figures';
 import { feats, gradeOf, type Feat } from './feats';
 import { cleanLook } from './look';
+import { cleanTale, mergeTales, openTale, packTale, type Tale } from './story';
 import { PRIZES, SERRE, SERRE_LIFTS, needOf } from './prizes';
 
 const KEY = 'om.persos', MAX = 12;
@@ -17,7 +18,7 @@ type Tally = Record<string, number>;
 
 export interface Save {
   id: string; name: string; look: string; born: number; seen: number; stats: Stats; bestName: string;
-  figures: Tally; lifts: Tally; runs: Tally; done: Tally; kit: Kit;
+  figures: Tally; lifts: Tally; runs: Tally; done: Tally; kit: Kit; story: Tale;
   /** Code du compte en ligne, vide si le perso reste sur cet appareil. */
   code: string;
 }
@@ -40,7 +41,7 @@ export function cleanSave(v: unknown): Save | null {
   for (const slot of Object.keys(BASIC) as Slot[]) { const id = String(given[slot]) as FigureId; if (FIGURES[id]?.slot === slot) kit[slot] = id; }
   return {
     id: /^[0-9a-f]{12}$/.test(String(s.id)) ? String(s.id) : newId(), name: cleanName(s.name), look: cleanLook(s.look), born: num(s.born, 1e13) || Date.now(), seen: num(s.seen, 1e13), stats: statsOf(s.stats), bestName: text(s.bestName, 80),
-    figures, lifts: tally(s.lifts), runs: tally(s.runs), done: tally(s.done), kit, code: text(s.code, 24),
+    figures, lifts: tally(s.lifts), runs: tally(s.runs), done: tally(s.done), kit, story: cleanTale(s.story), code: text(s.code, 24),
   };
 }
 
@@ -51,7 +52,7 @@ export function merge(a: Save, b: Save): Save {
   const [old, last] = a.seen > b.seen ? [b, a] : [a, b], most = (x: Tally, y: Tally) => { const out = { ...x }; for (const k in y) out[k] = Math.max(out[k] ?? 0, y[k]); return out; };
   return {
     ...last, code: last.code || old.code, born: Math.min(a.born, b.born), stats: most(a.stats, b.stats) as Stats, bestName: a.stats.best > b.stats.best ? a.bestName : b.bestName,
-    figures: most(a.figures, b.figures), lifts: most(a.lifts, b.lifts), runs: most(a.runs, b.runs), done: most(a.done, b.done),
+    figures: most(a.figures, b.figures), lifts: most(a.lifts, b.lifts), runs: most(a.runs, b.runs), done: most(a.done, b.done), story: mergeTales(old.story, last.story),
   };
 }
 
@@ -59,8 +60,8 @@ const squeeze = async (data: BlobPart, stream: GenericTransformStream) => new Ui
 /** Sauvegarde complète en une chaîne, à mettre dans un lien. */
 export async function seal(save: Save) {
   // succès et figures débloquées se recalculent : le lien ne porte que ce qui compte
-  const { id, name, look, born, seen, stats, bestName, figures, lifts, runs, kit } = save, mine = Object.fromEntries(Object.entries(kit).filter(([slot, f]) => BASIC[slot as Slot] !== f));
-  const bytes = await squeeze(JSON.stringify([id, name, look, Math.round(born / 1000), Math.round(seen / 1000), STAT_KEYS.map(k => Math.round(stats[k] * 10) / 10), bestName, figures, Object.keys(lifts).join('|'), Object.keys(runs).join('|'), mine]), new CompressionStream('deflate-raw'));
+  const { id, name, look, born, seen, stats, bestName, figures, lifts, runs, kit, story } = save, mine = Object.fromEntries(Object.entries(kit).filter(([slot, f]) => BASIC[slot as Slot] !== f));
+  const bytes = await squeeze(JSON.stringify([id, name, look, Math.round(born / 1000), Math.round(seen / 1000), STAT_KEYS.map(k => Math.round(stats[k] * 10) / 10), bestName, figures, Object.keys(lifts).join('|'), Object.keys(runs).join('|'), mine, packTale(story)]), new CompressionStream('deflate-raw'));
   return btoa(Array.from(bytes, b => String.fromCharCode(b)).join('')).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 }
 export async function unseal(line: string): Promise<Save | null> {
@@ -68,8 +69,8 @@ export async function unseal(line: string): Promise<Save | null> {
     const raw = atob((line.match(/(?:perso=)?([\w-]{40,20000})\s*$/)?.[1] ?? '').replaceAll('-', '+').replaceAll('_', '/')); if (!raw) return null;
     const out = await squeeze(Uint8Array.from(raw, c => c.charCodeAt(0)), new DecompressionStream('deflate-raw'));
     const v = out.length > 60000 ? null : JSON.parse(new TextDecoder().decode(out)); if (!Array.isArray(v)) return null;
-    const [id, name, look, born, seen, n, bestName, figures, lifts, runs, kit] = v, once = (names: unknown) => Object.fromEntries(String(names ?? '').split('|').filter(Boolean).map(k => [k, 1]));
-    return cleanSave({ id, name, look, born: born * 1000, seen: seen * 1000, stats: Object.fromEntries(STAT_KEYS.map((k, i) => [k, n?.[i]])), bestName, figures, lifts: once(lifts), runs: once(runs), kit });
+    const [id, name, look, born, seen, n, bestName, figures, lifts, runs, kit, story] = v, once = (names: unknown) => Object.fromEntries(String(names ?? '').split('|').filter(Boolean).map(k => [k, 1]));
+    return cleanSave({ id, name, look, born: born * 1000, seen: seen * 1000, stats: Object.fromEntries(STAT_KEYS.map((k, i) => [k, n?.[i]])), bestName, figures, lifts: once(lifts), runs: once(runs), kit, story: openTale(story) });
   } catch { return null; }
 }
 
@@ -97,6 +98,10 @@ export class Career {
   }
 
   // ------------------------------------------------------------ progrès
+  /** Quelque chose a changé ailleurs que dans les chiffres. */
+  touch() { this.dirty = true; }
+  /** Succès de piste et de remontée déjà annoncés par le mode histoire. */
+  hushed = (_: Feat) => false;
   add(key: keyof Stats, n = 1) { this.me.stats[key] += n; this.dirty = true; }
   most(key: keyof Stats, v: number) { if (v > this.me.stats[key]) { this.me.stats[key] = v; this.dirty = true; } }
   count(what: 'lifts' | 'runs' | 'figures', name: string) { this.me[what][name] = (this.me[what][name] ?? 0) + 1; this.dirty = true; }
@@ -120,7 +125,7 @@ export class Career {
 
   private check(tell: boolean) {
     const { me } = this;
-    for (const f of this.feats) if (!me.done[f.id] && f.value(me) >= f.goal) { me.done[f.id] = Date.now(); if (tell) this.onNews({ title: f.title, sub: f.group === 'Remontées' ? `${f.note} prise pour la première fois` : f.group === 'Pistes' ? 'Piste ajoutée à ton palmarès' : f.note, kind: 'feat' }); }
+    for (const f of this.feats) if (!me.done[f.id] && f.value(me) >= f.goal) { me.done[f.id] = Date.now(); if (tell && !this.hushed(f)) this.onNews({ title: f.title, sub: f.group === 'Remontées' ? `${f.note} prise pour la première fois` : f.group === 'Pistes' ? 'Piste ajoutée à ton palmarès' : f.note, kind: 'feat' }); }
     for (const id of FIGURE_IDS) if (!this.known.has(id) && this.has(id)) {
       this.known.add(id); if (!tell) continue;
       const then = nextOf(id).filter(n => !this.has(n)).map(n => FIGURES[n].name);
