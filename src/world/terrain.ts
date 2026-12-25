@@ -9,25 +9,24 @@ import { DIFF_COLOR } from './pistes';
 const CH = 64;            // mailles par bloc
 const LODS = 5;           // pas 1, 2, 4, 8, 16
 const WIDE = [16, 32], WIDE_AT = [2200, 7000];   // blocs groupés du lointain : pas, et distance où ils commencent (m)
-const RINGS = 4;          // anneaux fins autour du joueur : mailles de 10, 20, 40 et 80 cm
-const RING = 128, RING_CELL = 0.1;
+const RINGS = 4;          // anneaux fins autour du joueur, la maille double de l'un à l'autre
+const TURN = [[1, 1], [-1, 1], [-1, -1], [1, -1]];   // quarts d'anneau, dans l'ordre des quarts de tour
 const GROUP = 4;          // blocs écartés ensemble hors du champ, par côté
 const PARTS = 8;          // carrés du relief lointain, par côté
 
-/** Grille carrée centrée, évidée de `hole` mailles de part et d'autre du centre. */
-function ringGeometry(hole: number, count: number) {
-  const n = RING + 1, pos: number[] = [], idx: number[] = [];
-  for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) pos.push(x - RING / 2, 0, z - RING / 2);
-  for (let z = 0; z < RING; z++) for (let x = 0; x < RING; x++) {
-    if (Math.max(Math.abs(x + 0.5 - RING / 2), Math.abs(z + 0.5 - RING / 2)) < hole) continue;
+/** Quart d'anneau, évidé de `hole` mailles près du centre ; chaque exemplaire porte son centre, sa maille et son quart de tour. */
+function ringGeometry(hole: number, count: number, ring: number) {
+  const half = ring / 2, n = half + 1, pos: number[] = [], idx: number[] = [];
+  for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) pos.push(x, 0, z);
+  for (let z = 0; z < half; z++) for (let x = 0; x < half; x++) {
+    if (Math.max(x, z) + 0.5 < hole) continue;
     const a = z * n + x, b = a + 1, c = a + n, d = c + 1;
     idx.push(a, c, b, b, c, d);
   }
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('aRing', new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
-  g.setIndex(idx);
-  g.instanceCount = count;
+  g.setAttribute('aRing', new THREE.InstancedBufferAttribute(new Float32Array(count * 16), 4).setUsage(THREE.DynamicDrawUsage));
+  g.setIndex(idx); g.instanceCount = 0;
   return g;
 }
 
@@ -69,13 +68,16 @@ vec3 snowAlbedo(vec3 wp, vec4 sp, vec3 ortho, float slope, float dist, float n1,
   float tracks = smoothstep(0.62, 0.7, n3) * (1.0 - sp.r) * 0.05;
   col -= tracks;
   // rocher et éboulis : couleur de l'orthophoto désaturée, neige accrochée sur les replats
-  float rk = sp.b * smoothstep(0.25, 0.6, slope + 0.25 * (n1 - 0.5));
-  rk = max(rk, smoothstep(0.62, 0.78, slope + 0.1 * (n2 - 0.5)));
+  // en plein hiver la neige tient jusque vers 45°, la roche ne perce que plus raide
+  float rk = sp.b * smoothstep(0.5, 0.68, slope + 0.12 * (n1 - 0.5) + 0.1 * (n2 - 0.5));
+  rk = max(rk, smoothstep(0.72, 0.88, slope + 0.14 * (n2 - 0.5)));
   vec3 rock = mix(vec3(dot(ortho, vec3(0.33))), ortho, 0.55) * 0.78;
+  // vires et fissures plâtrées
+  rock = mix(rock, powder * 0.92, 0.12 + 0.3 * smoothstep(0.45, 0.6, n2));
   col = mix(col, rock, clamp(rk, 0.0, 1.0));
   // sous-bois : neige plus terne ; au loin, la masse sombre des forêts
   col *= 1.0 - sp.g * 0.13;
-  col = mix(col, vec3(0.17, 0.2, 0.19), sp.g * smoothstep(250.0, 1800.0, dist) * 0.7);
+  col = mix(col, vec3(0.36, 0.41, 0.43), sp.g * smoothstep(250.0, 1800.0, dist) * 0.65);
   // routes de station déneigées
   col = mix(col, vec3(0.42, 0.41, 0.4) * (0.9 + 0.2 * n2), clamp(sp.a * 1.3 - 0.15, 0.0, 0.85));
   rough = mix(mix(0.62, 0.5, sp.r), 0.9, rk);
@@ -165,9 +167,11 @@ export class Terrain {
   private m = new THREE.Matrix4();
   uniforms: Record<string, THREE.IUniform>;
 
-  /** `light` : neige simplifiée des téléphones, le relief fin est lu dans des textures toutes prêtes. */
-  constructor(private L: Loaded, markers: THREE.Vector4, snow: SnowCover, private light = false) {
-    const hf = L.near;
+  /** Côté d'un anneau en mailles, et plus petite maille (m). */
+  private ring: number; private cell: number;
+  /** `level` 2 : tout est calculé au point ; 1 : relief fin lu dans des textures toutes prêtes, reflets simplifiés ; 0 : sans reflets, pour les téléphones. */
+  constructor(private L: Loaded, markers: THREE.Vector4, snow: SnowCover, private level = 2) {
+    const hf = L.near; this.ring = level > 1 ? 128 : 72; this.cell = level > 1 ? 0.1 : 0.18;
     this.nChunks = (hf.n - 1) / CH;
     const heightTex = new THREE.DataTexture(hf.data, hf.n, hf.n, THREE.RedFormat, THREE.FloatType);
     heightTex.minFilter = heightTex.magFilter = THREE.NearestFilter;
@@ -219,7 +223,7 @@ export class Terrain {
       this.meshes.push(mesh); this.chunkAttr.push(attr);
     }
     // le premier anneau est plein, chacun des suivants entoure le précédent
-    for (const g of [ringGeometry(0, 1), ringGeometry(RING / 4 - 2, RINGS - 1)]) {
+    for (const g of [ringGeometry(0, 1, this.ring), ringGeometry(this.ring / 4 - 2, RINGS - 1, this.ring)]) {
       const mesh = new THREE.Mesh(g, fine);
       mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
       mesh.renderOrder = 10;
@@ -229,16 +233,17 @@ export class Terrain {
 
   /** Matériau de neige ; `fine` pour les anneaux en relief autour du joueur. */
   private surface(fine: boolean) {
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0 }), { light } = this, relief = light ? RELIEF_LIGHT : RELIEF;
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0 }), light = this.level < 2, relief = light ? RELIEF_LIGHT : RELIEF;
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.uniforms, { uGrit });
       sh.vertexShader = sh.vertexShader
-        .replace('void main() {', `attribute vec2 aChunk; attribute vec3 aRing; uniform sampler2D uHeight, uSplat; uniform float uN, uCell, uHalf, uSkirt; varying vec3 vWP;
+        .replace('void main() {', `attribute vec2 aChunk; attribute vec4 aRing; uniform sampler2D uHeight, uSplat; uniform float uN, uCell, uHalf, uSkirt; varying vec3 vWP;
 ${LAYER_GLSL}
 void main() {`)
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
         .replace('#include <begin_vertex>', fine ? `
-          vec2 xz = aRing.xy + position.xz * aRing.z;
+          vec2 turned = aRing.w < 1.0 ? position.xz : aRing.w < 2.0 ? vec2(-position.z, position.x) : aRing.w < 3.0 ? -position.xz : vec2(position.z, -position.x);
+          vec2 xz = aRing.xy + turned * aRing.z;
           vec2 g = clamp((xz + uHalf) / uCell, vec2(0.0), vec2(uN - 1.001));
           ivec2 i = ivec2(g); vec2 f = fract(g);
           float h10 = texelFetch(uHeight, i + ivec2(1, 0), 0).r, h01 = texelFetch(uHeight, i + ivec2(0, 1), 0).r;
@@ -348,7 +353,7 @@ ${relief}
           // peu de neige : herbe et cailloux affleurent hors piste, plaques dures et lisses sur piste
           float groomed = 1.0 - smoothstep(-1.0, 1.5, edge);
           float amount = cover.r + (lump.g - 0.5) * 0.22;
-          float bare = (1.0 - smoothstep(0.1, 0.34, amount)) * (1.0 - groomed) * keep * cover.b;
+          float bare = (1.0 - smoothstep(0.03, 0.2, amount)) * (1.0 - groomed) * keep * cover.b * 0.6;
           vec4 blades = bare > 0.0 ? textureLod(uLump, vWP.xz / 7.3, lod + 2.8) : vec4(0.0);
           float tuft = smoothstep(0.7 - 0.3 * bare, 0.8 - 0.26 * bare, 0.3 * lump.a + 0.3 * lump.b + 0.4 * blades.a) * bare;
           vec3 grass = mix(vec3(0.23, 0.185, 0.105), vec3(0.3, 0.29, 0.27), smoothstep(0.45, 0.7, lump.g)) * (0.55 + 0.9 * blades.b);
@@ -385,14 +390,19 @@ ${relief}
           // neige à l'ombre : forte lumière du ciel en altitude, teinte bleutée
           reflectedLight.indirectDiffuse *= gAO;
           reflectedLight.indirectSpecular *= gAO;
-${light ? '' : `// éclats de cristaux de neige au soleil
+${this.level === 1 ? `// reflet du soleil rasant, sans l'éclairage physique complet
+          vec3 toEye = normalize(cameraPosition - vWP), halfway = normalize(toEye + uSunDir);
+          float shine = 2.0 / max(0.02, gRough * gRough * gRough * gRough), rim = 1.0 - max(dot(toEye, halfway), 0.0), rim2 = rim * rim;
+          reflectedLight.directDiffuse += directLight.color * max(dot(gWN, uSunDir), 0.0) * gSunVis * (shine + 2.0) * 0.0398 * pow(max(dot(gWN, halfway), 0.0), shine) * (0.04 + 0.96 * rim2 * rim2 * rim);
+          ` : ''}${this.level ? `// éclats de cristaux de neige au soleil
+          if (length(vViewPosition) < 40.0) {
           vec3 V = normalize(cameraPosition - vWP);
           vec3 H = normalize(V + uSunDir);
           float gd = length(vViewPosition), gz = 24.0 / exp2(floor(log2(max(1.0, gd * 0.28))));
           vec2 gp = vWP.xz * gz, cell = floor(gp);
           float r = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
           float glint = step(0.994, r) * (1.0 - smoothstep(0.08, 0.3, length(fract(gp) - 0.5))) * pow(max(dot(gWN, H), 0.0), 30.0) * (1.0 - smoothstep(6.0, 40.0, gd));
-          reflectedLight.directSpecular += vec3(glint * 6.0) * gSunVis * (1.0 - gSp.b);`}`)
+          reflectedLight.${this.level > 1 ? 'directSpecular' : 'directDiffuse'} += vec3(glint * 6.0) * gSunVis * (1.0 - gSp.b); }` : ''}`)
         .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, gBorder.rgb, gBorder.a);\n#include <opaque_fragment>');
     };
     // les deux variantes partagent le même texte de fonction : clé de programme distincte
@@ -402,18 +412,21 @@ ${light ? '' : `// éclats de cristaux de neige au soleil
 
   /** Choisit le niveau de détail et filtre les blocs hors du champ. */
   update(camera: THREE.PerspectiveCamera, focus: THREE.Vector3, detail: boolean) {
-    this.rings.forEach((mesh, i) => {
-      mesh.visible = detail;
-      const attr = mesh.geometry.attributes.aRing as THREE.InstancedBufferAttribute;
-      for (let k = 0; k < attr.count; k++) {
-        const cell = RING_CELL * 2 ** (i + k), snap = cell * 2;
-        attr.setXYZ(k, Math.round(focus.x / snap) * snap, Math.round(focus.z / snap) * snap, cell);
-      }
-      attr.needsUpdate = true;
-    });
     const hf = this.L.near;
     this.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.m);
+    this.rings.forEach((mesh, i) => {
+      const attr = mesh.geometry.attributes.aRing as THREE.InstancedBufferAttribute; let n = 0;
+      if (detail) for (let k = 0; k < attr.count / 4; k++) {
+        const cell = this.cell * 2 ** (i + k), snap = cell * 2, x = Math.round(focus.x / snap) * snap, z = Math.round(focus.z / snap) * snap, reach = cell * this.ring / 2, y = hf.height(x, z), tall = 4 + reach * 1.6;
+        // le quart resté dans le dos de la caméra n'est pas envoyé
+        TURN.forEach(([sx, sz], q) => {
+          this.box.min.set(Math.min(x, x + sx * reach), y - tall, Math.min(z, z + sz * reach)); this.box.max.set(Math.max(x, x + sx * reach), y + tall, Math.max(z, z + sz * reach));
+          if (this.frustum.intersectsBox(this.box)) attr.setXYZW(n++, x, z, cell, q);
+        });
+      }
+      mesh.visible = n > 0; (mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = n; attr.needsUpdate = true;
+    });
     const counts = new Array(LODS + WIDE.length).fill(0);
     const cs = CH * hf.cell;
     const cp = camera.position, sharp = reach();
@@ -461,15 +474,15 @@ function crags() {
 /** Relief lointain (64 km) autour de la zone, version allégée du même ombrage. */
 export class FarTerrain {
   readonly mesh = new THREE.Group();
-  /** `light` : une maille sur deux au-delà des premières crêtes, et rochers lus dans une texture. */
-  constructor(L: Loaded, light = false) {
-    const hf = L.far, n = hf.n;
+  /** `level` sous 2 : rochers lus dans une texture ; 0 : une maille sur deux au-delà des premières crêtes, sans reflets. */
+  constructor(L: Loaded, level = 2) {
+    const hf = L.far, n = hf.n, light = level < 2;
     const pos = new Float32Array(n * n * 3);
     for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
       const i = z * n + x;
       pos[i * 3] = -hf.half + x * hf.cell; pos[i * 3 + 1] = hf.data[i] - 4; pos[i * 3 + 2] = -hf.half + z * hf.cell;
     }
-    const points = new THREE.BufferAttribute(pos, 3), side = Math.ceil((n - 1) / (light ? 5 : PARTS));
+    const points = new THREE.BufferAttribute(pos, 3), side = Math.ceil((n - 1) / (level ? PARTS : 5));
     const nearHalf = L.near.half;
     const uCrag = { value: light ? crags() : null };
     // l'évidement central ne sert qu'aux carrés qui touchent la station : ailleurs, il ralentirait le tri des pixels cachés
@@ -505,18 +518,18 @@ ${light ? `          vec3 cut = texture(uCrag, rp / 16.0).xyz;
           slope = mix(slope, 1.0 - wn.y, 0.55) + (e0 - 0.72) * 0.5 * rough_;
           vec3 ortho = texture(uOrthoF, tuv).rgb;
           float n1 = ${light ? 'noise' : 'fbm'}(vWP.xz * 0.004);
-          float snowLine = smoothstep(1050.0, 1350.0, vWP.y + n1 * 250.0);
+          float snowLine = smoothstep(850.0, 1200.0, vWP.y + n1 * 250.0);
           vec3 col = vec3(0.95, 0.965, 0.99);
-          float rk = smoothstep(0.27, 0.42, slope + (n1 - 0.5) * 0.22);
+          float rk = 0.85 * smoothstep(0.36, 0.6, slope + (n1 - 0.5) * 0.22);
           col = mix(col, mix(vec3(dot(ortho, vec3(0.33))), ortho, 0.5) * 0.8, rk);
           // forêts sombres saupoudrées de neige
-          col = mix(col, vec3(0.16, 0.2, 0.17), fn.w * 0.75);
+          col = mix(col, vec3(0.33, 0.38, 0.4), fn.w * 0.7);
           col = mix(mix(ortho * 0.9, vec3(0.8, 0.82, 0.84), 0.45), col, snowLine);
           diffuseColor.rgb = col;`)
           .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize((viewMatrix * vec4(gWN, 0.0)).xyz);')
           .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= gSun; reflectedLight.directSpecular *= gSun;');
       };
-      return light ? matte(mat) : mat;
+      return level ? mat : matte(mat);
     };
     const plain = surface(false), hollow = surface(true);
     // par carrés : seuls ceux du champ sont dessinés
@@ -524,7 +537,7 @@ ${light ? `          vec3 cut = texture(uCrag, rp / 16.0).xyz;
     for (let z0 = 0; z0 < n - 1; z0 += side) for (let x0 = 0; x0 < n - 1; x0 += side) {
       const idx: number[] = [], x1 = Math.min(n - 1, x0 + side), z1 = Math.min(n - 1, z0 + side); box.makeEmpty();
       for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) box.expandByPoint(p.fromArray(pos, (z * n + x) * 3));
-      const s = light && Math.max(Math.abs(box.min.x + box.max.x), Math.abs(box.min.z + box.max.z)) / 2 > nearHalf * 2.2 ? 2 : 1;
+      const s = !level && Math.max(Math.abs(box.min.x + box.max.x), Math.abs(box.min.z + box.max.z)) / 2 > nearHalf * 2.2 ? 2 : 1;
       for (let z = z0; z < z1; z += s) for (let x = x0; x < x1; x += s) {
         const e = Math.min(x1, x + s), f = Math.min(z1, z + s), a = z * n + x, b = z * n + e, c = f * n + x, d = f * n + e; idx.push(a, c, b, b, c, d);
       }

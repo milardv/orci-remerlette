@@ -1354,3 +1354,37 @@ body:not(:has(#career:not(.hidden))).touch .feat-pop, body:not(:has(#career:not(
 .touch .host:not([data-cue=hello], [data-cue=idea]) .host-keys { padding-right: 56px; }
 .touch .host[data-cue=ride] { top: calc(var(--t) + 58px); }
 .touch .trial-end { top: 57%; }
+
+/* ------------------------------------------------------------ conditions du jour, affichage allégé en glisse */
+.piste.wild small { color: #7fdcff; font-weight: 700; }
+.gust { position: absolute; left: 50%; top: 24%; display: grid; justify-items: center; opacity: 0; transform: translateX(-50%); transition: opacity 140ms ease-out; pointer-events: none; }
+.gust.show { opacity: 1; animation: gust-warn 380ms ease-in-out infinite alternate; }
+.gust.show.blow { animation: none; }
+.gust svg { width: 132px; fill: none; stroke: #fff; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 5px rgba(6, 14, 24, 0.7)); }
+.gust.left svg { transform: scaleX(-1); }
+.gust.blow svg { stroke: #ff5a1f; }
+.gust b { font: 700 19px/1 var(--display); text-shadow: 0 1px 6px rgba(6, 14, 24, 0.8); }
+@keyframes gust-warn { from { opacity: 0.25; } }
+.quest .way { width: 30px; height: 30px; fill: var(--accent); }
+.speedo .meta { max-height: 60px; overflow: hidden; transition: max-height 260ms ease-out, margin 260ms ease-out, padding 260ms ease-out, opacity 180ms ease-out; }
+.cruise .speedo .meta { max-height: 0; margin-top: 0; padding-top: 0; border-color: transparent; opacity: 0; }
+.cmd { transition: opacity 260ms ease-out; }
+.cruise .cmd { opacity: 0; pointer-events: none; }
+#hud:has(#trial:not(.hidden)) .banner { opacity: 0; }
+.touch .gust { top: 21%; }
+.touch .gust svg { width: 92px; }
+.touch .gust b { font-size: 15px; }
+.touch .quest .way { width: 22px; height: 22px; }
+.visit[data-item="fries"] u { background: repeating-linear-gradient(90deg, #f0b445 0 4px, #c98324 4px 6px); border-top-color: transparent; }
+.visit[data-item="panini"] u { background: repeating-linear-gradient(0deg, #c98b45 0 6px, #7a4a22 6px 8px); border-top-color: transparent; }
+body:not(.touch) #hud.walking .prompt { bottom: 148px; }
+.prompt.bare small { font-size: 15px; }
+.touch .prompt.bare { padding: 8px 18px; background: var(--ink-80); border-radius: 999px; }
+.touch .prompt.bare small { max-width: none; font-size: 14px; }
+.tipsy { position: absolute; right: calc(var(--s5) + 115px); top: calc(var(--s5) + 242px); display: flex; gap: var(--s2); align-items: baseline; padding: 5px 14px; background: var(--ink-80); border-radius: 999px; font: 700 18px/1.2 var(--display); transform: translateX(50%); }
+.tipsy span { color: #ffc64a; font-variant-numeric: tabular-nums; }
+.touch .tipsy { top: calc(var(--t) + 114px); right: calc(var(--rr) + 53px); padding: 3px 11px; font-size: 15px; }
+#hud.walking .quest { display: none; }
+.visit u { text-decoration: none; }
+.visit small .eat u { position: static; height: auto; background: none; border: 0; }
+.visit.dry .eat { display: none; }

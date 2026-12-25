@@ -301,6 +301,9 @@ export class Avatar {
 
   launchHand(out: THREE.Vector3) { return this.arms[0].pole.getWorldPosition(out); }
 
+  /** Lèvres, dans le repère du monde. */
+  mouth(out: THREE.Vector3) { this.head.updateWorldMatrix(true, false); return this.head.localToWorld(out.set(0, -0.082, 0.118)); }
+
   eyePose(position: THREE.Vector3, orientation: THREE.Quaternion) {
     this.head.localToWorld(position.set(0, -0.006, 0.128));
     this.head.getWorldQuaternion(orientation);

@@ -42,6 +42,8 @@ Commandes (modifiables dans Options) : gauche/droite ou Q/D = virer, Maj = schus
 - **Étoiles** : trois par piste (descendue, sans chute, temps de référence battu contre la montre). Elles ouvrent le Snowpark (6), le slalom (12), le Grand Saut (20) et la Grande Ligne (35).
 - **Accueil** : au premier départ, à pied sur le front de neige, Marcelle la marmotte présente le principe et les gestes au rythme du joueur (`src/player/welcome.ts`). « Passer » l'arrête pour de bon.
 - **Défi du jour** : une étoile de plus, sur une piste ouverte tirée de la date, avec une série de jours.
+- **Conditions du jour** (`src/world/weather.ts`) : dès trois pistes descendues, jusqu'à trois d'entre elles ont chaque jour du verglas, un jour blanc ou du vent de travers, avec une étoile de plus sans chute. Jamais sur une piste à découvrir, ni en chrono, en course ou en mode libre. Se coupe dans les options.
+- **Affichage** : lancé, le compteur se réduit à la vitesse. Hors-piste, une flèche mène à la piste à descendre la plus proche.
 - **Plan** : la carte 3D et la boussole ne montrent que ce qui est ouvert, en pointillés tant que la piste reste à descendre. Une remontée qui vient d'ouvrir s'y dessine.
 - **Entre amis** : une remontée fermée laisse passer si un ami s'y trouve déjà.
 - **Libre** : tout est ouvert comme avant. Le mode se change aussi depuis la carte.
@@ -160,6 +162,8 @@ Chaque push sur `main` construit le jeu et le publie sur GitHub Pages (`.github/
 Accès : **Skier → Restaurant de Rocherousse**, la carte 3D, ou à skis. À l'arrêt près du chalet, T déchausse et les skis restent plantés sur place. Skis sur l'épaule, on ne monte pas sur la terrasse : les planter avant. À pied : flèches pour marcher, Maj pour courir, E pour commander au bar, s'asseoir sur un transat libre, se lever, T pour rechausser près des skis, Espace pour boire une gorgée, C pour la vue subjective.
 
 L'extérieur (pignons, cheminée, terrasse, transats) suit des photos publiques du restaurant. L'intérieur est une interprétation, faute de photo. `blender -b --factory-startup --python-exit-code 1 -P tools/rocherousse.py` remplace `tools/rocherousse.blend` et `public/data/rocherousse.glb`. `src/world/chalet.ts` affiche le chalet et aplanit le terrain, `src/player/visit.ts` gère le joueur à pied.
+
+Au comptoir : bière, barquette de frites ou panini (`src/world/snack.ts`), à déguster debout ou dans un transat ; la caméra passe devant pendant la bouchée. Une bière finie rend ivre trois minutes (`src/player/tipsy.ts`) : vue double, réflexes lents, cap qui flotte et embardées à contrer sous peine de chute. Réglage « Ivresse après une bière ».
 
 ## Rochers, arbres et nuages
 

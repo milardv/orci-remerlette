@@ -368,7 +368,7 @@ export class CareerBoard {
   announce(n: News) { this.queue.push(n); if (!this.busy) this.next(); }
   private next() {
     // rien par-dessus un ralenti
-    if ($('hud').classList.contains('staged') || $('won').classList.contains('show')) { this.busy = true; setTimeout(() => this.next(), 500); return; }
+    if ($('hud').classList.contains('staged') || $('won').classList.contains('show') || this.hold()) { this.busy = true; setTimeout(() => this.next(), 500); return; }
     const box = $('feat'), all = this.queue.filter(n => n.kind === 'feat'); let n: News | undefined;
     if (all.length > 3) { this.queue = this.queue.filter(q => q.kind !== 'feat'); n = { title: `${all.length} succès`, sub: all.map(a => a.title).slice(0, 3).join(', ') + '…', kind: 'feat' }; } else n = this.queue.shift();
     this.busy = !!n; if (!n) return;
@@ -377,6 +377,8 @@ export class CareerBoard {
     const words = el('div'); words.append(el('b', '', n.title), el('small', '', n.sub)); box.append(words); box.classList.add('show'); this.onShow(n);
     setTimeout(() => { box.classList.remove('show'); setTimeout(() => this.next(), 350); }, n.kind === 'feat' ? 2800 : 3600);
   }
+  /** Un chrono en cours : les succès attendent l'arrivée. */
+  hold: () => boolean = () => false;
   onShow: (n: News) => void = () => { };
 }
 export type { Stats };

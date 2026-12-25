@@ -74,7 +74,7 @@ export class Forest {
 
   constructor(private L: Loaded, renderer: THREE.WebGLRenderer, quality: number, models: Map<string, THREE.BufferGeometry>) {
     const t = L.trees; this.count = t.length / STRIDE;
-    this.nearRadius = quality > 1 ? 280 : quality > 0 ? 190 : 130;
+    this.nearRadius = quality > 1 ? 280 : quality > 0 ? 150 : 130;
     this.farUniforms.uNearR.value = this.nearRadius;
     const lightTex = L.tex.light, half = L.near.half;
 

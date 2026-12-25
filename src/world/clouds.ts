@@ -122,10 +122,10 @@ export class Clouds {
     volume.dispose(); bake.dispose(); quad.geometry.dispose();
 
     this.material = new THREE.ShaderMaterial({
-      uniforms: { uPano: { value: target.texture }, uDrift: { value: 0 } },
+      uniforms: { uPano: { value: target.texture }, uDrift: { value: 0 }, uShow: { value: 1 } },
       vertexShader: 'varying vec3 vRay; void main() { vRay = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
       fragmentShader: /* glsl */`
-        varying vec3 vRay; uniform sampler2D uPano; uniform float uDrift;
+        varying vec3 vRay; uniform sampler2D uPano; uniform float uDrift, uShow;
         void main() {
           vec3 r = normalize(vRay);
           if (r.y < .004) discard;
@@ -136,7 +136,7 @@ export class Clouds {
           gl_FragColor = vec4(pano.rgb / max(pano.a, 1e-4), 1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
-          gl_FragColor = vec4(gl_FragColor.rgb * pano.a, pano.a);
+          gl_FragColor = vec4(gl_FragColor.rgb * pano.a, pano.a) * uShow;
         }`,
       side: THREE.BackSide, transparent: true, depthWrite: false, fog: false,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -145,6 +145,7 @@ export class Clouds {
     this.mesh.renderOrder = -20; this.mesh.frustumCulled = false;
   }
 
+  fade(k: number) { this.material.uniforms.uShow.value = k; this.mesh.visible = k > 0.01; }
   update(at: THREE.Vector3, time: number) {
     this.mesh.position.copy(at);
     this.material.uniforms.uDrift.value = time * 0.000022;

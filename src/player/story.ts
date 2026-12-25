@@ -62,19 +62,31 @@ const bits = (m: number) => (m & 1) + (m >> 1 & 1) + (m >> 2 & 1);
 // ------------------------------------------------------------ sauvegarde
 export type DareKind = 'clean' | 'fast' | 'tricks';
 export interface Dare { day: number; run: string; kind: DareKind; won: boolean; }
-export interface Tale { on: boolean; runs: Record<string, number>; best: Record<string, number>; from: string; shown: number; dare: Dare | null; streak: number; last: number; days: number; met: boolean; }
+export type Condition = 'ice' | 'mist' | 'gale';
+export interface Wild { run: string; kind: Condition; won: boolean; }
+/** Conditions du jour : nom, conseil, et ce qu'on lit quand c'est réussi. */
+export const CONDITIONS: Record<Condition, { name: string; tip: string; done: string }> = {
+  ice: { name: 'Verglas', tip: 'Plaques bleues : contourne-les, ou passe skis à plat', done: 'Verglas dompté' },
+  mist: { name: 'Jour blanc', tip: 'On n\'y voit rien : suis les piquets et la carte', done: 'Sorti du jour blanc' },
+  gale: { name: 'Vent de travers', tip: 'Quand la flèche clignote, prépare-toi à contrer', done: 'Vent maîtrisé' },
+};
+export interface Tale { on: boolean; runs: Record<string, number>; best: Record<string, number>; from: string; shown: number; dare: Dare | null; streak: number; last: number; days: number; met: boolean; wild: { day: number; runs: Wild[] } | null; }
 const int = (v: unknown, most: number) => { const n = Math.floor(Number(v)); return n > 0 ? Math.min(n, most) : 0; };
 const table = (v: unknown, most: number) => Object.fromEntries(RUNS.map(r => [r, int((v as Record<string, unknown> | null)?.[r], most)]).filter(([, n]) => n)) as Record<string, number>;
 export function cleanTale(v: unknown): Tale {
   const t = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>, d = t.dare as Dare | null | undefined, kind = (['clean', 'fast', 'tricks'] as const).find(k => k === d?.kind), from = STEPS.flatMap(s => s.lifts).find(l => l === t.from) ?? STEPS[0].lifts[0];
-  return { on: t.on !== false, runs: table(t.runs, 7), best: table(t.best, 99999), from, shown: int(t.shown, STEPS.length - 1), dare: d && kind && RUNS.includes(d.run) ? { day: int(d.day, 1e6), run: d.run, kind, won: !!d.won } : null, streak: int(t.streak, 9999), last: int(t.last, 1e6), days: int(t.days, 9999), met: !!t.met };
+  return { on: t.on !== false, runs: table(t.runs, 7), best: table(t.best, 99999), from, shown: int(t.shown, STEPS.length - 1), dare: d && kind && RUNS.includes(d.run) ? { day: int(d.day, 1e6), run: d.run, kind, won: !!d.won } : null, streak: int(t.streak, 9999), last: int(t.last, 1e6), days: int(t.days, 9999), met: !!t.met, wild: cleanWild(t.wild) };
+}
+function cleanWild(v: unknown): Tale['wild'] {
+  const w = v as Tale['wild'] | undefined; if (!w || !Array.isArray(w.runs)) return null;
+  return { day: int(w.day, 1e6), runs: w.runs.filter(r => r && RUNS.includes(r.run) && r.kind in CONDITIONS).slice(0, 3).map(r => ({ run: r.run, kind: r.kind, won: !!r.won })) };
 }
 /** `b`, la plus récente, décide du mode ; tout ce qui a été gagné s'additionne. */
 export function mergeTales(a: Tale, b: Tale): Tale {
   const runs = { ...a.runs }, best = { ...a.best }, late = a.last > b.last ? a : b, dare = (a.dare?.day ?? 0) > (b.dare?.day ?? 0) || (a.dare?.won && a.dare.day === b.dare?.day) ? a.dare : b.dare;
   for (const k in b.runs) runs[k] = (runs[k] ?? 0) | b.runs[k];
   for (const k in b.best) best[k] = Math.min(best[k] ?? Infinity, b.best[k]);
-  return { ...b, runs, best, shown: Math.max(a.shown, b.shown), dare, streak: late.streak, last: late.last, days: Math.max(a.days, b.days), met: a.met || b.met };
+  return { ...b, runs, best, shown: Math.max(a.shown, b.shown), dare, streak: late.streak, last: late.last, days: Math.max(a.days, b.days), met: a.met || b.met, wild: (a.wild?.day ?? 0) > (b.wild?.day ?? 0) ? a.wild : b.wild && a.wild?.day === b.wild.day ? { day: b.wild.day, runs: b.wild.runs.map(r => ({ ...r, won: r.won || !!a.wild!.runs.find(o => o.run === r.run)?.won })) } : b.wild };
 }
 /** Version courte pour un lien : une valeur par piste, dans l'ordre des paliers. La troisième case, laissée vide, portait d'anciens temps sans cerceaux. */
 export const packTale = (t: Tale) => [t.on ? 1 : 0, RUNS.map(r => t.runs[r] ?? 0).join(''), '', t.from, t.shown, t.streak, t.last, t.days, RUNS.map(r => t.best[r] || '').join(), t.met ? 1 : 0];
@@ -159,7 +171,7 @@ export class Descents {
 }
 
 // ------------------------------------------------------------ histoire
-export interface Award { run: string; first: boolean; won: number; mask: number; dare: boolean; opened: Step[]; spots: (typeof SPOTS[number])[]; complete: boolean; }
+export interface Award { run: string; first: boolean; won: number; mask: number; dare: boolean; tamed?: Condition; opened: Step[]; spots: (typeof SPOTS[number])[]; complete: boolean; }
 const today = () => { const d = new Date(); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000); };
 export const TRICKS = 600;
 export const DARES: Record<DareKind, (run: string) => string> = {
@@ -204,6 +216,18 @@ export class Story {
     const pool = STEPS.slice(0, this.step + 1).flatMap(s => s.runs).filter(r => ladder(r)[0] >= 45); let h = day * 2654435761 >>> 0; h = (h ^ h >>> 15) * 2246822519 >>> 0; h = (h ^ h >>> 13) >>> 0;
     tale.dare = { day, run: pool[(h >>> 4) % pool.length], kind: (['clean', 'fast', 'tricks'] as const)[h % 3], won: false }; this.career.touch(); return tale.dare;
   }
+  /** Conditions du jour : jusqu'à trois pistes déjà descendues, jamais une découverte. Une étoile de plus pour chacune, sans chute. */
+  get wild(): Wild[] {
+    const { tale } = this, day = today(); if (!this.on) return []; if (tale.wild?.day === day) return tale.wild.runs;
+    if (this.down < 3) return [];
+    const mix = (n: number) => { n = Math.imul(n ^ n >>> 15, 2246822519); n = Math.imul(n ^ n >>> 13, 3266489917); return (n ^ n >>> 16) >>> 0; };
+    const pool = RUNS.map((run, i) => ({ run, rank: mix(day * 131 + i) })).filter(({ run }) => this.mask(run) && ladder(run)[0] >= 40 && run !== this.dare?.run).sort((a, b) => a.rank - b.rank), kinds: Condition[] = ['ice', 'mist', 'gale'], from = mix(day) % 3;
+    const runs: Wild[] = []; for (let i = 0; i < 3; i++) { const kind = kinds[(from + i) % 3], n = pool.findIndex(({ run }) => kind !== 'ice' || this.hard(run) > 0); if (n >= 0) runs.push({ run: pool.splice(n, 1)[0].run, kind, won: false }); }
+    tale.wild = { day, runs }; this.career.touch(); return runs;
+  }
+  wildOn(run: string) { return this.wild.find(w => w.run === run) ?? null; }
+  /** Piste dont le joueur subit les conditions en ce moment. */
+  exposed = '';
   /** Jours d'affilée avec un défi réussi. */
   get streak() { return this.tale.last >= today() - 1 ? this.tale.streak : 0; }
 
@@ -217,8 +241,9 @@ export class Story {
     if (!this.on) return;
     const { tale } = this, before = this.step, had = this.stars, old = this.mask(d.run), { dare } = this, clean = d.share >= NEED && !d.falls, mask = old | DOWN | (clean ? CLEAN : 0) | (this.tier(d.run) >= 0 ? FAST : 0); tale.runs[d.run] = mask;
     const met = !!dare && !dare.won && dare.run === d.run && d.share >= NEED && (dare.kind === 'clean' ? clean : dare.kind === 'tricks' && d.points >= TRICKS); if (met) this.meet(dare);
+    const wild = clean && this.exposed === d.run ? this.wildOn(d.run) : null, tamed = wild && !wild.won ? wild.kind : undefined; if (wild && tamed) { wild.won = true; tale.days++; }
     this.career.touch();
-    this.onAward({ run: d.run, first: !old, won: mask & ~old, mask, dare: met, opened: STEPS.slice(before + 1, this.step + 1), spots: this.gained(had), complete: !old && this.down === TOTAL });
+    this.onAward({ tamed, run: d.run, first: !old, won: mask & ~old, mask, dare: met, opened: STEPS.slice(before + 1, this.step + 1), spots: this.gained(had), complete: !old && this.down === TOTAL });
   }
   private meet(dare: Dare) { const { tale } = this; dare.won = true; tale.streak = this.streak + 1; tale.last = dare.day; tale.days++; }
   private gained(had: number) { const now = this.stars; return SPOTS.filter(s => s.stars > had && s.stars <= now); }

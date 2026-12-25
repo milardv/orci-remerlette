@@ -73,8 +73,10 @@ import { StoryBoard, starRow } from './ui/story';
 import { Trial } from './player/trial';
 import { Ghost, loadTape, Recorder, saveTape } from './player/ghost';
 import { chronoPage, TrialBoard } from './ui/trial';
+import { Tipsy } from './player/tipsy';
 import { Welcome } from './player/welcome';
-import { CLEAN, STEPS, Story, TOTAL } from './player/story';
+import { Weather } from './world/weather';
+import { CLEAN, CONDITIONS, STEPS, Story, TOTAL } from './player/story';
 import { Career, packCard } from './player/career';
 import * as cloud from './net/cloud';
 import { Director } from './player/director';
@@ -135,7 +137,7 @@ class Game {
   private courses!: Course[]; private race!: Race; private track!: Track; private raceUi!: RaceBoard; private raceFrom: State = 'menu'; private lining = false;
   private lift = 0;               // hauteur des skis dans la couche de neige
   private tricks = new Tricks(); private gesture = new Gesture(); private compass!: Compass;
-  private career!: Career; private story!: Story; private tale!: StoryBoard; private welcome!: Welcome; private progress!: CareerBoard; private careerFrom: State = 'menu'; private commands: Commands | null = null;
+  private career!: Career; private story!: Story; private tale!: StoryBoard; private welcome!: Welcome; private weather!: Weather; readonly tipsy = new Tipsy(); private stray = 0; private onIt = 0; private cruise = 0; private progress!: CareerBoard; private careerFrom: State = 'menu'; private commands: Commands | null = null;
   private director = new Director((eye, at) => this.inSight(eye, at), (x, z) => this.L.near.height(x, z) + this.snow.surface(x, z, 0));
   private kept = 0;               // champ de vision à retrouver après un plan de figure
   private form = new Form((x, z) => this.L.near.height(x, z) + this.snow.surface(x, z, 0));
@@ -209,8 +211,8 @@ class Game {
       this.tracks = new SnowTracks(this.renderer);
       this.snow.uniforms.uTrack.value = this.tracks.target.texture;
       this.snow.uniforms.uTrackC.value = this.tracks.center;
-      this.terrain = new Terrain(L, this.park.markers, this.snow, !Q); this.scene.add(this.terrain.group);
-      this.scene.add(new FarTerrain(L, !Q).mesh);
+      this.terrain = new Terrain(L, this.park.markers, this.snow, Q); this.scene.add(this.terrain.group);
+      this.scene.add(new FarTerrain(L, Q).mesh);
     });
     await step(82, `${fmt(L.trees.length / 6)} arbres et rochers…`, async () => {
       const models = await natureModels();
@@ -246,6 +248,7 @@ class Game {
       snow: (x, z) => this.snow.surface(x, z, 0.95),
       soft: (x, z) => Math.max(this.bigair.soft(x, z), this.line.soft(x, z)),
       deep: (x, z) => this.line.deep(x, z),
+      slick: (x, z) => this.weather?.slick(x, z) ?? 0,
       lip: (position, velocity) => this.park.lip(position, velocity) || this.bigair.lip(position, velocity) || this.line.lip(position, velocity) || this.kickers.lip(position, velocity),
       obstacle: (p, r) => {
         const tree = this.forest.hit(p.x, p.z, r), t = tree ?? this.rocks.hit(p.x, p.z, r) ?? this.details.hit(p.x, p.z, r) ?? this.queues?.hit(p.x, p.z, r);
@@ -277,7 +280,7 @@ class Game {
       puff: (p, count) => this.fx.puff(p, count),
       trace: (x, z, dx, dz) => this.tracks.stamp(x, z, dx, dz, 1, 0.05, 0.95, 0.45),
       print: (x, z, dx, dz) => this.tracks.stamp(x, z, dx, dz, 0.17, 0.09, 0.85, 0.35),
-    });
+    }, this.tipsy);
     this.fall = new Fall({
       hf: L.near, height: (x, z) => L.near.height(x, z) + this.snow.surface(x, z, 0.6), powder: (x, z) => 1 - this.pistes.grooming(x, z),
       obstacle: (p, r) => {
@@ -302,6 +305,7 @@ class Game {
     this.scene.add(this.avatar.root, this.visit.gear.group);
     this.scene.add(this.drone.model);
     this.fx = new Effects(this.scene, L.near, this.tracks);
+    this.weather = new Weather(this.scene, this.atmo, this.fx, (x, z) => L.near.height(x, z) + this.snow.surface(x, z, 0.5)); this.scene.add(this.weather.group);
     this.marmots = new Marmots({
       pistes: L.world.pistes, height: (x, z) => L.near.height(x, z) + this.snow.surface(x, z, 0.15), normal: (x, z, out) => L.near.normal(x, z, out), free: (x, z, r) => L.near.inside(x, z, 60) && this.clear(x, z, r) && !this.details.hit(x, z, r), barred: (a, b) => this.details.fenced(a, b),
       print: (x, z, dx, dz) => this.tracks.stamp(x, z, dx, dz, 0.07, 0.03, 0.8, 0.2), puff: (p, count) => this.fx.puff(p, count), whistle: (vol, pan) => this.audio.whistle(vol, pan),
@@ -342,7 +346,7 @@ class Game {
     this.bindUI();
     $('loading').classList.add('hidden');
     this.welcome = new Welcome(this.marmots); this.welcome.onEnd = () => { this.story.tale.met = true; this.career.touch(); this.career.save(); };
-    this.scene.add(this.marmots.group); this.marmots.load(group => this.renderer.compileAsync(group, this.camera, this.scene)).catch(e => console.warn('Marmottes indisponibles', e));
+    this.scene.add(this.marmots.group); void this.renderer.compileAsync(this.trial.hoops.group, this.camera, this.scene); this.marmots.load(group => this.renderer.compileAsync(group, this.camera, this.scene)).catch(e => console.warn('Marmottes indisponibles', e));
     this.setState('menu'); this.victims.warm(true); requestAnimationFrame(() => requestAnimationFrame(() => this.victims.warm(false)));
     if (this.crew.asked) this.setState('party');
     this.arrive(); addEventListener('hashchange', () => this.arrive());
@@ -392,7 +396,7 @@ class Game {
     const ui = this.timed = new TrialBoard();
     ui.onAgain = () => { audio.play('click', 0.5); this.toTrial(trial.name); };
     ui.onClose = () => { audio.play('click', 0.5); this.endTrial(); };
-    this.progress.laps = () => chronoPage(story, run => this.progress.tint(run), run => { audio.play('click', 0.5); this.toTrial(run); });
+    this.progress.hold = () => this.trial.phase === 'run'; this.progress.laps = () => chronoPage(story, run => this.progress.tint(run), run => { audio.play('click', 0.5); this.toTrial(run); });
     trial.onGo = () => { this.recorder.reset(); audio.beep(true); };
     trial.onHoop = n => { audio.play('gate', 0.7, 0.92 + 0.36 * n / trial.list.length); navigator.vibrate?.(15); const old = this.ghost.tape?.splits[n - 1]; ui.split(n, trial.list.length, old === undefined ? null : trial.time - old); };
     trial.onLost = why => { this.track.hide(); this.ghost.hide(); audio.play('click', 0.8); ui.lost(why); this.tail = 9; };
@@ -510,17 +514,41 @@ class Game {
     }
     const free: [string, () => void] = ['Passer en libre et partir d\'ici', () => { story.on = false; this.redraw(); this.dropAt({ x, z, run }); }], name = run?.name; if (!name || !story.state(name)) return { name: 'Hors-piste', sub: 'En histoire, on part d\'une remontée ouverte ou d\'une piste descendue', go: [free] };
     const mask = story.mask(name), more = document.createElement('p'), lift = story.liftFor(name); more.className = 'stars'; more.innerHTML = starRow(mask);
-    const race: [string, () => void] = ['Contre la montre', () => this.toTrial(name)], up: [string, () => void] = [`Prendre ${lift}`, () => this.toLift(lift, name)];
-    return { name, sub: `Piste ${DIFF_NAME[run!.difficulty].toLowerCase()}. ${mask ? `${mask & CLEAN ? '' : 'Reste à la descendre sans chute. '}Chrono : ${story.goal(name)}` : 'Descends-la jusqu\'en bas pour l\'ajouter à ton plan'}`, more, go: mask ? [race, ['Repartir du sommet', () => this.atTop(run!)], up] : [up] };
+    const wild = settings.wild ? story.wildOn(name) : null, race: [string, () => void] = ['Contre la montre', () => this.toTrial(name)], up: [string, () => void] = [`Prendre ${lift}`, () => this.toLift(lift, name)];
+    return { name, sub: `Piste ${DIFF_NAME[run!.difficulty].toLowerCase()}. ${wild ? `${CONDITIONS[wild.kind].name} aujourd'hui${wild.won ? '' : ', une étoile sans chute'}. ` : ''}${mask ? `${mask & CLEAN ? '' : 'Reste à la descendre sans chute. '}Chrono : ${story.goal(name)}` : 'Descends-la jusqu\'en bas pour l\'ajouter à ton plan'}`, more, go: mask ? [race, ['Repartir du sommet', () => this.atTop(run!)], up] : [up] };
   }
   /** Ce que la descente en cours ajoute à l'histoire. */
   private follow(dt: number) {
     const { story, skier: sk } = this; if (!story.on || this.race.active) return;
     story.descents.update(dt, { x: sk.pos.x, z: sk.pos.z, vx: sk.vel.x, vz: sk.vel.z, fallen: sk.fallen > 0 });
   }
+  /** Conditions du jour de la piste sous les skis ; jamais pendant un chrono ni une course. */
+  private updateWeather(dt: number) {
+    const { story, weather, skier: sk } = this, name = this.pistes.nearest(sk.pos.x, sk.pos.z)?.piste.name ?? '', wild = name && settings.wild && story.on && !this.race.active && !this.trial.active ? story.wildOn(name) : null;
+    this.onIt = wild ? this.onIt + dt : 0;
+    if (wild) {
+      this.stray = 0;
+      if (this.onIt > 0.8 && weather.run !== name) { weather.set(story.lines.find(l => l.name === name)!, wild.kind); story.exposed = name; this.toast(CONDITIONS[wild.kind].name, CONDITIONS[wild.kind].tip); }
+    } else if (weather.run && (this.stray += dt) > (name ? 1.5 : 4)) weather.set(null, null);
+    weather.update(dt, sk, this.camera.position, [0.6, 0.75, 1, 1][this.curPiste?.difficulty ?? 1] ?? 1);
+    const box = $('gust'), on = weather.warn || weather.gust > 0.05; box.classList.toggle('show', on);
+    if (on) { box.classList.toggle('left', weather.side > 0); box.classList.toggle('blow', weather.gust > 0.25); }
+  }
+  /** Piste à découvrir la plus proche, en contrebas ou à hauteur : cap à l'écran et distance. */
+  private lead: { name: string; x: number; z: number } | null = null; private leadT = 0;
+  private toward() {
+    const { story, skier: sk } = this; this.leadT -= 1;
+    if (this.leadT <= 0) {
+      this.leadT = 30; let best = 900; this.lead = null;
+      for (const l of story.lines) if (story.state(l.name) === 1) { const [x, z] = l.pts[0], d = Math.hypot(x - sk.pos.x, z - sk.pos.z); if (d < best && this.L.near.smooth(x, z) < sk.pos.y + 6) { best = d; this.lead = { name: l.name, x, z }; } }
+    }
+    const { lead } = this; if (!lead) return null;
+    const dx = lead.x - sk.pos.x, dz = lead.z - sk.pos.z, look = this.camera.getWorldDirection(this.v1);
+    return { name: lead.name, far: Math.hypot(dx, dz), turn: Math.atan2(look.x, look.z) - Math.atan2(dx, dz) };
+  }
   private showQuest() {
     const { story } = this, name = this.mode === 'ski' ? this.pistes.nearest(this.skier.pos.x, this.skier.pos.z)?.piste.name ?? null : null, trip = name ? story.descents.on(name) : null;
-    this.tale.live(story.on && !this.race.active && this.trial.phase === 'off' && this.mode === 'ski', { name, share: trip?.share ?? 0, falls: trip?.falls ?? 0, points: trip?.points ?? 0, ended: trip?.ended ?? false });
+    this.tale.live(story.on && !this.race.active && this.trial.phase === 'off' && this.mode === 'ski', { name, share: trip?.share ?? 0, falls: trip?.falls ?? 0, points: trip?.points ?? 0, ended: trip?.ended ?? false, lead: !name && story.on && this.mode === 'ski' ? this.toward() : null });
   }
 
   // ------------------------------------------------------------ récompenses
@@ -640,7 +668,7 @@ class Game {
       held.push(['Accélérer', keys('fast')]); if (ride?.tow) held.push(['Se déplacer', keys('left', 'right')], ['Sauter', keys('jump')]); else held.push(['Se lever en haut', keys('jump')]);
     } else if (mode === 'walk') {
       all.push({ label: 'Chausser les skis', key: 'skis' }, { label: 'Revenir au départ', key: 'respawn' });
-      held.push(['Marcher', keys('forward', 'brake', 'left', 'right')], ['Courir', keys('tuck')], ['Agir', keys('lift')], ['Boire', keys('jump')]);
+      held.push(['Marcher', keys('forward', 'brake', 'left', 'right')], ['Courir', keys('tuck')], ['Agir', keys('lift')], ['Boire ou manger', keys('jump')]);
     } else {
       all.push({ label: 'Ranger le drone', key: 'drone' });
       held.push(['Avancer, reculer', keys('forward', 'brake')], ['Tourner', keys('left', 'right')], ['Monter, descendre', keys('jump', 'tuck')], ['Accélérer', keys('fast')]);
@@ -795,7 +823,7 @@ class Game {
     box.insertBefore(line, box.children[2]);
     const lunch = document.createElement('button');
     lunch.className = 'start';
-    lunch.innerHTML = '<div><b>Restaurant de Rocherousse</b><small>Déchausse, bière en terrasse face au soleil</small></div><span>2 280 m</span>';
+    lunch.innerHTML = '<div><b>Restaurant de Rocherousse</b><small>Bière, frites et panini en terrasse face au soleil</small></div><span>2 280 m</span>';
     lunch.onclick = () => this.goToChalet();
     box.insertBefore(lunch, box.children[5]);
     const next = document.createElement('button'), shut = this.serreLock;
@@ -810,7 +838,7 @@ class Game {
 
   /** `race` : départ de course ; la première mesure qui suit, faussée par le chargement du décor, est ignorée. */
   begin(x: number, z: number, h: number, race = false, exact = false, foot = false) {
-    this.story.descents.drop(); if (!this.arming) this.endTrial();
+    this.story.descents.drop(); this.story.exposed = ''; this.weather.clear(); if (!this.arming) this.endTrial();
     if (this.race.active && !this.lining) { if (this.race.me?.done) this.raceUi.dismiss(); else this.race.quit(); }
     if (this.mode === 'walk') this.offFoot();
     if (this.mode === 'drone') this.stopDrone();
@@ -1029,6 +1057,8 @@ class Game {
       slider('Effets de vitesse', 'speedFx', 0, 1.5, 0.05, pct);
       toggle('Ralenti pendant les chutes', 'slowFall');
       toggle('Ralenti et caméras sur les belles figures', 'slowTrick');
+      toggle('Ivresse après une bière', 'tipsy');
+      toggle('Verglas, jour blanc et vent en mode histoire', 'wild');
       hint('La qualité s\'applique au rechargement. La résolution adaptative baisse la définition quand le jeu ralentit. Si l\'appareil chauffe, choisir 30 images par seconde.');
     } else if (tab === 'cam') {
       slider('Distance de la caméra', 'camDistance', 0.5, 3, 0.05, v => `× ${v.toFixed(2).replace('.', ',')}`);
@@ -1223,8 +1253,8 @@ class Game {
   frame() {
     this.clock.update(); const raw = this.clock.getDelta(); const dt = Math.min(0.05, raw);
     this.t += dt;
-    if (this.dim || this.goal !== this.paced) { this.fpsAcc = this.fpsN = this.work = this.worst = 0; this.paced = this.goal; } else { this.fpsAcc += raw; this.fpsN++; }
-    if (this.fpsAcc > 2) { this.fps = this.fpsN / this.fpsAcc; this.report(); this.fpsAcc = 0; this.fpsN = 0; this.adaptResolution(); }
+    if (this.dim || this.goal !== this.paced) { this.fpsAcc = this.fpsN = this.late = this.work = this.worst = 0; this.paced = this.goal; } else { this.fpsAcc += raw; this.fpsN++; if (raw * Math.min(60, this.goal) > 1.5) this.late++; }
+    if (this.fpsAcc > 2) { this.fps = this.fpsN / this.fpsAcc; this.jerk = this.late / this.fpsN; this.report(); this.fpsAcc = this.fpsN = this.late = 0; this.adaptResolution(); }
     const began = performance.now();
     this.input.update(dt);
     const inp = this.input;
@@ -1278,7 +1308,7 @@ class Game {
     }
 
     if (this.state === 'play' || this.state === 'menu') this.lifts.advance(dt, this.ride?.lift);
-    if (this.state === 'play' && !(TOUCH && UPRIGHT.matches)) { this.real = dt; this.updatePlay(this.pace(dt)); }
+    if (this.state === 'play' && !(TOUCH && UPRIGHT.matches)) { this.real = dt; this.updatePlay(this.pace(dt)); this.reel(dt); }
     else if (this.under === 'menu') this.updateMenuCam(dt);
 
     const ride = this.ride?.phase === 'ride' ? this.ride : null;
@@ -1292,7 +1322,7 @@ class Game {
     if (this.state === 'play') {
       this.crew.label(this.camera, this.here, this.mode === 'drone' ? null : this.avatar.root.position);
       this.crew.talk(dt);
-      this.pad?.update(this.padMode, { drink: this.visit.level > 0, chat: this.crew.party.shown === 'on' });
+      this.pad?.update(this.padMode, { drink: this.visit.level > 0, eat: this.visit.item !== 'beer', chat: this.crew.party.shown === 'on' });
     }
     if (inp.hit('chat') && (this.state === 'play' || this.state === 'pause')) this.crew.toggle();
     const focus = this.under === 'menu' ? this.camLook : this.here;
@@ -1317,10 +1347,14 @@ class Game {
     this.chalet.update(this.state === 'play' || this.state === 'menu' ? dt : 0, this.camera.position, focus);
     this.atmo.follow(focus);
     this.updateAudio(dt);
+    this.display.daze(this.under === 'menu' ? 0 : this.tipsy.k, this.tipsy.t);
     this.display.render(this.scene, this.camera);
+    this.display.clear();
     inp.endFrame();
     const spent = performance.now() - began; this.work += spent; this.worst = Math.max(this.worst, raw * 1000);
   }
+  /** Images en retard, et leur part dans la dernière mesure : une bonne moyenne peut cacher des à-coups. */
+  private late = 0; private jerk = 0;
   private work = 0; private worst = 0; private chip = '';
   /** Ligne de mesures, pour savoir ce qui freine un appareil. */
   private report() {
@@ -1350,14 +1384,14 @@ class Game {
   /** Résolution adaptative : suit la cadence visée, sans dépasser 60 images/s. */
   pixelScale = startScale();
   setScale(s: number) { if (Math.abs(s - this.pixelScale) > 0.01) { this.pixelScale = s; keepScale(s); this.fit(); } }
-  private fit() { const s = this.pixelScale; this.display.resize(innerWidth, innerHeight, fullScale(), s); imageHeight(innerHeight * s); this.fx?.fine(this.display.ratio); }
+  private fit() { const s = this.pixelScale; if (Q < 2 && s < maxScale() * 0.85) this.display.smooth(2); this.display.resize(innerWidth, innerHeight, fullScale(), s); imageHeight(innerHeight * s); this.fx?.fine(this.display.ratio); }
   adaptResolution() {
     if (!settings.adaptive || document.hidden || this.state === 'loading' || location.search.includes('fixed')) return;
     if (this.hold > 0) { this.hold--; return; }
-    const max = maxScale(), min = (TOUCH ? 0.5 : 0.65) * max, goal = Math.min(60, this.goal), s = this.pixelScale, { slow } = this;
+    const max = maxScale(), min = (TOUCH || this.spared ? 0.5 : 0.65) * max, goal = Math.min(60, this.goal), s = this.pixelScale, { slow } = this;
     const relax = () => { if (TOUCH && goal > 40) { this.calm = true; this.slow = null; this.roof = Infinity; } };
     // entre 48 et 60 images le défilement saccade déjà : l'agrandissement net se voit moins
-    if (this.fps < goal * (TOUCH ? 0.8 : 0.92)) {
+    if (this.fps < goal * (TOUCH ? 0.8 : 0.92) || (!TOUCH && this.jerk > 0.05 && s > min + 0.01)) {
       this.easy = 0;
       if (s > min + 0.01) {
         this.slow ??= { fps: this.fps, scale: s }; this.roof = s;
@@ -1366,14 +1400,14 @@ class Game {
         // moins de pixels n'a rien changé : la netteté n'y est pour rien, on la rend
         if (slow && this.fps < slow.fps * 1.08) { this.setScale(slow.scale); this.hold = 30; this.slow = null; }
         // d'abord moins d'objets au loin, ensuite seulement 30 images par seconde
-        if (TOUCH && !this.spared) { this.spared = true; spare(0.65); this.hold = 1; } else relax();
+        if (!this.spared) { this.spared = true; spare(0.65); this.display.smooth(2); this.hold = 1; } else relax();
         if (TOUCH && Q > 0 && settings.quality > 0) { settings.quality = 0; saveSettings(); this.toast('Qualité légère au prochain lancement', 'Cet appareil peine avec la qualité choisie'); }
       }
       return;
     }
     this.slow = null;
     // remonter doucement, et longtemps après un échec : un téléphone chaud ne refroidit pas en deux secondes
-    if (this.fps > goal * 0.95 && s < max && ++this.easy >= (s + 0.1 >= this.roof ? 45 : 4)) { this.easy = 0; this.setScale(Math.min(max, s + 0.1)); }
+    if (this.fps > goal * 0.95 && this.jerk < 0.02 && s < max && ++this.easy >= (s + 0.1 >= this.roof ? 150 : 4)) { this.easy = 0; this.setScale(Math.min(max, s + 0.1)); }
   }
   private spared = false;
   private slow: { fps: number; scale: number } | null = null; private roof = Infinity; private easy = 0; private hold = 0;
@@ -1513,8 +1547,9 @@ class Game {
       // sur la ligne de départ on attend, une fois l'arrivée franchie on freine
       if (this.race.me?.done && !$('race-result').classList.contains('hidden')) Object.assign(ski, { brake: true, push: false, tuck: false, jumpHeld: false });
       if (this.trial.phase === 'done') Object.assign(ski, { brake: sk.speed > 1, push: false, tuck: false, jumpHeld: false });
+      if (this.tipsy.k) ski.steer = this.tipsy.steer(ski.steer, dt);
       if (!this.race.held) sk.update(dt, ski);
-      this.count(dt, before); this.updateTrial(dt); this.follow(dt);
+      this.count(dt, before); this.updateTrial(dt); this.follow(dt); this.updateWeather(dt);
       this.freestyle(dt, wasFlying);
       this.followLine(dt);
       const result = this.slalom.update(dt, sk.pos);
@@ -1525,12 +1560,14 @@ class Game {
       // remontée à proximité ?
       const lift = !racing && !this.trial.active && this.trial.phase !== 'done' && sk.speed < 7 && sk.fallen <= 0 ? this.boarding(sk.pos) : null;
       const chrono = !lift && !racing && this.trial.phase === 'off' && !this.slalom.active && sk.speed < 6 && !sk.airborne && sk.fallen <= 0 ? this.offered(sk.pos) : '';
+      // l'arrêt propose toujours de déchausser, à côté de l'action du lieu
+      const alt = this.still > 0.3 ? { title: 'Déchausser', key: 'skis' as const } : undefined;
       if (lift) {
         const shut = !this.story.opens(lift.data.name), host = shut ? this.guest(lift) : '';
-        this.showPrompt({ title: `${lift.label} ${lift.data.name}`, sub: shut ? host ? `${host} te fait passer avec son forfait` : this.refused(lift) : `${fmt(lift.data.length)} m · +${fmt(lift.data.rise)} m · ${Math.ceil(lift.up.length / lift.data.speed / 60)} min` });
+        this.showPrompt({ title: `${lift.label} ${lift.data.name}`, sub: shut ? host ? `${host} te fait passer avec son forfait` : this.refused(lift) : `${fmt(lift.data.length)} m · +${fmt(lift.data.rise)} m · ${Math.ceil(lift.up.length / lift.data.speed / 60)} min`, alt });
         if (inp.hit('lift')) { if (shut && !host) { this.audio.play('click', 0.6); this.toast('Forfait refusé', this.refused(lift)); } else this.board(lift); }
       } else if (chrono) {
-        this.showPrompt({ title: 'Contre la montre', sub: `${chrono}, ${this.story.goal(chrono)}` }); if (inp.hit('lift')) this.toTrial(chrono);
+        this.showPrompt({ title: 'Contre la montre', sub: `${chrono}, ${this.story.goal(chrono)}`, alt }); if (inp.hit('lift')) this.toTrial(chrono);
       } else if (this.still > 0.3 && this.visit.near(sk.pos)) this.showPrompt({ title: 'Déchausser les skis', sub: 'Restaurant de Rocherousse', key: 'skis' });
       else if (this.still > 2.5 && this.trial.phase === 'off') this.showPrompt({ title: 'Déchausser les skis', sub: '', key: 'skis' });
       else this.showPrompt(null);
@@ -1572,10 +1609,11 @@ class Game {
       const { posture } = this.tricks;
       this.upright(q, dt, (1 - this.air) * (1 - THREE.MathUtils.smoothstep(sk.speed, 1.5, 7) * (inp.brake ? 0.4 : 1)));
       this.avatar.pose({
-        crouch: this.fall.active ? 0.95 * (1 - THREE.MathUtils.smoothstep(rising, 0.4, 1)) + 0.1 : form.flex, lean: this.lean, tuck: sk.tuckAmt * (1 - this.air), pole: 0,
+        crouch: this.fall.active ? 0.95 * (1 - THREE.MathUtils.smoothstep(rising, 0.4, 1)) + 0.1 : form.flex, lean: this.lean + this.tipsy.roll * (1 - this.air), tuck: sk.tuckAmt * (1 - this.air), pole: 0,
         twist: form.twist, gaze: form.gaze + (THREE.MathUtils.clamp(this.bearing.from(sk.heading), -0.95, 0.95) - form.gaze) * 0.75 * (1 - this.air), wedge: form.wedge, spread: form.spread, load: form.load, coil: form.coil, toss: form.toss, absorb: form.absorb, shake: form.shake, cross: this.cross * (1 - this.air), along: this.along,
         polePhase: sk.polePhase, stride: sk.stride, air: this.air, mode: 'ski', t: this.t,
         ...posture,
+        nod: posture.nod + this.tipsy.nod,
       });
       const cave = this.line.inside(sk.pos.x, sk.pos.z); if (cave !== this.caved) { this.caved = cave; this.avatar.shade(1 - 0.55 * cave); }
       if (this.fall.active) this.fall.blend();
@@ -1674,7 +1712,7 @@ class Game {
 
   /** Le temps ralentit au premier choc, puis reprend. */
   private pace(dt: number) {
-    if (this.slowed <= 0 || !this.fall.active) { this.slowed = 0; const k = this.director.pace(dt, this.skier); this.audio.muffle(this.director.k * 0.55); return dt * k; }
+    if (this.slowed <= 0 || !this.fall.active) { this.slowed = 0; const k = this.director.pace(dt, this.skier); this.audio.muffle(Math.max(this.director.k * 0.55, this.tipsy.k * 0.38)); return dt * k; }
     this.director.stop();
     this.slowed -= dt;
     const k = THREE.MathUtils.smoothstep(this.slowed, 0, 0.55) * THREE.MathUtils.smoothstep(SLOW - this.slowed, 0, 0.09);
@@ -1685,6 +1723,7 @@ class Game {
   showPrompt(p: Prompt | null) {
     const el = $('prompt'); el.classList.toggle('hidden', !p);
     if (!p) return;
+    el.classList.toggle('bare', !p.title);
     // inchangée : on garde les boutons en place, un doigt est peut-être dessus
     const key = JSON.stringify(p); if (key === this.promptKey) return;
     this.promptKey = key;
@@ -1695,7 +1734,8 @@ class Game {
       if (sub) { const s = document.createElement('small'); s.textContent = sub; b.append(s); }
       return b;
     };
-    el.replaceChildren(...[p.title ? part(p.key ?? 'lift', p.title, p.sub) : '', p.alt ? part(p.alt.key, p.alt.title, '') : ''].filter(Boolean));
+    const note = (text: string) => { const s = document.createElement('small'); s.textContent = text; return s; };
+    el.replaceChildren(...[p.title ? part(p.key ?? 'lift', p.title, p.sub) : '', !p.title && p.sub ? note(p.sub) : '', ...[p.alt ?? []].flat().map(a => part(a.key, a.title, ''))].filter(Boolean));
   }
 
   /** Au doigt, l'invite est elle-même le bouton. */
@@ -1735,7 +1775,7 @@ class Game {
     this.camYaw = this.camPitch = 0;
     $('hud').classList.add('walking'); $('visit').classList.remove('hidden'); $('freestyle').classList.add('hidden'); $('prompt').classList.add('hidden');
     $('speedfx').style.opacity = '0';
-    $('visit-keys').innerHTML = `${kbd('forward')}${kbd('brake')}${kbd('left')}${kbd('right')} marcher · ${kbd('tuck')} courir · ${kbd('camera')} vue`;
+    $('visit-keys').innerHTML = `${kbd('forward')}${kbd('brake')}${kbd('left')}${kbd('right')} marcher · ${kbd('tuck')} courir · ${kbd('camera')} vue<span class="eat"> · ${kbd('jump')} <u></u></span>`;
   }
 
   offFoot() {
@@ -1761,9 +1801,9 @@ class Game {
       this.toast('Skis aux pieds', 'Bonne glisse');
       return;
     }
-    if (v.message) { this.toast(v.message.title, v.message.sub); if (v.message.title === 'Santé !') this.career.add('beers'); }
+    if (v.message) { this.toast(v.message.title, v.message.sub); if (v.message.title === 'Santé !') { this.career.add('beers'); if (settings.tipsy) this.tipsy.drink(); } }
     this.showPrompt(v.prompt);
-    $('visit').classList.toggle('dry', v.level <= 0);
+    $('visit').classList.toggle('dry', v.level <= 0); $('visit').dataset.item = v.item; put($('visit-keys').querySelector('.eat u')!, v.item === 'beer' ? 'boire' : 'manger');
     $('beer').style.height = `${Math.round(v.level * 30)}px`;
     this.camYaw += inp.orbitX;
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + inp.orbitY, -0.6, 1.1);
@@ -1781,6 +1821,18 @@ class Game {
     this.map.drawMini(this.miniCtx, v.pos.x, v.pos.z, v.heading, 500);
     this.terrain.uniforms.uGlow.value.z = 0;
     this.toastTimer -= dt; if (this.toastTimer <= 0) $('toast').classList.remove('show');
+  }
+
+  /** Une bière de trop : réflexes, équilibre, vue et ouïe pendant trois minutes. */
+  private reel(dt: number) {
+    const { tipsy, skier: sk } = this, box = $('tipsy'); if (!settings.tipsy && tipsy.left) tipsy.sober();
+    const skiing = this.mode === 'ski' && !sk.airborne && sk.fallen <= 0 && !this.fall.active && sk.speed > 4, foot = this.mode === 'walk' && !this.visit.seated && !this.visit.gear.busy;
+    if (tipsy.update(dt, skiing || foot, this.input.steer)) this.toast('Ça va mieux', 'Les jambes répondent à nouveau');
+    if (tipsy.hic) { this.audio.hiccup(); this.shock = Math.max(this.shock, 0.35); }
+    if (tipsy.over && skiing && sk.speed > 7) { sk.crash(); this.toast('Perdu l\'équilibre', 'Contre l\'embardée avec la direction opposée'); }
+    box.classList.toggle('hidden', !tipsy.left);
+    if (tipsy.left) { const s = Math.ceil(tipsy.left); put(box.lastElementChild!, `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`); }
+    if (this.mode !== 'drone') tipsy.sway(this.camera);
   }
 
   /** Tiré par un téléski : les skis glissent vraiment sur la neige. */
@@ -2271,6 +2323,8 @@ class Game {
 
   updateHUD(dt: number) {
     const sk = this.skier;
+    // lancé, il ne reste que l'utile ; le détail revient dès qu'on ralentit
+    this.cruise = this.mode === 'ski' && sk.speed > 6 ? Math.min(1.2, this.cruise + dt) : sk.speed < 3 || this.mode !== 'ski' ? 0 : this.cruise; $('hud').classList.toggle('cruise', this.cruise >= 1.2 && !this.commands?.open);
     this.jumpReadout = Math.max(0, this.jumpReadout - dt);
     const jump = $('jump-height');
     jump.classList.toggle('hidden', this.mode !== 'ski' || (!sk.airborne && !this.jumpReadout));
@@ -2301,7 +2355,7 @@ class Game {
       const name = big ? 'Le Grand Saut' : inPark ? 'Snowpark' : n ? (n.piste.name ?? (n.piste.kind === 'connection' ? 'Liaison' : 'Piste')) : 'Hors-piste';
       (pEl.querySelector('i') as HTMLElement).style.background = inPark ? '#35caff' : n ? DIFF_COLOR[n.piste.difficulty] : 'rgba(255,255,255,0.35)';
       put(pEl.querySelector('b')!, name);
-      put(pEl.querySelector('small')!, inPark ? 'Freestyle' : `${n ? (n.piste.kind === 'connection' ? 'Liaison' : `Piste ${DIFF_NAME[n.piste.difficulty].toLowerCase()}`) : 'Neige non damée'} · ${cm} cm`);
+      put(pEl.querySelector('small')!, inPark ? 'Freestyle' : `${n ? (n.piste.kind === 'connection' ? 'Liaison' : `Piste ${DIFF_NAME[n.piste.difficulty].toLowerCase()}`) : 'Neige non damée'} · ${name === this.weather.run && this.weather.kind ? CONDITIONS[this.weather.kind].name : `${cm} cm`}`); pEl.classList.toggle('wild', !!this.weather.run && name === this.weather.run);
       // bandeau quand on entre sur une autre piste (après une seconde dessus, pour éviter les clignotements)
       const key = n?.piste.name ?? '';
       if (key !== this.pisteCand) { this.pisteCand = key; this.pisteCandT = 0; }
@@ -2348,9 +2402,9 @@ class Game {
     const v = playing ? this.mode === 'drone' ? this.drone.velocity.length() : sk.speed : 0;
     const vn = Math.min(1, v / 25);
     a.set('menu', this.state === 'menu' ? settings.music * 0.7 : 0, 1, 0.6);
-    a.set('wind', playing ? (this.mode === 'lift' ? 0.18 : 0.03 + vn * vn * 0.9) : 0, 0.8 + vn * 0.5);
+    a.set('wind', playing ? (this.mode === 'lift' ? 0.18 : 0.03 + vn * vn * 0.9) + 0.6 * this.weather.gust + (this.weather.warn ? 0.18 : 0) : 0, 0.8 + vn * 0.5 + 0.35 * this.weather.gust);
     // neige sous les skis : mêmes grandeurs que la pose du corps, sans lissage audible
-    const firm = 1 - sk.powder, load = sk.carveLoad, skid = Math.max(sk.skid, this.mode === 'ski' ? this.form.wedge * 0.45 : 0), quick = 0.018;
+    const firm = 1 - sk.powder, load = sk.carveLoad, skid = Math.max(sk.skid, sk.slick * 0.5, this.mode === 'ski' ? this.form.wedge * 0.45 : 0), quick = 0.018;
     a.set('ski-glide', skiing ? Math.min(0.55, v / 14) * firm * (1 - 0.55 * load) * (1 - 0.8 * skid) : 0, 0.8 + vn * 0.5, quick, 2500 + 12000 * vn);
     a.set('ski-carve', skiing ? load ** 0.8 * Math.min(1, v / 9) * firm * (1 - 0.7 * skid) : 0, 0.82 + vn * 0.35 + load * 0.12, quick, 1800 + 11000 * load * (0.3 + 0.7 * vn));
     a.set('ski-scrape', skiing ? skid * Math.min(1, v / 4) * (0.25 + 0.75 * firm) * (0.55 + 0.6 * vn) : 0, 0.8 + 0.45 * Math.min(1, v / 16), quick, 2200 + 11000 * Math.min(1, v / 14));

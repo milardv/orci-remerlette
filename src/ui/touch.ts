@@ -17,6 +17,7 @@ const ICON: Record<string, string> = {
   camera: svg('<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/>'),
   pause: svg('<path d="M8 5v14M16 5v14"/>'),
   chat: svg('<path d="M4 5h16v11H11l-5 4v-4H4z"/>'),
+  meal: svg('<path d="M7 3v7a2.5 2.5 0 0 0 5 0V3M9.5 3v18M17 21v-8h-2V7c0-2 1-4 3-4v18z"/>'),
   beer: svg('<path d="M6 8h9v12H6zM15 10h4v7h-4M6 8c-2-3 2-5 4-3 2-2 6 0 5 3"/>'),
 };
 
@@ -154,13 +155,14 @@ export class TouchPad {
   release() { this.dropStick(); this.dropThumb(); for (const b of this.buttons) this.free(b); }
 
   /** Montre les commandes utiles à la situation. */
-  update(mode: PadMode, o: { drink: boolean; chat: boolean }) {
+  update(mode: PadMode, o: { drink: boolean; eat: boolean; chat: boolean }) {
     this.input.flying = mode === 'drone';
-    const key = `${mode}${o.drink}${o.chat}`; if (key === this.key) return;
+    const key = `${mode}${o.drink}${o.eat}${o.chat}`; if (key === this.key) return;
     this.key = key; this.root.dataset.mode = mode;
     for (const b of this.buttons) {
       const on = b.spec.modes.includes(mode) && (b.spec.icon !== 'beer' || o.drink) && (b.spec.action !== 'chat' || o.chat);
       if (!on) this.free(b);
+      if (b.spec.icon === 'beer') { const text = b.el.querySelector('small'); const label = o.eat ? 'Manger' : 'Boire'; if (text && text.textContent !== label) { text.textContent = label; b.el.setAttribute('aria-label', label); b.el.firstElementChild!.outerHTML = ICON[o.eat ? 'meal' : 'beer']; } }
       b.el.hidden = !on;
     }
   }

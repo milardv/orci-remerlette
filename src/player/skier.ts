@@ -13,6 +13,7 @@ export interface SkiEnv {
   /** Réception préparée : tolérance multipliée. */
   soft?(x: number, z: number): number;
   deep?(x: number, z: number): number;             // neige profonde qui retient, 0..1
+  slick?(x: number, z: number): number;          // plaque de glace, 0..1
   groomed(x: number, z: number): number;           // 0 hors piste (poudreuse) .. 1 damé
   obstacle(p: THREE.Vector3, r: number): THREE.Vector3 | null; // normale de sortie si collision
 }
@@ -39,6 +40,7 @@ export class Skier {
   fallen = 0;                  // > 0 pendant une chute
   normal = new THREE.Vector3(0, 1, 0);
   // télémétrie pour le son et l'animation
+  slick = 0;                   // glace sous les skis (0..1)
   carveLoad = 0; skid = 0; speed = 0; powder = 0; landed = 0; brakeSide = 1; poling = 0;
   tuckAmt = 0;                 // 0 debout .. 1 position œuf
   polePhase = -1;              // cycle de poussée sur les bâtons (0..1), -1 au repos
@@ -217,7 +219,8 @@ export class Skier {
     // rotation des skis
     let omega = 0;
     const ae = Math.abs(this.edge), held = Math.abs(THREE.MathUtils.clamp(this.edge + uphill * 0.9, -EDGE_MAX, EDGE_MAX));
-    const hold = (0.48 + 2.2 * Math.sin(held)) * N * (1 - 0.18 * this.powder), pull = -G * n.y * l.y;   // tenue des carres, pesanteur vers la gauche
+    const slick = this.env.slick?.(p.x, p.z) ?? 0; this.slick += (slick - this.slick) * Math.min(1, 14 * dt);
+    const hold = (0.48 + 2.2 * Math.sin(held)) * N * (1 - 0.18 * this.powder) * (1 - 0.66 * slick), pull = -G * n.y * l.y;   // tenue des carres, pesanteur vers la gauche
     if (ae > 0.02 && Math.abs(vs) > 0.5) {
       const rGeo = R_SIDECUT * Math.cos(ae) / Math.max(0.12, Math.sin(ae) * 1.6);
       const rBal = (vs * vs) / (G * Math.tan(ae));
@@ -262,6 +265,7 @@ export class Skier {
     // frottement de glisse : neige damée ~0,04, croît un peu avec la vitesse ; carres et dérapage freinent
     let mu = 0.038 + 0.0006 * speed + (skidding ? 0.25 : 0) + ae * 0.012;
     // poudreuse : on s'enfonce à basse vitesse, on flotte en prenant de la vitesse
+    mu *= 1 - 0.55 * slick;
     mu += this.powder * (0.03 + 0.09 * Math.max(0, 1 - speed / 15));
     if (Math.abs(vs) > 0.05) a.addScaledVector(s, -Math.sign(vs) * mu * N);
     else if (a.dot(s) * a.dot(s) < (0.06 * N) ** 2) a.addScaledVector(s, -a.dot(s));   // adhérence statique
@@ -295,14 +299,14 @@ export class Skier {
     this.poling = this.polePhase >= 0 ? 1 : 0;
 
     // adhérence latérale
-    const grip = skidding ? 0.55 * N * (1 - 0.18 * this.powder) : hold;
+    const grip = skidding ? 0.55 * N * (1 - 0.18 * this.powder) * (1 - 0.6 * slick) : hold;
     const response = skidding ? 7 : (18 + 32 * Math.sin(Math.max(ae, held))) * (1 - 0.4 * this.powder);
     const need = -vl * (1 - Math.exp(-response * dt)) / dt - a.dot(l);
     const lat = grip * Math.tanh(need / Math.max(0.01, grip));
     a.addScaledVector(l, lat);
     this.slip = vl;
     this.skid = THREE.MathUtils.lerp(this.skid, Math.min(1, Math.abs(vl) / 6 + (skidding ? speed / 15 : 0)), 1 - Math.exp(-16 * dt));
-    if (skidding) a.addScaledVector(v, -0.9 * G * Math.min(1, speed / 3) * 0.5 / Math.max(speed, 0.5));
+    if (skidding) a.addScaledVector(v, -0.9 * (1 - 0.65 * slick) * G * Math.min(1, speed / 3) * 0.5 / Math.max(speed, 0.5));
 
     if (this.hold && speed > 4) a.addScaledVector(v, -this.hold * (1 - 4 / speed));
     v.addScaledVector(a, dt);

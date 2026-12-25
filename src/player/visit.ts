@@ -3,12 +3,17 @@ import type { Audio } from '../audio';
 import type { Input } from '../input';
 import type { Avatar } from './avatar';
 import type { Action } from '../settings';
+import type { Tipsy } from './tipsy';
 import { Gear, type Rest, type Slope } from './gear';
+import { BITES, FRIES, Snack } from '../world/snack';
 import { toLocal, toWorld, worldHeading, type Chalet } from '../world/chalet';
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
 const UP = THREE.Object3D.DEFAULT_UP;
-const SIPS = 7, POUR = 4.2;
+const POUR = 4.2, FRY = 3.4;
+/** Durée d'une bouchée (s), instant où elle est prise, bouchées en tout. */
+const BITE = { beer: { time: 2.5, at: 0.5, total: 7 }, fries: { time: 1.9, at: 0.6, total: FRIES }, panini: { time: 2.3, at: 0.46, total: BITES } };
+export type Order = keyof typeof BITE;
 
 export interface Ground extends Slope {
   soft(x: number, z: number): number;            // épaisseur de neige meuble 0..1
@@ -16,7 +21,8 @@ export interface Ground extends Slope {
   print(x: number, z: number, dx: number, dz: number): void;
   solid(p: THREE.Vector3, r: number): boolean;   // murs que la caméra ne traverse pas
 }
-export interface Prompt { title: string; sub: string; key?: Action; alt?: { key: Action; title: string }; }
+export interface Prompt { title: string; sub: string; key?: Action; alt?: Choice | Choice[]; }
+interface Choice { key: Action; title: string; }
 
 /** Le joueur à pied : marche, skis sur l'épaule, restaurant de Rocherousse, bière en terrasse. */
 export class Visit {
@@ -26,15 +32,19 @@ export class Visit {
   message: { title: string; sub: string } | null = null;
   /** Le joueur vient de rechausser. */
   leaving = false;
-  /** Reste de bière, 0..1. */
-  level = 0;
+  /** Reste à boire ou à manger, 0..1, et de quoi il s'agit. */
+  level = 0; item: Order = 'beer';
+  private snack: Snack; private meal = new THREE.Group(); private chew = 0;
+  private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private q2 = new THREE.Quaternion(); private side = new THREE.Vector3(); private fwd = new THREE.Vector3(); private rest = new THREE.Vector3(); private lips = new THREE.Vector3();
   private speed = 0; private gait = 0;
   private seat: { p: THREE.Vector3; h: number; t: number } | null = null;
   private order = -1;                             // secondes depuis la commande
   private shown = 0; private holding = 0;
   private sip = -1;
   private camera = new THREE.Vector3();
+  private savour = 0;                             // la caméra passe devant pour montrer le geste
   private aside = 0;                              // la caméra s'écarte pour montrer le serveur
+  private front = 0;
   private glide = false;                          // la caméra repart de sa place actuelle
   private fresh = true; private step = 0; private dim = 1; private time = 0;
   private probe = new THREE.Vector3();
@@ -44,8 +54,8 @@ export class Visit {
   private walkTo: { then: 'on' | 'take' } | null = null;   // retour auprès des skis plantés
   private warned = 0;
 
-  constructor(private chalet: Chalet, private avatar: Avatar, private audio: Audio, private ground: Ground) {
-    this.gear = new Gear(avatar, audio, ground);
+  constructor(private chalet: Chalet, private avatar: Avatar, private audio: Audio, private ground: Ground, private tipsy: Tipsy) {
+    this.gear = new Gear(avatar, audio, ground); this.snack = new Snack(this.meal); chalet.hero.parent?.add(this.meal); this.meal.visible = false;
   }
 
   get seated() { return !!this.seat; }
@@ -77,7 +87,7 @@ export class Visit {
 
   stop() {
     this.gear.hide(); this.walkTo = null;
-    this.chalet.hero.visible = false;
+    this.chalet.hero.visible = this.meal.visible = false;
     this.chalet.serving = 0;
     this.avatar.shade(1); this.dim = 1;
     this.seat = null; this.prompt = null;
@@ -98,12 +108,12 @@ export class Visit {
     // gorgée
     if (this.level > 0 && this.order < 0 && this.sip < 0 && inp.hit('jump')) this.sip = 0;
     if (this.sip >= 0) {
-      const before = this.sip; this.sip += dt / 2.1;
-      if (before < 0.42 && this.sip >= 0.42) {
-        this.audio.gulp(); this.level = Math.max(0, this.level - 1 / SIPS);
+      const before = this.sip, { time, at, total } = BITE[this.item]; this.sip += dt / time;
+      if (before < at && this.sip >= at) {
+        if (this.item === 'beer') this.audio.gulp(); else { this.audio.crunch(); this.chew = 1.5; } this.level = Math.max(0, this.level - 1 / total);
         if (this.level < 0.02) {
           this.level = 0;
-          this.message = { title: 'Santé !', sub: this.seat ? 'Verre vide, le soleil est toujours là' : 'Verre vide, le bar est ouvert' };
+          this.message = this.item === 'beer' ? { title: 'Santé !', sub: 'Verre vide' } : { title: 'Un délice', sub: this.item === 'fries' ? 'Barquette vide, il ne reste que le sel' : 'Plus une miette' };
         }
       }
       if (this.sip >= 1) this.sip = -1;
@@ -111,8 +121,9 @@ export class Visit {
     if (this.order < 0) this.shown += (this.level - this.shown) * (1 - Math.exp(-dt * 5));
     const carry = this.order < 0 && (this.level > 0 || this.sip >= 0);
     this.holding += ((carry ? 1 : 0) - this.holding) * (1 - Math.exp(-dt * 8));
+    this.chew = Math.max(0, this.chew - dt);
     this.pose();
-    this.glass();
+    this.serve();
     this.dim += ((this.inside ? 0.62 : 1) - this.dim) * (1 - Math.exp(-dt * 4)); this.avatar.shade(this.dim);
     const attended = this.order >= 0 || (!this.seat && this.distance(...chalet.plan.bar) < 2.2);
     chalet.serving += ((attended ? 1 : 0) - chalet.serving) * (1 - Math.exp(-dt * 4));
@@ -160,13 +171,15 @@ export class Visit {
     const { chalet, pos } = this;
     const busy = this.order >= 0;
     const want = busy ? 0 : ((inp.push ? 1 : 0) - (inp.brake ? 0.55 : 0)) * (inp.tuck ? 3.6 : 1.9);
-    if (!busy) this.heading -= inp.steer * dt * 2.5;
+    const { tipsy } = this, moving = Math.min(1, Math.abs(this.speed));
+    if (!busy) this.heading -= (inp.steer * 2.5 + moving * (0.75 * tipsy.k * tipsy.wander + 1.5 * tipsy.lurch)) * dt;
     this.speed += (want - this.speed) * (1 - Math.exp(-dt * 9));
     const floor = chalet.floorAt(pos.x, pos.z);
     const drag = floor === null ? 1 - 0.45 * this.ground.soft(pos.x, pos.z) : 1;
-    const move = this.speed * drag * dt, dx = Math.sin(this.heading), dz = Math.cos(this.heading);
+    const move = this.speed * drag * (1 + 0.35 * tipsy.k * Math.sin(tipsy.t * 1.7)) * dt, reel = (tipsy.k * 0.35 * Math.cos(tipsy.t * 1.15) * moving + 0.9 * tipsy.lurch) * dt, dx = Math.sin(this.heading), dz = Math.cos(this.heading);
     const from = this.a.copy(pos);
-    pos.x += dx * move; pos.z += dz * move;
+    // on titube : le corps part de côté et les pieds rattrapent
+    pos.x += dx * move - dz * reel; pos.z += dz * move + dx * reel;
     chalet.push(pos, 0.27);
     if (floor === null) this.ground.block(pos, 0.3);
     const loaded = this.gear.rest === 'shoulder';
@@ -197,14 +210,15 @@ export class Visit {
       return;
     }
     if (this.level <= 0 && this.sip < 0 && this.distance(...chalet.plan.bar) < 1.7) {
-      this.prompt = { title: 'Commander une bière', sub: 'Pression, servie au comptoir' };
-      if (act) { this.order = this.shown = 0; this.heading = worldHeading(-Math.PI / 2); this.speed = 0; this.audio.clink(); }
+      this.prompt = { title: 'Bière', sub: '', alt: [{ key: 'jump', title: 'Frites' }, { key: 'skis', title: 'Panini' }] };
+      const want: Order | null = act ? 'beer' : inp.hit('jump') ? 'fries' : inp.hit('skis') ? 'panini' : null;
+      if (want) { this.item = want; this.order = this.shown = 0; this.heading = worldHeading(-Math.PI / 2); this.speed = 0; this.audio.clink(); }
       return;
     }
     let seat: [number, number, number] | null = null, best = 1.9;
     for (const s of chalet.plan.seats) { const d = this.distance(s[0], s[1]); if (d < best) { best = d; seat = s; } }
     if (seat) {
-      this.prompt = { title: 'S\'asseoir face au soleil', sub: this.level > 0 ? 'Transat libre, bière en main' : 'Transat libre' };
+      this.prompt = { title: 'S\'asseoir face au soleil', sub: this.level > 0 ? 'Transat libre, à déguster au soleil' : 'Transat libre' };
       if (act) { this.seat = { p: toWorld(seat[0] + 0.17, 0.03, seat[1]), h: worldHeading(seat[2]), t: 0 }; this.speed = 0; }
       return;
     }
@@ -218,7 +232,7 @@ export class Visit {
     this.pos.lerp(s.p, 1 - Math.exp(-dt * 7));
     this.heading += Math.atan2(Math.sin(s.h - this.heading), Math.cos(s.h - this.heading)) * (1 - Math.exp(-dt * 7));
     if (s.t < 1) return;
-    this.prompt = { title: 'Se lever', sub: this.level > 0 ? '' : 'Autre bière au comptoir' };
+    this.prompt = { title: 'Se lever', sub: this.level > 0 ? '' : 'Le comptoir est à l\'intérieur' };
     if (act || inp.push) {
       this.seat = null;
       const p = toLocal(s.p.x, s.p.z);
@@ -230,6 +244,14 @@ export class Visit {
   private pouring(dt: number) {
     if (this.order < 0) return;
     const before = this.order; this.order += dt;
+    if (this.item !== 'beer') {
+      if (!before) this.audio.sizzle(FRY - 0.8);
+      if (before < FRY && this.order >= FRY) this.audio.step();
+      this.shown = 1;
+      if (this.order > FRY + 0.9) { this.order = -1; this.level = 1; this.message = { title: 'Bon appétit !', sub: this.item === 'fries' ? 'Bien dorées, à manger en terrasse' : 'Tout juste sorti du gril' }; }
+      else this.prompt = { title: '', sub: this.item === 'fries' ? 'Tes frites sortent du bain…' : 'Ton panini grille…' };
+      return;
+    }
     if (before < 0.7 && this.order >= 0.7) this.audio.pour(POUR - 1.3);
     if (before < POUR + 0.5 && this.order >= POUR + 0.5) this.audio.clink();
     this.shown = smoothstep(this.order, 0.8, POUR - 0.4);
@@ -239,39 +261,78 @@ export class Visit {
     } else this.prompt = { title: '', sub: 'Le serveur tire ta bière…' };
   }
 
-  private glass() {
-    const { hero, liquid, foam } = this.chalet;
-    hero.visible = this.order >= 0 || this.holding > 0.05;
-    if (!hero.visible) return;
-    const n = this.shown;
-    liquid.visible = foam.visible = n > 0.015;
-    liquid.scale.set(0.9 + 0.1 * n, Math.max(0.001, n * 0.12), 0.9 + 0.1 * n);
-    liquid.position.y = 0.03;
-    foam.position.y = 0.03 + n * 0.12;
-    foam.scale.set(0.82 + 0.18 * n, 0.5 + 0.7 * n, 0.82 + 0.18 * n);
+  /** Pose le verre ou l'assiette dans la main, puis plie le bras pour que le geste finisse aux lèvres. */
+  private serve() {
+    const { hero, liquid, foam } = this.chalet, { item, meal } = this, out = this.order >= 0 || this.holding > 0.05;
+    hero.visible = out && item === 'beer'; meal.visible = out && item !== 'beer'; if (!out) return;
+    if (item === 'beer') {
+      const n = this.shown;
+      liquid.visible = foam.visible = n > 0.015;
+      liquid.scale.set(0.9 + 0.1 * n, Math.max(0.001, n * 0.12), 0.9 + 0.1 * n);
+      liquid.position.y = 0.03;
+      foam.position.y = 0.03 + n * 0.12;
+      foam.scale.set(0.82 + 0.18 * n, 0.5 + 0.7 * n, 0.82 + 0.18 * n);
+    } else this.snack.show(item, this.order >= 0 ? 1 : this.level);
     if (this.order >= 0) {
-      const slide = smoothstep(this.order, POUR - 0.2, POUR + 0.5);
-      toWorld(lerp(-8.5, -7.95, slide), 1.115 + Math.sin(slide * Math.PI) * 0.1, lerp(-3, -2.8, slide), hero.position);
-      hero.rotation.set(0, 0, 0);
+      const ready = item === 'beer' ? POUR : FRY, slide = smoothstep(this.order, ready - 0.2, ready + 0.5), on = item === 'beer' ? hero : meal;
+      on.visible = item === 'beer' || this.order > ready - 0.2;
+      toWorld(lerp(-8.5, -7.95, slide), 1.115 + (item === 'panini' ? 0.03 : 0) + Math.sin(slide * Math.PI) * 0.1, lerp(-3, -2.8, slide), on.position);
+      on.quaternion.setFromAxisAngle(UP, item === 'beer' ? 0 : this.heading + Math.PI / 2);
+      this.snack.tray.position.set(0, 0, 0); this.snack.panini.position.set(0, 0, 0); this.snack.panini.quaternion.identity();
       return;
     }
-    this.avatar.root.updateWorldMatrix(true, true);
-    this.avatar.launchHand(this.hand);
-    const tip = this.lift();
-    const f = this.a.set(Math.sin(this.heading), 0, Math.cos(this.heading));
-    hero.position.copy(this.hand).addScaledVector(f, 0.05 * (1 - tip)).addScaledVector(UP, -0.05);
-    hero.quaternion.setFromAxisAngle(this.b.set(-f.z, 0, f.x), tip * (0.75 + 0.6 * (1 - n)));
+    const { avatar, holding: w } = this, { side, fwd, rest, lips } = this;
+    avatar.root.updateWorldMatrix(true, true);
+    fwd.set(Math.sin(this.heading), 0, Math.cos(this.heading)); side.set(-fwd.z, 0, fwd.x);          // droite du skieur
+    const yaw = this.q2.setFromAxisAngle(UP, this.heading), bob = 0.008 * Math.sin(this.gait * 2) * Math.min(1, Math.abs(this.speed)); avatar.mouth(lips);
+    // place au repos, devant la poitrine, repérée depuis la bouche : elle suit la posture debout comme allongée
+    const rests = (x: number, y: number, z: number) => rest.copy(lips).addScaledVector(side, x).addScaledVector(fwd, z).addScaledVector(UP, y + bob);
+    const k = this.lift(), arc = Math.sin(Math.PI * k);
+    if (item === 'beer') {
+      rests(0.15, this.seat ? -0.32 : -0.44, this.seat ? 0.33 : 0.17);
+      // plus le verre est vide, plus il faut le lever
+      const tilt = k * k * (this.seat ? 0.42 : 0.6) + smoothstep(k, 0.75, 1) * 0.62 * (1 - this.level), q = hero.quaternion.setFromAxisAngle(side, tilt).multiply(yaw);
+      // le bord du verre, côté visage, vient se poser sur la lèvre
+      this.a.set(0, 0.163, -0.038).applyQuaternion(q); lips.sub(this.a).addScaledVector(fwd, 0.004);
+      hero.position.lerpVectors(rest, lips, k).addScaledVector(fwd, 0.05 * arc).addScaledVector(side, 0.02 * arc);
+      this.hand.set(-0.052, 0.07, 0.012).applyQuaternion(q).add(hero.position); avatar.reach(0, this.hand, w, this.b.set(-0.55, -0.75, -0.1));
+      return;
+    }
+    meal.position.set(0, 0, 0); meal.quaternion.identity();
+    if (item === 'panini') {
+      const { panini } = this.snack, tip = this.snack.tip(this.level);
+      rests(0.03, this.seat ? -0.28 : -0.36, this.seat ? 0.36 : 0.2);
+      // l'avant du panini regarde la bouche, un peu relevé vers elle
+      const q = panini.quaternion.setFromAxisAngle(side, lerp(-0.15, -0.32, k)).multiply(this.q.setFromAxisAngle(UP, this.heading + Math.PI + lerp(0.5, 0.06, k)));
+      this.a.set(0, 0, tip - 0.016).applyQuaternion(q); lips.sub(this.a);
+      panini.position.lerpVectors(rest, lips, k).addScaledVector(fwd, 0.04 * arc);
+      this.hand.set(0.05, -0.012, -0.06).applyQuaternion(q).add(panini.position); avatar.reach(0, this.hand, w, this.b.set(-0.6, -0.7, -0.1));
+      this.hand.set(-0.05, -0.012, -0.045).applyQuaternion(q).add(panini.position); avatar.reach(1, this.hand, w, this.b.set(0.6, -0.7, -0.1));
+      return;
+    }
+    // barquette dans la main gauche ; la droite pioche, porte à la bouche, redescend
+    const { tray, fry } = this.snack, s = this.sip < 0 ? 0 : this.sip, dip = smoothstep(s, 0, 0.18) * (1 - smoothstep(s, 0.2, 0.34)), up = smoothstep(s, 0.24, 0.56) * (1 - smoothstep(s, 0.66, 0.95));
+    rests(-0.05, this.seat ? -0.3 : -0.38, this.seat ? 0.36 : 0.2); tray.position.copy(rest); tray.quaternion.copy(yaw).multiply(this.q.setFromAxisAngle(this.a.set(1, 0, 0), -0.12));
+    this.hand.set(0.03, -0.028, 0).applyQuaternion(tray.quaternion).add(tray.position); avatar.reach(1, this.hand, w, this.b.set(0.6, -0.75, -0.1));
+    const pinch = rests(0.15, this.seat ? -0.28 : -0.36, this.seat ? 0.33 : 0.17); this.a.copy(tray.position).addScaledVector(UP, 0.135).addScaledVector(side, 0.03); pinch.lerp(this.a, dip);
+    this.a.copy(lips).addScaledVector(fwd, 0.085).addScaledVector(UP, -0.045).addScaledVector(side, 0.02); pinch.lerp(this.a, up); avatar.reach(0, pinch, w, this.b.set(-0.7, -0.6, -0.1));
+    fry.visible = s > 0.2 && s < BITE.fries.at;
+    if (fry.visible) {
+      // tenue par un bout, l'autre vers les lèvres
+      this.b.copy(lips).sub(pinch).normalize().lerp(UP, 1 - up).normalize(); fry.quaternion.setFromUnitVectors(UP, this.b); fry.position.copy(pinch).addScaledVector(this.b, 0.062);
+    }
   }
 
-  private lift() { return this.sip < 0 ? 0 : smoothstep(this.sip, 0, 0.3) * (1 - smoothstep(this.sip, 0.66, 0.95)); }
+  private lift() { if (this.sip < 0) return 0; const { at } = BITE[this.item]; return smoothstep(this.sip, 0, at - 0.12) * (1 - smoothstep(this.sip, at + 0.14, 0.97)); }
 
   private pose() {
     const root = this.avatar.root;
     root.position.copy(this.pos); root.position.y -= 0.045;
     root.quaternion.setFromAxisAngle(UP, this.heading);
+    const { tipsy } = this; if (tipsy.k && !this.seat) { root.rotateZ(tipsy.roll); root.rotateX(tipsy.pitch); }
     this.avatar.pose({
       mode: this.seat ? 'lounge' : 'walk', gait: this.gait, pace: clamp(Math.abs(this.speed) / 2.1, 0, 1.25),
-      hold: this.holding, sip: this.lift(), crouch: 0, lean: 0, tuck: 0, pole: 0, t: this.time,
+      hold: this.holding, sip: this.item === 'beer' ? this.lift() * (0.7 + 0.9 * (1 - this.level)) : 0, nod: tipsy.nod * (1 - this.lift()) + (this.chew > 0 ? 0.03 * Math.sin(this.chew * 17) * Math.min(1, this.chew * 2) : 0), crouch: 0, lean: 0, tuck: 0, pole: 0, t: this.time,
     });
     this.gear.carry(this.gait);
   }
@@ -290,9 +351,12 @@ export class Visit {
     const room = this.inside;
     const show = this.gear.move === 'on' || this.gear.move === 'off';
     this.aside += ((this.order >= 0 ? 0.6 : show ? 1.15 : 0) - this.aside) * (1 - Math.exp(-dt * 3));
-    const a = this.heading + yaw + (this.seat ? 0.5 : this.aside);
+    if (this.sip >= 0) this.savour = 2.2;
+    this.savour = Math.abs(this.speed) > 0.3 ? 0 : Math.max(0, this.savour - dt);
+    this.front += ((this.savour > 0 ? 1 : 0) - this.front) * (1 - Math.exp(-dt * 3.2));
+    const a = this.heading + yaw + lerp(this.seat ? 0.5 : this.aside, -2.05, this.front);
     const el = clamp((this.seat || room ? 0.2 : 0.3) + pitch, -0.25, 1.35);
-    const dist = (this.seat ? 2.5 : room ? 2.3 : 3.7) * clamp(zoom, 0.6, 2);
+    const dist = lerp(this.seat ? 2.5 : room ? 2.3 : 3.7, 1.75, this.front) * clamp(zoom, 0.6, 2);
     const head = this.a.copy(this.pos); head.y += this.seat ? 0.95 : 1.5;
     const want = this.b.set(head.x - Math.sin(a) * Math.cos(el) * dist, head.y + Math.sin(el) * dist, head.z - Math.cos(a) * Math.cos(el) * dist);
     want.lerpVectors(head, want, Math.max(0.12, this.chalet.clear(head, want) - 0.03));
@@ -305,7 +369,7 @@ export class Visit {
     cam.position.copy(this.camera.lerp(want, k));
     // cadrage décalé : le verre et la vue restent dégagés
     head.addScaledVector(this.b.set(-Math.cos(a), 0, Math.sin(a)), this.seat ? 0.55 : 0.32);
-    head.addScaledVector(this.b.set(Math.sin(a), 0, Math.cos(a)), 1.2);
+    head.addScaledVector(this.b.set(Math.sin(a), 0, Math.cos(a)), 1.2 * (1 - this.front));
     head.y -= this.seat ? 0.02 : 0.12;
     cam.lookAt(head);
   }

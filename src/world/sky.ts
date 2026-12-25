@@ -8,6 +8,9 @@ export class Atmosphere {
   readonly sky: Sky;
   readonly sunDir: THREE.Vector3;
   readonly clouds: Clouds;
+  /** Lumière du ciel. */
+  readonly dome = new THREE.HemisphereLight(0xb4ceff, 0xe6ebf4, 1.7);
+  private mist = { uVeil: { value: 0 }, uMist: { value: new THREE.Color() } };
   private target = new THREE.Object3D();
 
   constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer, sunDir: [number, number, number], shadowSize: number, shadowReach: number) {
@@ -19,6 +22,8 @@ export class Atmosphere {
     this.sky.material.vertexShader = this.sky.material.vertexShader.replace(/\}\s*$/, `gl_Position.z = ${renderer.capabilities.reversedDepthBuffer ? '0.0' : 'gl_Position.w'}; }`);
     const u = this.sky.material.uniforms;
     this.sky.material.fragmentShader = this.sky.material.fragmentShader.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb *= vec3(0.84, 0.98, 0.94);\n#include <tonemapping_fragment>');
+    Object.assign(u, this.mist);
+    this.sky.material.fragmentShader = this.sky.material.fragmentShader.replace('void main() {', 'uniform float uVeil; uniform vec3 uMist;\nvoid main() {').replace('#include <colorspace_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, uMist, uVeil);\n#include <colorspace_fragment>');
     u.rayleigh.value = 1.15;
     u.mieCoefficient.value = 0.0016;
     u.mieDirectionalG.value = 0.86;
@@ -28,7 +33,7 @@ export class Atmosphere {
     this.clouds = new Clouds(renderer, this.sunDir);
     scene.add(this.sky, this.clouds.mesh);
 
-    scene.add(new THREE.HemisphereLight(0xb4ceff, 0xe6ebf4, 1.7));
+    scene.add(this.dome);
 
     this.sun = new THREE.DirectionalLight(0xfff0dc, 4.3);
     this.sun.castShadow = true;
@@ -43,6 +48,9 @@ export class Atmosphere {
     scene.fog = new THREE.FogExp2(0xa9c3df, 0.000022);
     scene.background = null;
   }
+
+  /** Jour blanc : le ciel disparaît dans la couleur du brouillard. */
+  veil(k: number, color: THREE.Color) { this.mist.uVeil.value = k; this.mist.uMist.value.copy(color); this.clouds.fade(1 - k); }
 
   setShadowExtent(r: number) {
     const c = this.sun.shadow.camera; c.left = -r; c.right = r; c.top = r; c.bottom = -r; c.updateProjectionMatrix();

@@ -128,6 +128,8 @@ export class Effects {
     }
   }
 
+  /** Neige arrachée par le vent. */
+  blown(p: THREE.Vector3, v: THREE.Vector3) { this.emit(p, v, 0.5 + Math.random() * 1.6, 0.5 + Math.random() * 0.5); }
   /** Petite bouffée de neige au ras du sol. */
   puff(p: THREE.Vector3, count: number) {
     const at = new THREE.Vector3(), v = new THREE.Vector3();
