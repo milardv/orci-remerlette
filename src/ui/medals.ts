@@ -28,8 +28,8 @@ const ICONS: Record<string, string> = {
   crawl: 'M2 18c2-2.500 4.500-2.500 6.500 0s4.500 2.500 6.500 0 4.500-2.500 7 0M4 13l6-5 5 5M18 6.500a2 2 0 1 0 .01 0',
 };
 export const icon = (name: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name] ?? ICONS.star}"/></svg>`;
-const PICK: Record<string, string> = { f1: 'star', tout: 'star', g1: 'fall', r1: 'crossed', j1: 'wave', s1: 'tree', k1: 'bump', p1: 'tow', q1: 'clock', z1: 'beer', w1: 'drone', y1: 'pair', u1: 'chair', i1: 'flag', i2: 'cup', lifts: 'cabin', runs: 'runs', h1: 'cabin', hp: 'runs' };
-const HUE: Record<string, string> = { Histoire: '#ffd021', Vitesse: '#29b6ff', Figures: '#ff7a2e', Gamelles: '#ff5277', Domaine: '#35d07f', 'Avec des potes': '#b58cff', Remontées: '#29b6ff', Pistes: '#35d07f' };
+const PICK: Record<string, string> = { f1: 'star', tout: 'star', g1: 'fall', r1: 'crossed', j1: 'wave', s1: 'tree', k1: 'bump', p1: 'tow', q1: 'clock', z1: 'beer', w1: 'drone', y1: 'pair', u1: 'chair', i1: 'flag', i2: 'cup', lifts: 'cabin', runs: 'runs', h1: 'cabin', hp: 'runs', tr1: 'clock', to1: 'cup', td1: 'star' };
+const HUE: Record<string, string> = { Histoire: '#ffd021', Chrono: '#6fe3ff', Vitesse: '#29b6ff', Figures: '#ff7a2e', Gamelles: '#ff5277', Domaine: '#35d07f', 'Avec des potes': '#b58cff', Remontées: '#29b6ff', Pistes: '#35d07f' };
 export const hueOf = (group: string) => HUE[group] ?? '#ffd021';
 
 const plain = (n: number) => n.toLocaleString('fr-FR').replace(/\s/g, '\u202f');

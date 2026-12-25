@@ -52,12 +52,12 @@ export function pack(l: Local): Uint8Array<ArrayBuffer> {
   return packet.subarray(0, o);
 }
 
-interface Snap {
+export interface Snap {
   at: number; flags: number; pos: THREE.Vector3; rot: THREE.Quaternion; activity: number; speed: number; bones: THREE.Quaternion[]; places: THREE.Vector3[];
   shown: number; pieces: { p: THREE.Vector3; q: THREE.Quaternion }[]; lift: number; slot: number; fast: boolean; s: number; bar: number; hook: THREE.Vector3 | null;
 }
 
-function unpack(d: DataView): Snap | null {
+export function unpack(d: DataView): Snap | null {
   try {
     const flags = d.getUint8(1), pos = getP(d, 6);
     if (d.byteLength < SIZE || !finite(pos)) return null;
@@ -79,6 +79,22 @@ function unpack(d: DataView): Snap | null {
     return snap;
   } catch { return null; }      // trame tronquée
 }
+
+/** Attitude entre deux trames : articulations et matériel lâché. */
+export function wear(avatar: Avatar, pieces: THREE.Object3D[], a: Snap, b: Snap, k: number, loose: boolean, shift = ZERO) {
+  const c = k < 0.5 ? a : b;
+  avatar.worn = { skis: !!(c.flags & SKIS), poles: !!(c.flags & POLES) };
+  avatar.joints.forEach((bone, i) => bone.quaternion.slerpQuaternions(a.bones[i], b.bones[i], k));
+  avatar.moving.forEach((bone, i) => bone.position.lerpVectors(a.places[i], b.places[i], k));
+  if (loose) pieces.forEach((g, i) => {
+    const u = a.pieces[i] ?? c.pieces[i], v = b.pieces[i] ?? c.pieces[i];
+    g.visible = !!(c.shown & 1 << i);
+    g.matrix.compose(s.lerpVectors(u.p, v.p, k).add(shift), q.slerpQuaternions(u.q, v.q, k), new THREE.Vector3(1, 1, 1));
+    g.matrixWorldNeedsUpdate = true;
+  });
+}
+const ZERO = new THREE.Vector3();
+export const dropped = (c: Snap) => !!(c.flags & LOOSE);
 
 /** Un ami : son skieur, son matériel, sa place sur les remontées. */
 export class Friend {
@@ -164,15 +180,7 @@ export class Friend {
     root.visible = this.present && !far;
     this.gear.visible = root.visible && !!(c.flags & LOOSE);
     if (!root.visible) return;
-    avatar.worn = { skis: !!(c.flags & SKIS), poles: !!(c.flags & POLES) };
-    avatar.joints.forEach((bone, i) => bone.quaternion.slerpQuaternions(a.bones[i], b.bones[i], k));
-    avatar.moving.forEach((bone, i) => bone.position.lerpVectors(a.places[i], b.places[i], k));
-    if (this.gear.visible) this.pieces.forEach((g, i) => {
-      const u = a.pieces[i] ?? c.pieces[i], v = b.pieces[i] ?? c.pieces[i];
-      g.visible = !!(c.shown & 1 << i);
-      g.matrix.compose(s.lerpVectors(u.p, v.p, k).add(shift), q.slerpQuaternions(u.q, v.q, k), new THREE.Vector3(1, 1, 1));
-      g.matrixWorldNeedsUpdate = true;
-    });
+    wear(avatar, this.pieces, a, b, k, this.gear.visible, shift);
     // ses skis marquent aussi la neige
     if (c.flags & SKIS && (this.activity === 0 || hook) && this.pos.distanceToSquared(focus) < 45 ** 2) {
       const step = this.pos.distanceTo(this.mark);

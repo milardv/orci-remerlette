@@ -65,12 +65,16 @@ import { Demo } from './ui/demo';
 import { TOUCH, UPRIGHT, stayFull, TouchPad, type PadMode } from './ui/touch';
 import { installable } from './ui/install';
 import { Updates } from './ui/update';
-import { COLORS, type Local } from './net/friends';
+import { COLORS, pack, type Local } from './net/friends';
 import { put } from './ui/dom';
 import { PisteMap, type Access } from './ui/map';
 import { Map3D, type Guide, type Spot } from './ui/map3d';
 import { StoryBoard, starRow } from './ui/story';
-import { clock as chrono, FAST, CLEAN, parOf, STEPS, Story, TOTAL } from './player/story';
+import { Trial } from './player/trial';
+import { Ghost, loadTape, Recorder, saveTape } from './player/ghost';
+import { chronoPage, TrialBoard } from './ui/trial';
+import { Welcome } from './player/welcome';
+import { CLEAN, STEPS, Story, TOTAL } from './player/story';
 import { Career, packCard } from './player/career';
 import * as cloud from './net/cloud';
 import { Director } from './player/director';
@@ -89,6 +93,8 @@ const UP = THREE.Object3D.DEFAULT_UP, STILL = new THREE.Vector3();
 const kbd = (a: Action) => `<kbd>${keyLabel(settings.bindings[a][0])}</kbd>`;
 // petit écran très dense : on peut viser plus fin qu'un moniteur
 const SHARP = TOUCH ? [1.25, 1.6, 2] : [0.75, 1, 1.5];
+/** Place plate, dégagée et au soleil, en vue de Drouvet 1. */
+const SNOWFRONT = [684, 379];
 // se lever du siège : écart au bon moment et durée du geste (s)
 const PERFECT = 0.25, GOOD = 0.55, SAFE = 0.9, AHEAD = 3, RISE = 0.38;
 const SLOW = 1.9;         // durée du ralenti d'une chute (s)
@@ -129,7 +135,7 @@ class Game {
   private courses!: Course[]; private race!: Race; private track!: Track; private raceUi!: RaceBoard; private raceFrom: State = 'menu'; private lining = false;
   private lift = 0;               // hauteur des skis dans la couche de neige
   private tricks = new Tricks(); private gesture = new Gesture(); private compass!: Compass;
-  private career!: Career; private story!: Story; private tale!: StoryBoard; private progress!: CareerBoard; private careerFrom: State = 'menu'; private commands: Commands | null = null;
+  private career!: Career; private story!: Story; private tale!: StoryBoard; private welcome!: Welcome; private progress!: CareerBoard; private careerFrom: State = 'menu'; private commands: Commands | null = null;
   private director = new Director((eye, at) => this.inSight(eye, at), (x, z) => this.L.near.height(x, z) + this.snow.surface(x, z, 0));
   private kept = 0;               // champ de vision à retrouver après un plan de figure
   private form = new Form((x, z) => this.L.near.height(x, z) + this.snow.surface(x, z, 0));
@@ -319,7 +325,7 @@ class Game {
     this.lounge.onClick = () => this.audio.play('click', 0.5);
     this.lounge.onEnter = code => { if (this.state !== 'party') this.openParty(); this.crew.enter(code); };
     $('live-new').onclick = () => { this.audio.play('click', 0.5); this.openParty(); };
-    this.bindProfile(); this.bindCareer(); this.bindStory(); this.bindPrizes();
+    this.bindProfile(); this.bindCareer(); this.bindStory(); this.bindTrial(); this.bindPrizes();
     this.map.mates = () => this.crew.marks;
     this.bindRace();
     this.crew.focus = () => { this.input.clear(); this.pad?.release(); };
@@ -335,6 +341,7 @@ class Game {
     this.buildStarts();
     this.bindUI();
     $('loading').classList.add('hidden');
+    this.welcome = new Welcome(this.marmots); this.welcome.onEnd = () => { this.story.tale.met = true; this.career.touch(); this.career.save(); };
     this.scene.add(this.marmots.group); this.marmots.load(group => this.renderer.compileAsync(group, this.camera, this.scene)).catch(e => console.warn('Marmottes indisponibles', e));
     this.setState('menu'); this.victims.warm(true); requestAnimationFrame(() => requestAnimationFrame(() => this.victims.warm(false)));
     if (this.crew.asked) this.setState('party');
@@ -375,6 +382,50 @@ class Game {
     if (cloud.ready && career.me.code) void cloud.sync(career.me).then(s => { if (s && s.id === career.me.id) career.adopt(s); });
     if (!TOUCH) this.commands = new Commands(() => this.actions(), a => { this.input.touch(a, true); this.input.touch(a, false); });
   }
+  // ------------------------------------------------------------ contre-la-montre
+  private trial!: Trial; private ghost!: Ghost; private timed!: TrialBoard; private recorder = new Recorder(); private arming = false; private tail = 0;
+  private get ghostKey() { return `${this.career.me.id}/${this.trial.name}`; }
+  private bindTrial() {
+    const hf = this.L.near, spot = new THREE.Vector3(), { story, audio } = this;
+    const trial = this.trial = new Trial(story.lines, (x, z) => hf.height(x, z) + this.snow.surface(x, z, 0.5), (x, z) => !this.lifts.shed(x, z, 1) && !this.skier.env.obstacle(spot.set(x, hf.height(x, z), z), 0.7));
+    this.ghost = new Ghost(this.scene); this.scene.add(trial.hoops.group);
+    const ui = this.timed = new TrialBoard();
+    ui.onAgain = () => { audio.play('click', 0.5); this.toTrial(trial.name); };
+    ui.onClose = () => { audio.play('click', 0.5); this.endTrial(); };
+    this.progress.laps = () => chronoPage(story, run => this.progress.tint(run), run => { audio.play('click', 0.5); this.toTrial(run); });
+    trial.onGo = () => { this.recorder.reset(); audio.beep(true); };
+    trial.onHoop = n => { audio.play('gate', 0.7, 0.92 + 0.36 * n / trial.list.length); navigator.vibrate?.(15); const old = this.ghost.tape?.splits[n - 1]; ui.split(n, trial.list.length, old === undefined ? null : trial.time - old); };
+    trial.onLost = why => { this.track.hide(); this.ghost.hide(); audio.play('click', 0.8); ui.lost(why); this.tail = 9; };
+    trial.onDone = () => {
+      const { name, time, splits } = trial, step = story.timed(name, time), key = this.ghostKey, tape = this.recorder.tape(time, splits, this.career.me.look);
+      void loadTape(key).then(old => { if (!old || time < old.time) saveTape(key, tape); });
+      this.track.hide(); this.ghost.hide(); audio.play(step.won.length || step.record ? 'cheer' : 'gate', 0.9); navigator.vibrate?.(step.won.length ? [40, 60, 40, 60, 120] : 40);
+      ui.done(name, step); this.tail = Infinity; this.career.save();
+    };
+  }
+  /** Sur la ligne de départ d'une piste, avec soi-même au meilleur temps pour adversaire. */
+  toTrial(name: string) {
+    const at = this.trial.arm(name); if (!at) return;
+    this.arming = true; this.begin(at.x, at.z, at.h, false, true); this.arming = false;
+    this.track.show(this.trial.course!, false); this.recorder.reset(); this.ghost.set(null);
+    const best = this.story.best(name), key = this.ghostKey; this.timed.start(name, best);
+    this.toast(name, TOUCH ? 'Traverse tous les cerceaux' : 'Passe la ligne pour lancer le chrono');
+    void loadTape(key).then(tape => { if (this.trial.name === name && this.trial.active && this.ghostKey === key) { this.ghost.set(tape); this.timed.versus(!!tape); } });
+  }
+  /** Piste dont le départ est juste là. */
+  private offered(p: THREE.Vector3) { const name = this.trial.near(p.x, p.z); return name && (!this.story.on || this.story.state(name)) ? name : ''; }
+  private endTrial() { if (this.trial.phase === 'off') return; if (!this.race.active) this.track.hide(); this.trial.stop(); this.ghost.hide(); this.timed.hide(); this.tail = 0; }
+  private updateTrial(dt: number) {
+    const { trial, skier: sk } = this; trial.hoops.update(dt); if (trial.phase === 'off') return;
+    if (this.mode !== 'ski') { this.endTrial(); return; }
+    trial.update(dt, sk.pos);
+    if (trial.active) {
+      if (trial.phase === 'run') this.recorder.add(trial.time, () => pack(this.local()));
+      this.track.update(dt, trial.s); this.ghost.update(trial.time, this.camera.position, sk.pos);
+    } else if ((this.tail -= dt) <= 0) { this.endTrial(); return; }
+    this.timed.live(trial);
+  }
+
   // ------------------------------------------------------------ mode histoire
   private bindStory() {
     const { story, career, progress: board, audio } = this, { pistes } = this.L.world, ui = this.tale = new StoryBoard(story, this.lifts.lifts, run => board.tint(run));
@@ -388,9 +439,10 @@ class Game {
     ui.onClick = () => audio.play('click', 0.5);
     ui.onShow = big => audio.play(big ? 'cheer' : 'gate', big ? 0.7 : 0.6);
     ui.onMap = () => this.setState('map');
-    ui.onContinue = () => this.toLift(story.tale.from);
-    ui.onLift = name => this.toLift(name);
+    ui.onContinue = () => this.fresh ? this.greet() : this.toLift(story.tale.from);
+    ui.onLift = name => this.fresh ? this.greet() : this.toLift(name);
     ui.onRun = name => { story.on = true; if (story.mask(name)) this.atTop(pistes.find(p => p.name === name)!); else this.toLift(story.liftFor(name), name); };
+    ui.onRace = name => this.toTrial(name); ui.hold = () => this.trial.active || this.trial.phase === 'done';
     ui.onSpot = id => { story.on = true; if (id === 'restaurant') this.goToChalet(); else if (id === 'line') this.goToLine(); else if (id === 'slalom') this.begin(this.slalom.start.x, this.slalom.start.z, this.slalom.heading, true); else { const s = id === 'jump' ? this.bigair : this.park; this.begin(s.start.x, s.start.z, s.heading); } };
     document.querySelectorAll<HTMLButtonElement>('#map-mode button').forEach(b => { b.onclick = () => { audio.play('click', 0.5); story.on = b.dataset.mode === 'story'; this.openMap(false); }; });
     this.redraw();
@@ -402,6 +454,20 @@ class Game {
     this.access.key = `${story.step} ${Object.keys(story.tale.runs).join()}`; map.access = story.on ? this.access : null; this.relief?.refresh();
   }
   /** Départ au pied d'une remontée ouverte, face au portillon. */
+  /** Tout premier départ, avant les présentations. */
+  private get fresh() { return !this.story.down && !this.story.tale.met; }
+  /** Au pied de la première remontée, skis sur l'épaule : une marmotte explique le principe et les gestes. */
+  private greet() {
+    this.story.on = true; this.redraw();
+    const l = this.lifts.lifts.find(l => l.data.name === STEPS[0].lifts[0])!, [x, z] = SNOWFRONT, h = Math.atan2(l.board.x - x, l.board.z - z);
+    this.begin(x, z, h, false, true, true); this.near = l; this.welcome.start(x, z, h, l.exit, l.exitDir);
+  }
+  private updateWelcome(dt: number) {
+    const { welcome, story, skier: sk } = this; if (!welcome.on) return;
+    if (!story.on || this.under === 'menu' || this.race.active || this.trial.active || this.mode === 'drone') { welcome.stop(); return; }
+    const walk = this.mode === 'walk';
+    welcome.update(this.state === 'play' ? dt : 0, { walk, ride: this.mode === 'lift' && this.ride?.phase !== 'approach', wait: this.ride?.phase === 'approach', pos: walk ? this.visit.pos : sk.pos, vel: sk.vel, eye: this.camera.position, down: story.down, busy: this.tale.busy, opened: STEPS[story.step].lifts[0], left: TOTAL - story.down });
+  }
   private toLift(name: string, run = '') {
     this.story.on = true; this.redraw();
     const l = this.lifts.lifts.find(l => l.data.name === name)!, first = !this.story.down;
@@ -437,11 +503,15 @@ class Game {
   }
   /** Fiche d'un point du plan en mode histoire. */
   private guide({ x, z, run }: Spot): Guide | null {
-    const { story } = this; if (!story.on) return null;
+    const { story } = this;
+    if (!story.on) {
+      if (!run?.name || !this.trial.get(run.name)) return null;
+      const name = run.name; return { name, sub: `Piste ${DIFF_NAME[run.difficulty].toLowerCase()}. Chrono : ${story.goal(name)}`, go: [['Partir d\'ici', () => this.dropAt({ x, z, run })], ['Du sommet de la piste', () => this.atTop(run)], ['Contre la montre', () => this.toTrial(name)]] };
+    }
     const free: [string, () => void] = ['Passer en libre et partir d\'ici', () => { story.on = false; this.redraw(); this.dropAt({ x, z, run }); }], name = run?.name; if (!name || !story.state(name)) return { name: 'Hors-piste', sub: 'En histoire, on part d\'une remontée ouverte ou d\'une piste descendue', go: [free] };
-    const mask = story.mask(name), more = document.createElement('p'), best = story.tale.times[name], lift = story.liftFor(name); more.className = 'stars'; more.innerHTML = starRow(mask);
-    const goal = !mask ? 'Descends-la jusqu\'en bas pour l\'ajouter à ton plan' : [mask & CLEAN ? '' : 'sans chute', mask & FAST ? '' : `en moins de ${chrono(parOf(name))}`].filter(Boolean).join(', '), up: [string, () => void] = [`Prendre ${lift}`, () => this.toLift(lift, name)];
-    return { name, sub: `Piste ${DIFF_NAME[run!.difficulty].toLowerCase()}${best ? `, record ${chrono(best)}` : ''}. ${!mask ? goal : goal ? `À faire : ${goal}` : 'Rien à ajouter'}`, more, go: mask ? [['Repartir du sommet', () => this.atTop(run!)], up] : [up] };
+    const mask = story.mask(name), more = document.createElement('p'), lift = story.liftFor(name); more.className = 'stars'; more.innerHTML = starRow(mask);
+    const race: [string, () => void] = ['Contre la montre', () => this.toTrial(name)], up: [string, () => void] = [`Prendre ${lift}`, () => this.toLift(lift, name)];
+    return { name, sub: `Piste ${DIFF_NAME[run!.difficulty].toLowerCase()}. ${mask ? `${mask & CLEAN ? '' : 'Reste à la descendre sans chute. '}Chrono : ${story.goal(name)}` : 'Descends-la jusqu\'en bas pour l\'ajouter à ton plan'}`, more, go: mask ? [race, ['Repartir du sommet', () => this.atTop(run!)], up] : [up] };
   }
   /** Ce que la descente en cours ajoute à l'histoire. */
   private follow(dt: number) {
@@ -450,7 +520,7 @@ class Game {
   }
   private showQuest() {
     const { story } = this, name = this.mode === 'ski' ? this.pistes.nearest(this.skier.pos.x, this.skier.pos.z)?.piste.name ?? null : null, trip = name ? story.descents.on(name) : null;
-    this.tale.live(story.on && !this.race.active && this.mode === 'ski', { name, share: trip?.share ?? 0, time: trip?.time ?? 0, timed: trip?.timed ?? false, falls: trip?.falls ?? 0, points: trip?.points ?? 0, ended: trip?.ended ?? false });
+    this.tale.live(story.on && !this.race.active && this.trial.phase === 'off' && this.mode === 'ski', { name, share: trip?.share ?? 0, falls: trip?.falls ?? 0, points: trip?.points ?? 0, ended: trip?.ended ?? false });
   }
 
   // ------------------------------------------------------------ récompenses
@@ -740,7 +810,7 @@ class Game {
 
   /** `race` : départ de course ; la première mesure qui suit, faussée par le chargement du décor, est ignorée. */
   begin(x: number, z: number, h: number, race = false, exact = false, foot = false) {
-    this.story.descents.drop();
+    this.story.descents.drop(); if (!this.arming) this.endTrial();
     if (this.race.active && !this.lining) { if (this.race.me?.done) this.raceUi.dismiss(); else this.race.quit(); }
     if (this.mode === 'walk') this.offFoot();
     if (this.mode === 'drone') this.stopDrone();
@@ -876,6 +946,7 @@ class Game {
       if (a === 'race') this.openRace();
       if (a === 'forfeit') { this.race.quit(); this.setState('play'); }
       if (a === 'respawn' && this.race.racing) { this.backOnTrack(); this.setState('play'); }
+      else if (a === 'respawn' && this.trial.phase !== 'off') this.toTrial(this.trial.name);
       else if (a === 'respawn') { this.begin(this.respawn.x, this.respawn.z, this.respawn.h, this.slalom.active, false, this.respawn.foot); }
       if (a === 'quit') this.setState('menu');
     });
@@ -1035,7 +1106,7 @@ class Game {
     if (s === 'pause') {
       const { racing, held } = this.race; this.summary();
       document.querySelector<HTMLElement>('.pause-box [data-action=forfeit]')!.hidden = !racing && !held;
-      const back = document.querySelector<HTMLElement>('.pause-box [data-action=respawn]')!; back.hidden = held; $('pause-back').textContent = racing ? 'Revenir sur la piste' : 'Revenir au départ';
+      const back = document.querySelector<HTMLElement>('.pause-box [data-action=respawn]')!; back.hidden = held; $('pause-back').textContent = this.trial.phase !== 'off' ? 'Recommencer le chrono' : racing ? 'Revenir sur la piste' : 'Revenir au départ';
       if (!TOUCH) document.querySelector<HTMLElement>('.pause-box .go')!.focus();
     }
     // Échap : on coupe les sons du jeu (la musique du menu reste)
@@ -1060,7 +1131,7 @@ class Game {
     $('pause-mark').style.setProperty('--c', on ? DIFF_COLOR[p.difficulty] : park ? '#35caff' : 'transparent');
     const stat = (label: string, value: string, unit: string) => { const d = document.createElement('div'), t = document.createElement('dt'), v = document.createElement('dd'), u = document.createElement('small'); t.textContent = label; u.textContent = unit; v.append(value, u); d.append(t, v); return d; };
     $('pause-stats').replaceChildren(stat('Distance', fmt(sk.distance / 1000, 1), 'km'), stat('Vitesse max', fmt(Math.round(sk.maxSpeed * 3.6)), 'km/h'), stat('Figures', fmt(this.tricks.points), 'pts'));
-    $('pause-map').textContent = this.tale.mapKey = keyLabel(settings.bindings.map[0]); $('pause-respawn').textContent = keyLabel(settings.bindings.respawn[0]);
+    $('pause-map').textContent = this.tale.mapKey = keyLabel(settings.bindings.map[0]); this.timed.key = $('pause-respawn').textContent = keyLabel(settings.bindings.respawn[0]);
     document.querySelector<HTMLElement>('.pause-box [data-action=tale]')!.hidden = !this.story.on; $('pause-tale').textContent = `${this.story.down} / ${TOTAL} pistes`;
     $('pause-feats').textContent = `${this.career.done} / ${this.career.feats.length}`;
     const { party } = this.crew, n = party.players.size; $('pause-crew').textContent = party.shown !== 'on' ? '' : n ? `${n} avec toi` : 'en attente'; if (party.shown !== 'on') $('pause-crew').textContent = this.lounge.summary;
@@ -1232,7 +1303,8 @@ class Game {
     this.queues.update(live, focus);
     this.victims.update(live); this.crowd.update(live, focus, this.view3d);
     this.watch(live, focus);
-    if (this.under !== 'menu') this.marmots.update(this.state === 'play' ? dt : 0, { pos: focus, vel: this.mode === 'ski' ? this.skier.vel : STILL, look: this.camera.getWorldDirection(this.marmotLook), ear: this.camera.position }, this.mode !== 'drone' && !this.ride && !this.race.active, this.view3d);
+    if (this.under !== 'menu') this.marmots.update(this.state === 'play' ? dt : 0, { pos: focus, vel: this.mode === 'ski' ? this.skier.vel : STILL, look: this.camera.getWorldDirection(this.marmotLook), ear: this.camera.position }, this.mode !== 'drone' && !this.ride && !this.race.active && !this.welcome.on, this.view3d);
+    this.updateWelcome(dt);
     if (this.state === 'play') {
       this.passCooldown -= dt;
       if (this.mode === 'ski' && this.crowd.nearest < 4 && this.passCooldown <= 0) {
@@ -1349,7 +1421,7 @@ class Game {
     this.gesture.update(this.real || dt, sk, this.input, tr);
     const landing = tr.update(dt, sk, this.input, this.gesture, wasFlying);
     const { career } = this, rare = !!tr.started && !career.me.figures[tr.started];
-    if (tr.started && settings.slowTrick && this.camMode !== 1 && !this.race.active && this.slowed <= 0 && this.director.consider(tr.stake + (FIGURES[tr.started].fun ? 600 : 0), rare, sk)) this.audio.play('fall-deep', 0.22);
+    if (tr.started && settings.slowTrick && this.camMode !== 1 && !this.race.active && !this.trial.active && this.slowed <= 0 && this.director.consider(tr.stake + (FIGURES[tr.started].fun ? 600 : 0), rare, sk)) this.audio.play('fall-deep', 0.22);
     if (tr.started) this.audio.play(tr.started === 'grab' ? 'ski-grab' : 'swing', tr.started === 'grab' ? 0.8 : 0.5, 0.95 + Math.random() * 0.2);
     if (wasFlying && !sk.airborne) { this.jumpReadout = 3; if (sk.fallen <= 0) { career.most('air', Math.round(this.flown * 10) / 10); career.most('height', Math.round(sk.drop * 10) / 10); } }
     if (wasFlying && !sk.airborne && this.flown > 0.3) this.goggles.splash(sk.fallen > 0 ? 1 : (0.15 + 0.85 * sk.powder) * sk.impact);
@@ -1432,6 +1504,7 @@ class Game {
     }
     if (inp.hit('camera')) { this.camMode = (this.camMode + 1) % 3; $('cam-label').textContent = ['Caméra poursuite', 'Dans le masque', 'Caméra large'][this.camMode]; setTimeout(() => $('cam-label').textContent = '', 1500); }
     if (inp.hit('respawn') && racing) this.backOnTrack();
+    else if (inp.hit('respawn') && this.trial.phase !== 'off') this.toTrial(this.trial.name);
     else if (inp.hit('respawn') && this.mode === 'ski') this.begin(this.respawn.x, this.respawn.z, this.respawn.h, this.slalom.active, false, this.respawn.foot);
 
     if (this.mode === 'ski') {
@@ -1439,8 +1512,9 @@ class Game {
       const ski = this.gesture.steer(inp);
       // sur la ligne de départ on attend, une fois l'arrivée franchie on freine
       if (this.race.me?.done && !$('race-result').classList.contains('hidden')) Object.assign(ski, { brake: true, push: false, tuck: false, jumpHeld: false });
+      if (this.trial.phase === 'done') Object.assign(ski, { brake: sk.speed > 1, push: false, tuck: false, jumpHeld: false });
       if (!this.race.held) sk.update(dt, ski);
-      this.count(dt, before); this.follow(dt);
+      this.count(dt, before); this.updateTrial(dt); this.follow(dt);
       this.freestyle(dt, wasFlying);
       this.followLine(dt);
       const result = this.slalom.update(dt, sk.pos);
@@ -1449,17 +1523,20 @@ class Game {
       if (!this.race.held) this.contacts(dt);
       this.tumble(dt);
       // remontée à proximité ?
-      const lift = !racing && sk.speed < 7 && sk.fallen <= 0 ? this.boarding(sk.pos) : null;
+      const lift = !racing && !this.trial.active && this.trial.phase !== 'done' && sk.speed < 7 && sk.fallen <= 0 ? this.boarding(sk.pos) : null;
+      const chrono = !lift && !racing && this.trial.phase === 'off' && !this.slalom.active && sk.speed < 6 && !sk.airborne && sk.fallen <= 0 ? this.offered(sk.pos) : '';
       if (lift) {
         const shut = !this.story.opens(lift.data.name), host = shut ? this.guest(lift) : '';
         this.showPrompt({ title: `${lift.label} ${lift.data.name}`, sub: shut ? host ? `${host} te fait passer avec son forfait` : this.refused(lift) : `${fmt(lift.data.length)} m · +${fmt(lift.data.rise)} m · ${Math.ceil(lift.up.length / lift.data.speed / 60)} min` });
         if (inp.hit('lift')) { if (shut && !host) { this.audio.play('click', 0.6); this.toast('Forfait refusé', this.refused(lift)); } else this.board(lift); }
+      } else if (chrono) {
+        this.showPrompt({ title: 'Contre la montre', sub: `${chrono}, ${this.story.goal(chrono)}` }); if (inp.hit('lift')) this.toTrial(chrono);
       } else if (this.still > 0.3 && this.visit.near(sk.pos)) this.showPrompt({ title: 'Déchausser les skis', sub: 'Restaurant de Rocherousse', key: 'skis' });
-      else if (this.still > 2.5) this.showPrompt({ title: 'Déchausser les skis', sub: '', key: 'skis' });
+      else if (this.still > 2.5 && this.trial.phase === 'off') this.showPrompt({ title: 'Déchausser les skis', sub: '', key: 'skis' });
       else this.showPrompt(null);
       const reading = !$('race-result').classList.contains('hidden');
       this.still = !reading && sk.speed < 1.2 && !sk.airborne && sk.fallen <= 0 && !this.slalom.active && !racing ? this.still + dt : 0;
-      if (this.mode === 'ski' && !sk.airborne && (inp.hit('skis') || (!lift && this.still > 0.3 && inp.hit('lift')))) this.takeOffSkis();
+      if (this.mode === 'ski' && !sk.airborne && (inp.hit('skis') || (!lift && !chrono && this.still > 0.3 && inp.hit('lift')))) this.takeOffSkis();
     } else if (this.ride) {
       this.updateRide(dt);
     }

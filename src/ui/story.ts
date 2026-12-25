@@ -1,6 +1,7 @@
-import { CLEAN, clock, DARES, DOWN, FAST, parOf, SPOTS, STEPS, TOTAL, type Award, type SpotId, type Step, type Story } from '../player/story';
+import { chrono, CLEAN, DARES, DOWN, FAST, SPOTS, STEPS, TOTAL, type Award, type SpotId, type Step, type Story } from '../player/story';
 import type { LiftRuntime } from '../world/lifts';
 import { put } from './dom';
+import { gem } from './trial';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const el = (tag: string, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -8,12 +9,12 @@ const fmt = (n: number) => Math.round(n).toLocaleString('fr-FR');
 const many = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
 const STAR = 'M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.9l-6.4 3.5L7 14.3l-5.3-5 7.2-.9z';
 const star = (on: boolean, fresh = false) => `<svg class="star${on ? ' on' : ''}${fresh ? ' fresh' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${STAR}"/></svg>`;
-/** Les trois étoiles d'une piste : descendue, sans chute, sous le temps. */
+/** Les trois étoiles d'une piste : descendue, sans chute, référence battue. */
 export const starRow = (mask: number, won = 0) => [DOWN, CLEAN, FAST].map(b => star(!!(mask & b), !!(won & b))).join('');
 const CABIN = '<svg class="cabin" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 5.5l22-3.5M12 4v4M6 8h12a2 2 0 0 1 2 2v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-8a2 2 0 0 1 2-2zM4 14.5h16M12 8v6.5"/></svg>';
 const LOCK = '<svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z"/></svg>';
 
-export interface Live { name: string | null; share: number; time: number; timed: boolean; falls: number; points: number; ended: boolean; }
+export interface Live { name: string | null; share: number; falls: number; points: number; ended: boolean; }
 
 /** Tout ce qui montre le mode histoire : volet du menu, page des progrès, suivi pendant la descente, annonces. */
 export class StoryBoard {
@@ -21,6 +22,9 @@ export class StoryBoard {
   onContinue: () => void = () => { };
   onLift: (name: string) => void = () => { };
   onRun: (name: string) => void = () => { };
+  onRace: (name: string) => void = () => { };
+  /** Un contre-la-montre occupe l'écran : les annonces attendent. */
+  hold: () => boolean = () => false;
   onSpot: (id: SpotId | 'restaurant') => void = () => { };
   onMap: () => void = () => { };
   onShow: (big: boolean) => void = () => { };
@@ -50,7 +54,7 @@ export class StoryBoard {
     if (dare) {
       const day = el('button', `dare${dare.won ? ' won' : ''}`) as HTMLButtonElement, text = el('div'), { streak } = story; day.type = 'button'; day.innerHTML = star(dare.won);
       text.append(el('small', '', `Défi du jour${streak > 1 ? `, ${streak} jours de suite` : ''}`), el('b', '', DARES[dare.kind](dare.run)), el('span', '', dare.won ? 'Réussi. Le prochain arrive demain.' : 'Une étoile de plus, aujourd\'hui seulement')); day.append(text);
-      day.onclick = () => { this.onClick(); this.onRun(dare.run); }; day.disabled = dare.won; out.push(day);
+      day.onclick = () => { this.onClick(); if (dare.kind === 'fast') this.onRace(dare.run); else this.onRun(dare.run); }; day.disabled = dare.won; out.push(day);
     }
     const list = el('div', 'starts');
     for (const [i, s] of STEPS.slice(0, story.step + 1).entries()) list.prepend(this.row(s, i === story.step && i > 0));
@@ -79,7 +83,7 @@ export class StoryBoard {
     const big = (n: string, of: string, label: string) => { const d = el('div'), v = el('strong', '', n); v.append(el('u', '', of)); d.append(v, el('small', '', label)); return d; };
     const lifts = STEPS.slice(0, story.step + 1).reduce((n, s) => n + s.lifts.length, 0);
     head.append(big(`${story.down}`, `/ ${TOTAL}`, 'pistes descendues'), big(`${lifts}`, `/ ${this.lifts.size}`, 'remontées ouvertes'), big(`${story.stars}`, `/ ${TOTAL * 3}`, 'étoiles'));
-    const key = el('p', 'tale-key'); key.innerHTML = `<span>${star(true)}descendue</span><span>${star(true)}sans chute</span><span>${star(true)}sous le temps, du haut en bas</span>`;
+    const key = el('p', 'tale-key'); key.innerHTML = `<span>${star(true)}descendue</span><span>${star(true)}sans chute</span><span>${star(true)}référence battue au chrono</span>`;
     STEPS.forEach((s, i) => {
       const open = i <= story.step, near = i === story.step + 1, li = el('li', open ? 'open' : near ? 'near' : 'far'), knob = el('i', 'knob'), body = el('div', 'tale-body'), title = el('header');
       knob.innerHTML = open ? CABIN : LOCK; title.append(el('h3', '', s.lifts[0]), el('small', '', open || near ? `${s.title}. ${this.about(s.lifts[0])}` : s.title));
@@ -89,8 +93,8 @@ export class StoryBoard {
       if (open && s.runs.length) {
         const runs = el('div', 'runs');
         for (const r of s.runs) {
-          const mask = story.mask(r), best = story.tale.times[r], b = el('button', mask ? 'run down' : 'run') as HTMLButtonElement, sub = best ? `${clock(best)}${mask & FAST ? '' : `, à battre ${clock(parOf(r))}`}` : mask ? `Temps à battre ${clock(parOf(r))}` : 'À descendre'; b.type = 'button';
-          b.style.setProperty('--c', this.tint(r)); b.innerHTML = `<span class="stars">${starRow(mask)}</span>`; b.prepend(el('b', '', r)); b.append(el('small', '', sub)); b.setAttribute('aria-label', `${r}, ${mask ? 'descendue, repartir du sommet' : `à descendre, partir de ${s.lifts[0]}`}. ${sub}`);
+          const mask = story.mask(r), best = story.best(r), tier = story.tier(r), b = el('button', mask ? 'run down' : 'run') as HTMLButtonElement, sub = mask ? `${best ? chrono(best) : 'Pas encore de chrono'}` : 'À descendre'; b.type = 'button';
+          b.style.setProperty('--c', this.tint(r)); b.innerHTML = `<span class="stars">${starRow(mask)}</span>`; b.prepend(el('b', '', r)); const foot = el('small', '', sub); if (tier >= 0) foot.innerHTML = `${gem(tier)}${sub}`; b.append(foot); b.setAttribute('aria-label', `${r}, ${mask ? 'descendue, repartir du sommet' : `à descendre, partir de ${s.lifts[0]}`}. ${sub}`);
           b.onclick = () => { this.onClick(); this.onRun(r); }; runs.append(b);
         }
         body.append(runs);
@@ -106,14 +110,13 @@ export class StoryBoard {
     const { story } = this, box = $('quest'), { next } = story, run = now.name && story.stepOf(now.name, 'runs') >= 0 ? now.name : null; box.classList.toggle('hidden', !on || (!run && !next)); if (!on || (!run && !next)) return;
     let text = '', sub = '', part = 0, mask = -1;
     if (run) {
-      mask = story.mask(run); const par = parOf(run), d = story.dare, dared = d && !d.won && d.run === run;
+      mask = story.mask(run); const d = story.dare, dared = d && !d.won && d.run === run;
       if (!mask) { part = Math.min(1, now.share); text = part < 1 ? 'À descendre' : 'Va jusqu\'en bas'; sub = next ? `Ouvre ${next.lifts[0]} dans ${many(story.left, 'piste')}` : 'Il ne manque que des pistes'; }
-      else if (now.timed && now.time > 0 && !now.ended) { part = Math.min(1, now.time / par); text = `${clock(now.time)} / ${clock(par)}`; sub = now.time > par ? 'Temps dépassé' : now.falls ? 'Une chute' : mask & CLEAN ? 'Chrono en cours' : 'Sans chute jusqu\'ici'; }
-      else { text = mask === 7 ? 'Trois étoiles' : mask & CLEAN ? `Du haut en bas en ${clock(par)}` : 'À refaire sans chute'; part = mask === 7 ? 1 : 0; sub = story.tale.times[run] ? `Ton record : ${clock(story.tale.times[run])}` : next ? `${next.lifts[0]} dans ${many(story.left, 'piste')}` : ''; }
-      if (dared) sub = d.kind === 'tricks' ? `Défi du jour : ${fmt(now.points)} / 600 points` : `Défi du jour : ${d.kind === 'clean' ? 'sans tomber' : `en ${clock(par)}`}`;
+      else { text = mask & CLEAN ? 'Chrono' : 'À refaire sans chute'; sub = mask & CLEAN ? `Prochain : ${story.goal(run)}` : now.falls ? 'Une chute' : 'Sans chute jusqu\'ici'; part = mask & CLEAN ? (story.tier(run) + 1) / 5 : Math.min(1, now.share); }
+      if (dared) sub = d.kind === 'tricks' ? `Défi du jour : ${fmt(now.points)} / 600 points` : `Défi du jour : ${d.kind === 'clean' ? 'sans tomber' : 'bats la référence'}`;
     } else { text = next!.lifts[0]; sub = `S'ouvre dans ${many(story.left, 'piste')}`; const from = STEPS[story.step].need; part = (story.down - from) / (next!.need - from); }
     const key = `${mask}`; if (box.dataset.mask !== key) { box.dataset.mask = key; $('quest-stars').innerHTML = mask < 0 ? CABIN : starRow(mask); }
-    put($('quest-text'), text); put($('quest-sub'), sub); $('quest-fill').style.width = `${(part * 100).toFixed(1)}%`; box.classList.toggle('late', !!run && !!mask && part >= 1 && mask !== 7);
+    put($('quest-text'), text); put($('quest-sub'), sub); $('quest-fill').style.width = `${(part * 100).toFixed(1)}%`; 
   }
 
   // ------------------------------------------------------------ annonces
@@ -121,9 +124,9 @@ export class StoryBoard {
   get busy() { return this.timer > 0; }
   /** Ce que la descente vient de rapporter, puis ce qu'elle ouvre. */
   celebrate(a: Award) {
-    if (a.first || a.won || a.record) this.queue.push(() => {
-      const say = a.first ? 'Piste descendue' : a.won ? a.won & FAST ? 'Sous le temps' : 'Sans chute' : 'Nouveau record', par = parOf(a.run);
-      this.show('run', `<span class="stars">${starRow(a.mask, a.won)}</span>`, say, a.run, a.time ? `${clock(a.time)}${a.mask & FAST ? '' : `, à battre ${clock(par)}`}` : a.first ? `${this.story.down} / ${TOTAL} pistes au plan` : `${this.story.stars} étoiles`, 3000);
+    if (a.first || a.won) this.queue.push(() => {
+      const say = a.first ? 'Piste descendue' : a.won & CLEAN ? 'Sans chute' : 'Référence battue';
+      this.show('run', `<span class="stars">${starRow(a.mask, a.won)}</span>`, say, a.run, a.first ? `${this.story.down} / ${TOTAL} pistes au plan` : `${this.story.stars} étoiles`, 3000);
     });
     if (a.dare) this.queue.push(() => this.show('dare', star(true, true), 'Défi du jour réussi', DARES[this.story.dare!.kind](a.run), this.story.streak > 1 ? `${this.story.streak} jours de suite, reviens demain` : 'Reviens demain pour enchaîner', 3400));
     for (const s of a.opened) this.queue.push(() => this.show('lift', CABIN, 'Nouvelle remontée', s.lifts[0], s.runs.length ? `${many(s.runs.length, 'piste')} de plus au plan` : this.about(s.lifts[0]), 6500, 'Voir sur le plan'));
@@ -139,7 +142,7 @@ export class StoryBoard {
   private turn() {
     this.timer = 0; if (!this.queue.length) return;
     // rien par-dessus un ralenti ou un autre écran
-    if ($('hud').classList.contains('staged') || $('hud').classList.contains('hidden')) { this.timer = window.setTimeout(() => this.turn(), 600); return; }
+    if (this.hold() || $('hud').classList.contains('staged') || $('hud').classList.contains('hidden')) { this.timer = window.setTimeout(() => this.turn(), 600); return; }
     this.queue.shift()!();
   }
   /** Le plan montre déjà ce qui vient d'ouvrir. */

@@ -60,8 +60,8 @@ const cap = (a: Action) => keyLabel(settings.bindings[a][0]);
 const NAMED: Record<string, Action> = { up: 'forward', down: 'brake' };
 /** Texte où `{jump}`, `{up}`… deviennent des touches. */
 const rich = (text: string) => text.split(/\{(\w+)\}/).map((part, i) => i % 2 ? el('span', 'cap', cap(NAMED[part] ?? part as Action)) : document.createTextNode(part));
-type Tab = 'story' | 'prizes' | 'stats' | 'feats' | 'figures' | 'heroes';
-const TABS: [Tab, string][] = [['story', 'Histoire'], ['prizes', 'À débloquer'], ['feats', 'Succès'], ['stats', 'Stats'], ['figures', 'Figures'], ['heroes', 'Persos']];
+type Tab = 'story' | 'laps' | 'prizes' | 'stats' | 'feats' | 'figures' | 'heroes';
+const TABS: [Tab, string][] = [['story', 'Histoire'], ['laps', 'Chronos'], ['prizes', 'À débloquer'], ['feats', 'Succès'], ['stats', 'Stats'], ['figures', 'Figures'], ['heroes', 'Persos']];
 export interface Rival { name: string; color: string; card: Card | null; }
 
 /** Écran des progrès : chiffres comparés aux potes, succès, figures à choisir, persos gardés. */
@@ -80,6 +80,8 @@ export class CareerBoard {
   using: (p: Prize) => boolean = () => false;
   /** Page du mode histoire. */
   tale: () => HTMLElement[] = () => [];
+  /** Page des contre-la-montre. */
+  laps: () => HTMLElement[] = () => [];
   /** Joue la figure dans la fiche. */
   demo: (id: FigureId, canvas: HTMLCanvasElement) => void = () => { };
   private shownFigure: FigureId = 'flip'; private sheet: HTMLElement | null = null;
@@ -111,7 +113,7 @@ export class CareerBoard {
       const li = el('li', k === i ? 'now' : k < i ? 'past' : ''); li.innerHTML = crest(k, k <= i); li.append(el('b', '', name), el('small', '', k <= i ? '' : `${need}`)); return li;
     }).reverse());
     body.className = `career-body in-${tab}`;
-    body.replaceChildren(...{ story: () => this.tale(), prizes: () => this.prizes(), stats: () => this.stats(), feats: () => this.list(), figures: () => this.figures(), heroes: () => this.heroes() }[tab]());
+    body.replaceChildren(...{ story: () => this.tale(), laps: () => this.laps(), prizes: () => this.prizes(), stats: () => this.stats(), feats: () => this.list(), figures: () => this.figures(), heroes: () => this.heroes() }[tab]());
     body.scrollTop = this.places[tab] ?? 0;
   }
 

@@ -236,9 +236,10 @@ export class Map3D {
     const { near } = this.L, n = near.normal(spot.x, spot.z, this.v, 5), slope = Math.round(Math.acos(n.y) * 180 / Math.PI), { run } = spot, [name, sub] = this.spotCard.children;
     name.textContent = run ? run.name ?? (run.kind === 'connection' ? 'Liaison' : 'Piste sans nom') : 'Hors-piste';
     sub.textContent = `${Math.round(near.smooth(spot.x, spot.z)).toLocaleString('fr-FR')} m · ${slope < 4 ? 'terrain plat' : `pente de ${slope}°`}`;
-    const told = this.told = this.guide(spot), here = this.spotCard.querySelector('button')!; this.spotCard.querySelector('.more')?.remove();
+    const told = this.told = this.guide(spot), here = this.spotCard.querySelector('button')!; this.spotCard.querySelectorAll('.more, .extra').forEach(e => e.remove());
     if (told) { name.textContent = told.name; sub.textContent = told.sub; if (told.more) { told.more.classList.add('more'); sub.after(told.more); } }
     here.textContent = told ? told.go[0]?.[0] ?? '' : 'Partir d\'ici'; here.classList.toggle('hidden', !!told && !told.go.length);
+    for (const [say, go] of told?.go.slice(2) ?? []) { const b = document.createElement('button'); b.type = 'button'; b.className = 'other extra'; b.textContent = say; b.onclick = () => { this.plant(null); go(); }; this.spotCard.append(b); }
     const last = this.spotCard.querySelector('.other')!; last.textContent = told ? told.go[1]?.[0] ?? '' : 'Du sommet de la piste';
     last.classList.toggle('hidden', told ? !told.go[1] : !run); this.spotCard.style.setProperty('--c', run ? DIFF_COLOR[run.difficulty] : '#ff5a1f');
   }

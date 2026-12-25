@@ -16,10 +16,11 @@ export class Track {
 
   hide() { this.group.visible = false; this.group.clear(); for (const o of this.owned) o.dispose(); this.owned = []; }
 
-  show(c: Course) {
+  /** `gate` : portique au départ ; sans lui, seule la ligne est tracée. */
+  show(c: Course, gate = true) {
     this.hide();
     this.chevrons(c); this.flags(c); this.bends(c);
-    this.arch(c, LINE, 'DÉPART', false); this.arch(c, c.finish, 'ARRIVÉE', true);
+    this.arch(c, LINE, 'DÉPART', false, gate); this.arch(c, c.finish, 'ARRIVÉE', true);
     this.group.visible = true;
   }
 
@@ -105,7 +106,7 @@ export class Track {
     return tex;
   }
 
-  private arch(c: Course, s: number, text: string, checkered: boolean) {
+  private arch(c: Course, s: number, text: string, checkered: boolean, raised = true) {
     const p = c.at(s), half = Math.min(c.half - 1, 11), yaw = Math.atan2(p.dx, p.dz), arch = new THREE.Group();
     const ends = [-1, 1].map(l => { const x = p.x + p.dz * l * half, z = p.z - p.dx * l * half; return this.ground(x, z); });
     const mid = this.ground(p.x, p.z), top = Math.max(mid, ...ends) + 5;
@@ -123,7 +124,7 @@ export class Track {
     const plain = skin, banner = new THREE.Mesh(this.own(new THREE.BoxGeometry(half * 2, tall, 0.5)), [plain, plain, plain, plain, face, face]);
     banner.position.y = top - mid - tall / 2; banner.castShadow = true; arch.add(banner);
     arch.position.set(p.x, mid, p.z); arch.rotation.y = yaw;
-    this.group.add(arch);
+    if (raised) this.group.add(arch);
     const deep = checkered ? 2.4 : 0.5, line = new THREE.Mesh(this.strip(c, s - deep / 2, s + deep / 2, 0.6, half, 24), this.decal(checkered
       ? `float k = mod(floor(vUv.x * ${Math.round(half * 2 / 0.6)}.0) + floor((vUv.y - ${(s - deep / 2).toFixed(3)}) / 0.6), 2.0); gl_FragColor = vec4(vec3(mix(0.02, 0.95, k)), 0.95);`
       : 'gl_FragColor = vec4(uColor, 0.9);\n#include <colorspace_fragment>'));

@@ -1,12 +1,12 @@
 import { FIGURE_IDS, FIGURES } from './figures';
 import type { Save, Stats } from './career';
-import { downIn, starsIn, stepIn, STEPS, TOTAL } from './story';
+import { downIn, starsIn, stepIn, STEPS, tiersIn, TOTAL } from './story';
 
 export interface Feat { id: string; group: string; title: string; note: string; goal: number; value: (s: Save) => number; unit?: string; /** Succès qui se suivent, du plus facile au plus dur. */ line?: string; }
 
 const stat = (id: string, group: string, key: keyof Stats, goal: number, title: string, note: string, unit = '', line: string = key): Feat => ({ id, group, title, note, goal, unit, line, value: s => s.stats[key] });
 
-export const GROUPS = ['Histoire', 'Vitesse', 'Figures', 'Gamelles', 'Domaine', 'Avec des potes', 'Remontées', 'Pistes'];
+export const GROUPS = ['Histoire', 'Chrono', 'Vitesse', 'Figures', 'Gamelles', 'Domaine', 'Avec des potes', 'Remontées', 'Pistes'];
 
 /** Tous les succès du jeu : ceux écrits ici, puis un par remontée et un par piste. */
 export function feats(lifts: { name: string; label: string }[], runs: string[]): Feat[] {
@@ -20,6 +20,14 @@ export function feats(lifts: { name: string; label: string }[], runs: string[]):
     { id: 'he180', group: 'Histoire', title: 'Le ciel entier', note: 'Gagne 180 étoiles en mode histoire', goal: 180, value: starsIn, line: 'etoiles' },
     { id: 'hj3', group: 'Histoire', title: 'Week-end prolongé', note: 'Réussis le défi du jour trois jours de suite', goal: 3, value: s => s.story.streak, line: 'jours' },
     { id: 'hj7', group: 'Histoire', title: 'Une semaine à la neige', note: 'Réussis le défi du jour sept jours de suite', goal: 7, value: s => s.story.streak, line: 'jours' },
+
+    { id: 'tr1', group: 'Chrono', title: 'Dans les temps', note: 'Bats le temps de référence d\'une piste', goal: 1, value: s => tiersIn(s, 0), line: 'reference' },
+    { id: 'tr10', group: 'Chrono', title: 'Réglé comme une horloge', note: 'Bats le temps de référence de 10 pistes', goal: 10, value: s => tiersIn(s, 0), line: 'reference' },
+    { id: 'tr60', group: 'Chrono', title: 'Chronométreur officiel', note: 'Bats le temps de référence des 60 pistes', goal: TOTAL, value: s => tiersIn(s, 0), line: 'reference' },
+    { id: 'to1', group: 'Chrono', title: 'Première en or', note: 'Décroche l\'or sur une piste', goal: 1, value: s => tiersIn(s, 3), line: 'or' },
+    { id: 'to15', group: 'Chrono', title: 'Ruée vers l\'or', note: 'Décroche l\'or sur 15 pistes', goal: 15, value: s => tiersIn(s, 3), line: 'or' },
+    { id: 'td1', group: 'Chrono', title: 'Diamant brut', note: 'Décroche le diamant sur une piste', goal: 1, value: s => tiersIn(s, 4), line: 'diamant' },
+    { id: 'td20', group: 'Chrono', title: 'Maître des pistes', note: 'Décroche le diamant sur 20 pistes', goal: 20, value: s => tiersIn(s, 4), line: 'diamant' },
 
     stat('v50', 'Vitesse', 'speed', 50, 'Ça glisse', 'Atteins 50 km/h', 'km/h'),
     stat('v70', 'Vitesse', 'speed', 70, 'Bien lancé', 'Atteins 70 km/h', 'km/h'),

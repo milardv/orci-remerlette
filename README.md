@@ -39,13 +39,24 @@ Commandes (modifiables dans Options) : gauche/droite ou Q/D = virer, Maj = schus
 ## Mode histoire et mode libre
 
 - **Histoire** : le forfait n'ouvre que Drouvet 1. Chaque piste descendue jusqu'en bas (60 % du tracé au moins) s'ajoute au plan, et leur nombre ouvre les remontées une par une : Botte Croze (1), Rocherousse (3), Méollion (6), Estaris (10), Muande (14), Manrouse (19), Drouvet 2 (24), Croze des Hommes (29), Gnourou (34), Serre-Eyraud (40).
-- **Étoiles** : trois par piste (descendue, sans chute, sous le temps du haut en bas). Elles ouvrent le Snowpark (6), le slalom (12), le Grand Saut (20) et la Grande Ligne (35).
+- **Étoiles** : trois par piste (descendue, sans chute, temps de référence battu contre la montre). Elles ouvrent le Snowpark (6), le slalom (12), le Grand Saut (20) et la Grande Ligne (35).
+- **Accueil** : au premier départ, à pied sur le front de neige, Marcelle la marmotte présente le principe et les gestes au rythme du joueur (`src/player/welcome.ts`). « Passer » l'arrête pour de bon.
 - **Défi du jour** : une étoile de plus, sur une piste ouverte tirée de la date, avec une série de jours.
 - **Plan** : la carte 3D et la boussole ne montrent que ce qui est ouvert, en pointillés tant que la piste reste à descendre. Une remontée qui vient d'ouvrir s'y dessine.
 - **Entre amis** : une remontée fermée laisse passer si un ami s'y trouve déjà.
 - **Libre** : tout est ouvert comme avant. Le mode se change aussi depuis la carte.
 
 Paliers, temps à battre et suivi des descentes : `src/player/story.ts` ; écrans : `src/ui/story.ts`.
+
+## Contre la montre
+
+Sur chacune des 60 pistes, dans les deux modes : depuis le départ de la piste, la carte 3D ou Progrès, onglet « Chronos ». R relance.
+
+- Le chrono part sur la ligne. Un cerceau manqué ou plus de 4 s hors de la piste l'arrête, la descente continue.
+- Cinq échelons : référence, bronze, argent, or, diamant. Ils se déduisent de deux temps par piste (descente tranquille, descente à fond), mesurés par un pilote automatique qui passe tous les cerceaux : table `PACE` de `src/player/story.ts`.
+- Le fantôme rejoue le meilleur temps et chaque cerceau affiche l'écart. Il reste sur l'appareil (IndexedDB) ; les records suivent la sauvegarde.
+
+Cerceaux : `src/world/hoops.ts` ; chrono : `src/player/trial.ts` ; fantôme : `src/player/ghost.ts` ; écrans : `src/ui/trial.ts`.
 
 ## Chausser et déchausser
 

@@ -80,7 +80,7 @@ function furMaterial(grain: { value: number }) {
   m.customProgramCacheKey = () => 'marmotte poils'; return m;
 }
 
-class Marmot {
+export class Marmot {
   readonly root = new THREE.Group();
   readonly pos = new THREE.Vector3(); readonly from = new THREE.Vector3(); readonly to = new THREE.Vector3();
   act: Act = 'gone'; since = 0; delay = 0; speed = 0; heading = 0; size = SIZE; rest = 0; whistled = false;
@@ -134,6 +134,8 @@ export class Marmots {
   /** Temps restant avant la prochaine traversée (s). */
   wait = 14 + Math.random() * 12;
   readonly pack: Marmot[] = [];
+  /** Celle de l'accueil, à part de la troupe. */
+  host: Marmot | null = null;
   private holes: THREE.InstancedMesh | null = null;
   /** Le visiteur est passé assez près pour les voir. */
   private met = false;
@@ -167,8 +169,9 @@ export class Marmots {
     fur.setAttribute('aShell', new THREE.InstancedBufferAttribute(Float32Array.from({ length: count }, (_, i) => ((i * 7) % count + 1) / count), 1));
     for (let i = 0; i < 3; i++) { const one = new Marmot(scene, animations, fur, count); this.pack.push(one); this.group.add(one.root); }
     this.holes = new THREE.InstancedMesh(hole.geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), 2); this.holes.receiveShadow = true; this.holes.frustumCulled = false; this.holes.userData.near = 0; this.group.add(this.holes);
+    const host = new Marmot(scene, animations, fur, count), all = [...this.pack, host]; this.group.add(host.root);
     if (!this.quality) matteAll(this.group);
-    for (const o of this.pack) o.root.visible = true; await ready(this.group); for (const o of this.pack) o.root.visible = false; this.holes.visible = false;
+    for (const o of all) o.root.visible = true; await ready(this.group); for (const o of all) o.root.visible = false; this.host = host; this.holes.visible = false;
   }
 
   /** Cherche une piste à traverser devant le visiteur. */
@@ -276,6 +279,15 @@ export class Marmots {
     }
     this.away = Math.hypot(px - this.mid.x, pz - this.mid.z) > 70 && !view.sees(this.mid, 14) ? this.away + dt : 0;
     if ((!left && (this.away > 0.5 || this.since > 60)) || this.away > 6 || this.mid.distanceTo(v.pos) > 320) this.stop(this.met ? 38 + Math.random() * 50 : 7);
+  }
+
+  free(x: number, z: number) { return this.slope.free(x, z, 0.8); }
+  whistle() { this.slope.whistle(0.8, 0); }
+  puff(p: THREE.Vector3) { this.slope.puff(p, 14); }
+  /** Pose la marmotte de l'accueil sur la neige. */
+  present(o: Marmot, dt: number, eye: THREE.Vector3, sink: number) {
+    if (o.hop.x || o.hop.y > 0) { o.hop.x -= 14 * dt; o.hop.y = Math.max(0, o.hop.y + o.hop.x * dt); if (!o.hop.y) o.hop.x = 0; }
+    o.pos.y = this.slope.height(o.pos.x, o.pos.z); o.root.visible = sink < 1 && o.pos.distanceTo(eye) < 160; if (o.root.visible) o.draw(dt, this.slope, eye, sink, o.act === 'run' ? 0 : 0.75, this.n, this.q, dt <= 0);
   }
 
   private call(o: Marmot, v: Visitor) {
