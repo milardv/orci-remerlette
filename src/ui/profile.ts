@@ -4,6 +4,7 @@ import { COLOR_NAMES, DEFAULT, HAIRS, PALETTE, SECTIONS, SKINS, STYLES, cleanLoo
 import { PRIZES, RARE, gradeName } from '../player/prizes';
 import { cleanName } from '../net/party';
 import { RIDES } from '../player/rides';
+import { buildOf, traits } from '../player/build';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const el = (tag: string, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -12,9 +13,9 @@ const store = (key: string, value?: string) => { try { if (value === undefined) 
 /** Tenue enregistrée sur cet appareil, vide tant qu'aucun choix n'a été fait. */
 export const savedLook = () => cleanLook(store('om.look'));
 /** Réglage sans objet tant que la pièce n'est pas portée. */
-const NEEDS: Record<string, [string, number]> = { hat1: ['hat', 5], hat2: ['hat', 5], eyes1: ['eyes', 3], back1: ['back', 2], neck1: ['neck', 0] };
+const NEEDS: Record<string, [string, number]> = { hat1: ['hat', 5], hat2: ['hat', 5], eyes1: ['eyes', 3], back1: ['back', 2], neck1: ['neck', 0], beard: ['body', 2] };
 /** Hauteur visée et recul, par onglet. */
-const FRAMES: Record<string, [number, number]> = { styles: [0.94, 4.7], body: [1.5, 2.1], top: [1.28, 3], bottom: [0.7, 3], extras: [1.45, 2.3], boots: [0.24, 1.7], skis: [0.5, 5], ride: [0.72, 5.6] };
+const FRAMES: Record<string, [number, number]> = { styles: [0.94, 4.7], body: [1.02, 4.3], top: [1.28, 3], bottom: [0.7, 3], extras: [1.45, 2.3], boots: [0.24, 1.7], skis: [0.5, 5], ride: [0.72, 5.6] };
 
 /** Écran « Mon skieur » : nom, tenue et matériel, avec le skieur en grand à côté. */
 export class Profile {
@@ -47,7 +48,7 @@ export class Profile {
     name.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') name.blur(); };
     $('look-done').onclick = $('look-close').onclick = () => { this.onClick(); this.onClose(); };
     $('look-random').onclick = () => { this.onClick(); this.shuffle(); };
-    for (const [id, label] of [['ride', 'Engin'], ['styles', 'Styles'], ...SECTIONS.filter(s => s.id !== 'ride').map(s => [s.id, s.label])]) {
+    for (const [id, label] of [['ride', 'Engin'], ['styles', 'Styles'], ...SECTIONS.filter(s => s.id !== 'ride' && s.id !== 'build').map(s => [s.id, s.label])]) {
       const b = el('button', '', label) as HTMLButtonElement; b.type = 'button'; b.dataset.tab = id;
       b.onclick = () => { this.onClick(); this.tab = id; this.build(); $('look-body').scrollTop = 0; b.scrollIntoView({ block: 'nearest', inline: 'center' }); };
       $('look-tabs').append(b);
@@ -92,10 +93,24 @@ export class Profile {
   }
 
   private shuffle() {
-    const any = (n: number) => Math.floor(Math.random() * n), style = STYLES[any(STYLES.length)].set, next: Look = { ...DEFAULT, ...style, body: any(2), skin: any(SKINS.length), hair: any(5), hairColor: any(HAIRS.length) };
+    const any = (n: number) => Math.floor(Math.random() * n), style = STYLES[any(STYLES.length)].set, next: Look = { ...DEFAULT, ...style, body: any(3), build: any(5), skin: any(SKINS.length), hair: any(5), hairColor: any(HAIRS.length) };
     // trois couleurs accordées sur toute la tenue, pas une par pièce
     const [a, b, c] = [any(PALETTE.length), any(PALETTE.length), any(5)];
     this.apply({ ...next, ride: this.look.ride, topMotif: any(10), top1: a, top2: b, top3: c, bottom1: Math.random() < 0.5 ? b : c, bottom2: a, hat1: a, hat2: b, back1: b, neck1: c, boots1: c, boots2: a, ski1: a, ski2: b, skiMotif: any(6), ski: any(4) });
+  }
+
+  /** Personne et corpulence, avec leur effet sur la glisse. */
+  private frame(into: HTMLElement, button: (key: string, on: boolean, cls: string, run: () => void) => HTMLButtonElement) {
+    const { look } = this, b = buildOf(look), card = el('div', 'frame');
+    for (const slot of [SECTIONS.find(s => s.id === 'body')!.slots[0], SECTIONS.find(s => s.id === 'build')!.slots[0]]) {
+      const row = el('div', 'look-row'), set = el('div', 'look-chips');
+      row.setAttribute('role', 'group'); row.setAttribute('aria-label', slot.label);
+      slot.options!.forEach((v, i) => { const c = button(slot.id + i, i === look[slot.id], '', () => this.apply({ [slot.id]: i })); c.textContent = v; set.append(c); });
+      row.append(el('span', '', slot.label), set); into.append(row);
+    }
+    const marks = el('div', 'traits'), size = `${b.height.toFixed(2).replace('.', ',')} m · ${b.weight} kg`;
+    for (const [label, v] of traits(look)) { const m = el('span', '', label), bar = el('i'); bar.style.setProperty('--v', v.toFixed(3)); m.setAttribute('aria-label', `${label} : ${Math.round(v * 10)} sur 10`); m.append(bar); marks.append(m); }
+    card.append(el('b', '', size), el('small', '', 'Le gabarit compte sur la neige : poids, prise au vent, jambes.'), marks); into.append(card);
   }
 
   private build() {
@@ -118,6 +133,7 @@ export class Profile {
       body.append(list);
     }
     const slots = this.tab === 'ride' ? this.look.ride ? SECTIONS.find(s => s.id === 'skis')!.slots.filter(s => s.kind === 'color') : [] : SECTIONS.find(s => s.id === this.tab)?.slots ?? [];
+    if (this.tab === 'body') this.frame(body, button);
     if (this.tab === 'styles') {
       const list = el('div', 'look-styles');
       const won = PRIZES.flatMap(p => p.set ? [{ name: p.name, note: this.missing(p.id) ? `Grade ${gradeName(p)}, encore ${this.missing(p.id)} succès` : p.note, set: p.set, left: this.missing(p.id) }] : []);
@@ -129,6 +145,7 @@ export class Profile {
       });
       body.append(list, el('p', 'hint', 'Un style habille tout le skieur ; chaque pièce se change ensuite dans les autres onglets.'));
     } else for (const slot of slots) {
+      if (slot.id === 'body') continue;
       if (slot.id === 'boots' && this.look.ride) continue;
       const need = NEEDS[slot.id]; if (need && this.look[need[0]] === need[1]) continue;
       const row = el('div', 'look-row'), set = el('div', slot.kind === 'choice' ? 'look-chips' : 'look-dots'), now = this.look[slot.id];
@@ -159,7 +176,7 @@ export class Profile {
     const carve = this.look.ride && this.tab === 'ride' ? 0.42 * Math.sin(this.t * 1.25) : 0;
     a.pose({ mode: 'ski', crouch: (this.look.ride ? 0.2 + Math.abs(carve) * 0.5 : 0.07) + 0.012 * breath, lean: carve, tuck: 0, pole: 0, t: this.t });
     const [y, r] = this.look.ride === 4 && (this.tab === 'ride' || this.tab === 'styles') ? [0.3, 5] : FRAMES[this.tab], tall = Math.max(1, 0.72 * box.height / Math.max(1, box.width) * (r > 4 ? 1.35 : 1));
-    this.aim.y += (y - this.aim.y) * ease; this.aim.r += (r * this.zoom * tall - this.aim.r) * ease;
+    this.aim.y += (y * a.tall - this.aim.y) * ease; this.aim.r += (r * this.zoom * tall - this.aim.r) * ease;
     const { r: d } = this.aim;
     cam.aspect = width / height;
     // le skieur reste au milieu de la partie libre de l'écran

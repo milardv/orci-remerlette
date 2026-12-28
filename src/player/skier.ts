@@ -19,14 +19,14 @@ export interface SkiEnv {
   obstacle(p: THREE.Vector3, r: number): THREE.Vector3 | null; // normale de sortie si collision
 }
 
-const G = 9.81, MASS = 82, RHO = 0.98;
+const G = 9.81, RHO = 0.98;
 const DEEP = 0.0075;           // résistance de la neige profonde (1/m)
 const AHEAD = 0.4, LEGS = 0.6;  // rupture de pente : temps observé devant soi (s), creux que les jambes absorbent (m)
 const SHARP = 2;               // le relief relevé d'avion arrondit les ruptures de pente : on les accentue
 const BUMP = 1.5;              // longueur sur laquelle les skis moyennent une bosse (m)
 const EDGE_MAX = 1.08;         // ~62°
 
-/** Physique du skieur : masse ponctuelle sur le relief, skis orientés, carving / dérapage, traînée de l'air. */
+/** Physique du skieur : masse ponctuelle au gabarit de la personne sur le relief, skis orientés, carving / dérapage, traînée de l'air. */
 export class Skier {
   pos = new THREE.Vector3();
   vel = new THREE.Vector3();
@@ -101,7 +101,7 @@ export class Skier {
 
   /** Suit la trajectoire jusqu'à la neige. */
   private flightLeft() {
-    const { hf } = this.env, h = 0.04, k = 0.5 * RHO * this.rig.drag * THREE.MathUtils.lerp(0.55, 0.26, this.tuckAmt) / MASS;
+    const { hf } = this.env, h = 0.04, k = 0.5 * RHO * this.rig.drag * THREE.MathUtils.lerp(0.55, 0.26, this.tuckAmt) / this.rig.mass;
     let { x, y, z } = this.pos, { x: u, y: v, z: w } = this.vel, above = y - hf.height(x, z);
     for (let t = 0; t < 6; t += h) {
       const drag = 1 - k * Math.hypot(u, v, w) * h;
@@ -160,7 +160,7 @@ export class Skier {
       v.y -= G * dt;
       const sp = v.length();
       this.tuckAmt += ((inp.tuck ? 1 : 0) - this.tuckAmt) * Math.min(1, 5 * dt);
-      v.addScaledVector(v, -0.5 * RHO * rig.drag * THREE.MathUtils.lerp(0.55, 0.26, this.tuckAmt) / MASS * sp * dt);
+      v.addScaledVector(v, -0.5 * RHO * rig.drag * THREE.MathUtils.lerp(0.55, 0.26, this.tuckAmt) / this.rig.mass * sp * dt);
       // en l'air : rotation volontaire, sinon les skis se réalignent doucement sur la trajectoire
       // la rotation a une inertie : elle se lance, puis se retient
       let want = 0;
@@ -280,7 +280,7 @@ export class Skier {
     this.crouch += (Math.min(1, flex) - this.crouch) * Math.min(1, 7 * dt);
     // traînée : debout ~0,62 m², fléchi ~0,5, œuf ~0,26 (air à 2 000 m)
     const cda = rig.drag * THREE.MathUtils.lerp(0.62 - this.crouch * 0.12, 0.26, this.tuckAmt);
-    a.addScaledVector(v, -0.5 * RHO * cda / MASS * speed);
+    a.addScaledVector(v, -0.5 * RHO * cda / this.rig.mass * speed);
     // frottement de glisse : neige damée ~0,04, croît un peu avec la vitesse ; carres et dérapage freinent
     let mu = 0.038 + rig.glide + 0.0006 * speed + (skidding ? 0.25 * rig.brake : 0) + ae * 0.012;
     // poudreuse : on s'enfonce à basse vitesse, on flotte en prenant de la vitesse
@@ -305,13 +305,13 @@ export class Skier {
       a.addScaledVector(s, THREE.MathUtils.clamp(drive - a.dot(s), 0, 9.5));
     } else this.stride *= Math.exp(-12 * dt);
     if (this.polePhase >= 0 || canPole) {
-      if (this.polePhase < 0) { this.polePhase = 0.12; this.stamina = Math.max(0, this.stamina - 0.07); }
+      if (this.polePhase < 0) { this.polePhase = 0.12; this.stamina = Math.max(0, this.stamina - 0.07 * rig.tire); }
       this.period = 0.85 + (1 - this.stamina) * 0.45;
       this.polePhase += dt / this.period;
       const ph = this.polePhase;
       if (ph > 0.3 && ph < 0.8) a.addScaledVector(s, 7.5 * rig.push * (0.3 + 0.7 * this.stamina) * Math.sin(Math.PI * (ph - 0.3) / 0.5) * Math.max(0, 1 - Math.max(0, vs) / 10));
       if (ph >= 1) {
-        if (canPole) { this.polePhase = ph - 1; this.stamina = Math.max(0, this.stamina - 0.07); }
+        if (canPole) { this.polePhase = ph - 1; this.stamina = Math.max(0, this.stamina - 0.07 * rig.tire); }
         else this.polePhase = -1;
       }
     }

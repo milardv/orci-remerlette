@@ -120,6 +120,9 @@ THREE.Mesh.prototype.onBeforeShadow = function (this: THREE.Mesh, _r, _o, _c, _s
   if (l.shade) geometry.setDrawRange(l.shade.start, l.shade.count); else geometry.setDrawRange(0, l.full);
 };
 
+/** Un modèle déformé garde les versions allégées de l'original : mêmes sommets, mêmes faces. */
+export function inherit(to: THREE.BufferGeometry, from: THREE.BufferGeometry) { const l = known.get(from); if (l) { known.set(to, l); to.setDrawRange(0, l.full); } }
+
 const copy = THREE.BufferGeometry.prototype.copy;
 THREE.BufferGeometry.prototype.copy = function (this: THREE.BufferGeometry, from: THREE.BufferGeometry) { const l = known.get(from); if (l) known.set(this, l); return copy.call(this, from); };
 

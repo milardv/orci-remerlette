@@ -16,6 +16,7 @@ export interface Rig {
   float: number;               // poudreuse : ce qu'elle retient
   pop: number; soft: number;   // détente, tolérance à la réception
   push: number;                // élan donné au pied ou à la main
+  mass: number; tire: number;  // poids avec le matériel (kg), essoufflement
   prints: number[]; wide: number;   // traces : écarts à l'axe, demi-largeur ajoutée (m)
 }
 export interface Ride {
@@ -25,7 +26,7 @@ export interface Ride {
   the: string; on: string; off: string; low: number;   // ce que la caméra perd en hauteur (m)
   figures: Partial<Record<StyleSlot, string>>;
 }
-const SKI: Rig = { poles: true, sidecut: 15, edge: 1, roll: 1, hold: 1, pivot: 1, brake: 1, drag: 1, glide: 0, float: 1, pop: 1, soft: 1, push: 1, prints: [-0.12, 0.12], wide: 0 };
+const SKI: Rig = { poles: true, sidecut: 15, edge: 1, roll: 1, hold: 1, pivot: 1, brake: 1, drag: 1, glide: 0, float: 1, pop: 1, soft: 1, push: 1, mass: 82, tire: 1, prints: [-0.12, 0.12], wide: 0 };
 export const RIDES: Ride[] = [
   { id: 'ski', name: 'Skis', note: 'Deux skis, deux bâtons. Le plus polyvalent.', model: '', rig: SKI, marks: [4, 3, 3, 3], the: 'les skis', on: 'Chausser les skis', off: 'Déchausser les skis', low: 0, figures: {} },
   { id: 'snowboard', name: 'Snowboard', note: 'De profil, sur une carre ou l\'autre. Flotte dans la poudreuse.', model: 'Snowboard', marks: [3, 3, 4, 5], the: 'le snowboard', on: 'Chausser le snowboard', off: 'Déchausser le snowboard', low: 0,
@@ -295,5 +296,5 @@ export class Mount {
   }
 
   /** Copie de l'engin pour la chute, le port à pied ou un ami. */
-  copy(into: THREE.Group) { for (const o of this.engine.children) { const c = o.clone(true); c.getObjectByName('SnowscootAvant')?.quaternion.identity(); into.add(c); } }
+  copy(into: THREE.Group) { for (const o of this.engine.children) { const c = o.clone(true); c.getObjectByName('SnowscootAvant')?.quaternion.identity(); c.scale.multiplyScalar(this.avatar.tall); c.position.multiplyScalar(this.avatar.tall); into.add(c); } }
 }

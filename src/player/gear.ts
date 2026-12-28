@@ -55,6 +55,9 @@ export class Gear {
   /** Endroit où sont plantés les skis. */
   get planted() { return this.at(-OFF, 0, 0.55, this.c); }
 
+  /** Échelle du corps et du matériel. */
+  private get size() { return this.avatar.tall; }
+
   /** Skis sur l'épaule, sans animation. */
   shoulder() { this.hide(); this.rest = 'shoulder'; this.move = null; this.group.visible = true; this.avatar.equipped = false; }
   hide() {
@@ -75,7 +78,7 @@ export class Gear {
       this.gathered = this.group.visible = true; avatar.poled = false;
       for (const s of this.loose.skis) s.visible = false;
     }
-    avatar.reach(1, this.b.copy(hand).applyQuaternion(root.quaternion).add(root.position), k);
+    avatar.reach(1, this.b.copy(hand).multiplyScalar(this.size).applyQuaternion(root.quaternion).add(root.position), k);
     const held = new THREE.Quaternion(), scale = new THREE.Vector3(), left = new THREE.Vector3();
     this.m.copy(avatar.grip(1)).decompose(left, held, scale);
     for (let i = 0; i < 2; i++) {
@@ -147,7 +150,7 @@ export class Gear {
       if (this.rest === 'planted' && crossed(0.35)) audio.play('ski-lift', 0.8);
       if (crossed(1.9)) {
         audio.play('ski-drop', 0.9);
-        for (const x of kit ? [0] : [-0.12, 0.12]) {
+        for (const x of kit ? [0] : [-0.12 * this.size, 0.12 * this.size]) {
           ground.puff(Gear.beside(this.spot, this.heading, x, this.a), 16);
           ground.trace(this.a.x + fx * 0.1, this.a.z + fz * 0.1, fx, fz);
         }
@@ -165,10 +168,10 @@ export class Gear {
 
     const inverse = this.r.copy(root.quaternion).invert(), air = [0, 0];
     for (let i = 0; i < 2; i++) {
-      const side = i ? 0.12 : -0.12, t = (u - STEP[i]) / 0.9;
+      const side = (i ? 0.12 : -0.12) * this.size, t = (u - STEP[i]) / 0.9;
       const go = ss(t, 0, 0.72), press = ss(t, 0.74, 0.95);
       const at = feet?.[i], q = this.feet[i].q.slerpQuaternions(this.yaw, at ? this.q.setFromAxisAngle(UP, at[3]).premultiply(this.tilt) : this.tilt, go), p = this.feet[i].p;
-      this.at(side, -0.045, 0, p).lerp((at ? this.a.set(at[0], at[1], at[2]) : this.a.set(side, 0, 0)).applyQuaternion(this.tilt).add(this.spot), go);
+      this.at(side, -0.045, 0, p).lerp((at ? this.a.set(at[0], at[1], at[2]).multiplyScalar(this.size) : this.a.set(side, 0, 0)).applyQuaternion(this.tilt).add(this.spot), go);
       air[i] = Math.sin(Math.PI * go);
       p.y += 0.3 * air[i];
       // la pointe entre d'abord dans la butée, puis le talon s'enfonce
@@ -180,8 +183,9 @@ export class Gear {
     const low = off ? 0.1 : 0.24;
     const bow = ss(u, 0.75, 1.6) * (1 - ss(u, 1.95, 2.55)), work = Math.max(air[0], air[1]);
     const wr = 1 - 0.7 * air[0], wl = 1 - 0.7 * air[1];
-    stance.hip.set((this.feet[0].p.x * wr + this.feet[1].p.x * wl) / (wr + wl) - 0.05 * bow,
-      lerp(lerp(0.965, 0.935, m) - 0.035 * work, off ? 0.55 : 0.62, bow * (kit?.ground ? 0.25 : 1)), feet ? ((this.feet[0].p.z * wr + this.feet[1].p.z * wl) / (wr + wl)) * m - 0.27 * bow * (1 - m) : lerp(0, -0.06, m) - 0.27 * bow);
+    const { size } = this;
+    stance.hip.set((this.feet[0].p.x * wr + this.feet[1].p.x * wl) / (wr + wl) / size - 0.05 * bow,
+      lerp(lerp(0.965, 0.935, m) - 0.035 * work, off ? 0.55 : 0.62, bow * (kit?.ground ? 0.25 : 1)), feet ? ((this.feet[0].p.z * wr + this.feet[1].p.z * wl) / (wr + wl) / size) * m - 0.27 * bow * (1 - m) : lerp(0, -0.06, m) - 0.27 * bow);
     stance.fwd = lerp(0.05, 0.13, m) + (off ? 1.0 : 0.85) * bow * (kit?.ground ? 0.2 : 1) + 0.22 * work;
     stance.twist = -0.42 * bow; stance.side = 0.22 * bow;
     avatar.stance(stance);
@@ -191,7 +195,7 @@ export class Gear {
     const s1 = ss(u, 0.3, 1.1), s2 = ss(u, 1.05, 1.68), drop = clamp((u - 1.72) / 0.2, 0, 1) ** 2;
     this.restPose(this.from);
     const { p, q } = this.pair;
-    p.copy(this.from.p); if (!kit?.ground) p.lerp(this.at(-OFF, 0.88, 0.12, this.a), s1);
+    p.copy(this.from.p); if (!kit?.ground) p.lerp(this.at(-OFF, 0.88 * size, 0.12, this.a), s1);
     p.addScaledVector(this.b.set(Math.cos(this.heading), 0, -Math.sin(this.heading)), -0.14 * Math.sin(Math.PI * s1));
     p.lerp(this.a.copy(this.spot).addScaledVector(UP, low), s2).lerp(this.spot, drop);
     if (kit) q.copy(this.from.q).slerp(this.tilt, Math.max(0.35 * s1, s2)); else q.copy(this.from.q).slerp(this.q.setFromEuler(this.e.set(0.06, this.heading, 0, 'YXZ')), s1).slerp(this.tilt, s2);
@@ -206,8 +210,8 @@ export class Gear {
     if (off && !kit) for (let i = 0; i < 2; i++) {
       const w = 1 - ss(Math.abs(u - CLICK[i] - 0.06), 0.06, 0.4); if (w <= 0) continue;
       const side = i ? 1 : -1;
-      const hand = this.a.set(side * 0.38, 1.13, 0.3).applyQuaternion(this.tilt).add(this.spot);
-      const heel = this.b.set(side * 0.12, 0.14, -0.2).applyQuaternion(this.tilt).add(this.spot);
+      const hand = this.a.set(side * 0.38, 1.13, 0.3).multiplyScalar(size).applyQuaternion(this.tilt).add(this.spot);
+      const heel = this.b.set(side * 0.12, 0.14, -0.2).multiplyScalar(size).applyQuaternion(this.tilt).add(this.spot);
       avatar.reach(i, hand, w);
       this.q.setFromUnitVectors(this.c.set(0, -1, 0), heel.sub(hand).normalize());
       this.m.copy(avatar.grip(i)).decompose(this.a, this.r, this.c);
@@ -228,7 +232,7 @@ export class Gear {
     this.avatar.pose({ mode: 'walk', crouch: 0, lean: 0, tuck: 0, pole: 0, t: clock });
     this.stance.hip.set(-0.02 * bow, 0.965 - 0.07 * bow, -0.05 * bow);
     this.stance.fwd = 0.05 + 0.3 * bow; this.stance.twist = -0.15 * bow; this.stance.side = 0;
-    this.feet.forEach((f, i) => { f.p.set(i ? 0.12 : -0.12, 0, 0); f.q.identity(); });
+    this.feet.forEach((f, i) => { f.p.set((i ? 0.12 : -0.12) * this.size, 0, 0); f.q.identity(); });
     this.avatar.stance(this.stance);
     const { p, q } = this.pair;
     this.carried(this.pair); this.upright(this.from);
@@ -257,12 +261,12 @@ export class Gear {
     const { kit } = this, { root } = this.avatar;
     if (kit) {
       // sous le bras, ou roulé à côté de soi
-      out.q.copy(root.quaternion).multiply(this.q.setFromEuler(this.e.set(...kit.e))); out.p.set(...kit.p).applyQuaternion(root.quaternion).add(root.position);
+      out.q.copy(root.quaternion).multiply(this.q.setFromEuler(this.e.set(...kit.e))); out.p.set(...kit.p).multiplyScalar(this.size).applyQuaternion(root.quaternion).add(root.position);
       if (kit.ground) out.p.y = this.ground.height(out.p.x, out.p.z); return;
     }
     this.m.copy(this.avatar.chest).decompose(out.p, out.q, this.a);
     this.q.setFromEuler(this.e.set(0.17, 0.05, 0));
-    out.p.add(this.a.set(-0.205, 0.655, 0).sub(this.b.set(0, 0, 0.36).applyQuaternion(this.q)).applyQuaternion(out.q));
+    out.p.add(this.a.set(-0.205, 0.655, 0).sub(this.b.set(0, 0, 0.36).applyQuaternion(this.q)).multiplyScalar(this.size).applyQuaternion(out.q));
     out.q.multiply(this.q);
   }
 
@@ -272,7 +276,7 @@ export class Gear {
       out.q.setFromUnitVectors(UP, this.ground.normal(out.p.x, out.p.z, this.a)).multiply(this.q.setFromAxisAngle(UP, this.heading)); return;
     }
     this.at(-OFF, 0, 0.55, out.p);
-    out.p.y = this.ground.height(out.p.x, out.p.z) + 0.6;
+    out.p.y = this.ground.height(out.p.x, out.p.z) + 0.6 * this.size;
     out.q.setFromEuler(this.e.set(-Math.PI / 2 + 0.07, this.heading, 0, 'YXZ'));
   }
 
@@ -282,22 +286,22 @@ export class Gear {
     if (this.kit) { this.loose.skis[0].matrix.copy(this.k); return; }
     for (let i = 0; i < 2; i++) {
       const turn = i ? Math.PI + roll + open * Math.PI / 2 : roll * (1 - open);
-      this.m.compose(this.a.set((i ? 1 : -1) * 0.12 * open, 0, 0), this.q.setFromAxisAngle(AXIS, turn), this.one);
+      this.m.compose(this.a.set((i ? 1 : -1) * 0.12 * this.size * open, 0, 0), this.q.setFromAxisAngle(AXIS, turn), this.one);
       this.loose.skis[i].matrix.multiplyMatrices(this.k, this.m);
     }
   }
 
   private grasp(z: number, above: number, weight: number) {
-    if (this.kit) { this.avatar.reach(0, this.a.set(...this.kit.hand).applyMatrix4(this.k), weight, HOLD); return; }
-    this.avatar.reach(0, this.a.set(0, 0, z).applyMatrix4(this.k).addScaledVector(UP, above), weight, HOLD);
+    if (this.kit) { this.avatar.reach(0, this.a.set(...this.kit.hand).multiplyScalar(this.size).applyMatrix4(this.k), weight, HOLD); return; }
+    this.avatar.reach(0, this.a.set(0, 0, z * this.size).applyMatrix4(this.k).addScaledVector(UP, above), weight, HOLD);
   }
 
   /** Bâtons : dans la main gauche, plantés à gauche, puis un dans chaque gant. */
   private poles(planted: number, share: number, free: number, hold: number, sway = 0) {
     if (this.kit) return;
     const { avatar } = this, root = avatar.root;
-    const carry = this.b.set(0.33, 1.04 + 0.015 * Math.cos(sway * 2), 0.2 + 0.1 * Math.sin(sway)).applyQuaternion(root.quaternion).add(root.position);
-    const fixed = this.at(0.42, 1.1, 0.3, this.c);
+    const carry = this.b.set(0.33, 1.04 + 0.015 * Math.cos(sway * 2), 0.2 + 0.1 * Math.sin(sway)).multiplyScalar(this.size).applyQuaternion(root.quaternion).add(root.position);
+    const fixed = this.at(0.42 * this.size, 1.1 * this.size, 0.3 * this.size, this.c);
     carry.lerp(fixed, planted);
     avatar.reach(1, carry, hold * (1 - free));
     const g = this.a, scale = new THREE.Vector3(), held = new THREE.Quaternion();

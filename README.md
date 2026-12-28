@@ -23,6 +23,8 @@ Les remontées sont modélisées à l’échelle du jeu, à partir de référenc
 
 Le skieur est modifiable dans `tools/skier.blend`. Three.js anime son squelette dans `src/player/avatar.ts`. Le même fichier contient toute la garde-robe et les figurants allégés (`src/world/extras.ts`) ; `src/player/wardrobe.ts` associe chaque choix à une pièce et dessine les motifs, `src/player/look.ts` liste les choix et les styles. Depuis la racine du projet, `blender -b --factory-startup --python-exit-code 1 -P tools/skier.py` régénère le fichier Blender et `public/data/skier.glb`, en écrasant les retouches manuelles.
 
+Le corps (homme, femme, et l'enfant tiré du visage féminin) vient du paquet « Human Base Meshes » de la Fondation Blender, sous licence CC0 : `tools/corps.py` en extrait `tools/corps.npz`, que `tools/skier.py` met dans la pose du jeu.
+
 Microrelief de la neige : [Snow 04, Poly Haven](https://polyhaven.com/a/snow_04), normale OpenGL 1K.
 
 ## Jouer
@@ -90,6 +92,8 @@ Cerceaux : `src/world/hoops.ts` ; chrono : `src/player/trial.ts` ; fantôme : `s
 **Avec des potes** (menu ou pause) crée une partie et affiche son lien et son QR code ; ouvrir le lien fait entrer dans la partie (10 joueurs au plus). Chacun voit les autres skier, marcher, boire un verre ou prendre les remontées ; on peut partager un télésiège. Les amis apparaissent sur la mini-carte et la carte 3D, où un clic sur l'un d'eux ouvre sa fiche : **Rejoindre** amène à côté de lui, ou sur son siège s'il reste une place.
 
 Les navigateurs se parlent directement (WebRTC, `src/net/`), sans serveur de jeu ; l'annuaire public de PeerJS sert seulement à se trouver. Si le joueur qui a créé la partie s'en va, un autre prend le relais sur le même lien. Certains réseaux d'entreprise bloquent ces échanges.
+
+**Gabarit** (« Mon skieur », Silhouette) : homme, femme ou enfant, de mince à obèse. `src/player/build.ts` en tire la forme du corps et la physique : poids, prise au vent, détente, réception, enfoncement dans la poudreuse, vivacité, endurance, et le choc quand on se percute. L'homme moyen garde les réglages d'origine.
 
 **Engins** (premier onglet de « Mon skieur ») : skis, snowboard, snowscoot, yooner ou airboard. Chacun a sa glisse, ses attitudes, ses poses en l'air, sa façon de prendre un télésiège, d'être porté à pied et de tomber ; amis et fantôme le montrent aussi. Réglages et attitudes : `src/player/rides.ts` ; un nouvel engin s'ajoute à la fin de la liste. Les modèles (`public/data/engins.glb`, chargés au premier choix) viennent de :
 

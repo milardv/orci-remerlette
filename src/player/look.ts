@@ -13,7 +13,7 @@ const tint = (id: string, label: string, kind: Kind = 'color'): Slot => ({ id, l
 /** Onglets du profil ; l'ordre des réglages fixe celui de la chaîne : ajouter à la fin d'une version à l'autre. */
 export const SECTIONS: { id: string; label: string; slots: Slot[] }[] = [
   { id: 'body', label: 'Silhouette', slots: [
-    pick('body', 'Morphologie', ['Homme', 'Femme']), tint('skin', 'Peau', 'skin'), pick('hair', 'Coiffure', ['Courte', 'Longue', 'Queue de cheval', 'Nuque longue', 'Tresses', 'Rasée']),
+    pick('body', 'Personne', ['Homme', 'Femme', 'Enfant']), tint('skin', 'Peau', 'skin'), pick('hair', 'Coiffure', ['Courte', 'Longue', 'Queue de cheval', 'Nuque longue', 'Tresses', 'Rasée']),
     tint('hairColor', 'Couleur des cheveux', 'hair'), pick('beard', 'Barbe', ['Aucune', 'Moustache', 'Barbe'])] },
   { id: 'top', label: 'Haut', slots: [
     pick('top', 'Modèle', ['Veste freeride', 'Doudoune', 'Pull ou combi', 'Débardeur']), pick('topMotif', 'Motif', ['Freeride', 'Uni', 'Rétro 80', 'Jacquard', 'Rayures', 'Course', 'Moniteur', 'Damier', 'Camouflage', 'Survêtement', 'Léopard', 'Brasier', 'Paillettes', 'Squelette', 'Voie lactée', 'Or', 'Bicolore']),
@@ -28,6 +28,7 @@ export const SECTIONS: { id: string; label: string; slots: Slot[] }[] = [
   { id: 'skis', label: 'Skis', slots: [
     pick('ski', 'Modèle', ['Piste', 'Freeride large', 'Longs et droits', 'Course']), pick('skiMotif', 'Décor', ['Bandes', 'Chevrons', 'Bois', 'Flammes', 'Damier', 'Éclairs', 'Léopard', 'Brasier', 'Paillettes', 'Squelette', 'Voie lactée', 'Or']), tint('ski1', 'Couleur principale'), tint('ski2', 'Deuxième couleur')] },
   { id: 'ride', label: 'Engin', slots: [pick('ride', 'Engin', ['Skis', 'Snowboard', 'Snowscoot', 'Yooner', 'Airboard'])] },
+  { id: 'build', label: 'Corpulence', slots: [pick('build', 'Corpulence', ['Mince', 'Moyenne', 'Athlétique', 'Ronde', 'Obèse'])] },
 ];
 const SLOTS = SECTIONS.flatMap(s => s.slots);
 const count = (s: Slot) => s.options?.length ?? (s.kind === 'skin' ? SKINS : s.kind === 'hair' ? HAIRS : PALETTE).length;
@@ -43,7 +44,7 @@ export const cleanLook = (text: unknown) => typeof text === 'string' && text ? e
 
 const BASE: Look = {
   body: 0, skin: 0, hair: 0, hairColor: 1, beard: 0, top: 0, topMotif: 0, top1: 14, top2: 4, top3: 0, bottom: 0, bottomMotif: 0, bottom1: 4, bottom2: 2,
-  hat: 0, hat1: 0, hat2: 3, eyes: 0, eyes1: 13, back: 0, back1: 6, neck: 0, neck1: 14, boots: 0, boots1: 6, boots2: 11, ski: 0, skiMotif: 0, ski1: 6, ski2: 11, ride: 0,
+  hat: 0, hat1: 0, hat2: 3, eyes: 0, eyes1: 13, back: 0, back1: 6, neck: 0, neck1: 14, boots: 0, boots1: 6, boots2: 11, ski: 0, skiMotif: 0, ski1: 6, ski2: 11, ride: 0, build: 1,
 };
 export const DEFAULT = BASE;
 

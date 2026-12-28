@@ -691,6 +691,14 @@ body:not(.touch) .by-touch, .touch .by-mouse { display: none; }
 .engin .marks { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s3); margin-top: var(--s2); color: var(--text-2); font: 600 12px var(--display); letter-spacing: 0.03em; }
 .engin .marks span { display: grid; gap: 4px; }
 .engin .marks i { height: 3px; border-radius: 2px; background: linear-gradient(var(--text), var(--text)) 0 / calc(var(--v) * 100%) 100% no-repeat rgba(255, 255, 255, 0.16); }
+.frame { display: grid; gap: 2px; margin: var(--s2) 0 var(--s3); padding: var(--s3) var(--s4); background: rgba(255, 255, 255, 0.05); border-radius: var(--r); }
+.frame b { font: 700 23px/1.1 var(--display); font-variant-numeric: tabular-nums; }
+.frame small { color: var(--text-2); font-size: 13px; }
+.traits { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s3); margin-top: var(--s3); color: var(--text-2); font: 600 12px var(--display); letter-spacing: 0.03em; }
+.traits span { display: grid; gap: 4px; }
+/* repère au milieu : l'homme moyen */
+.traits i { position: relative; height: 4px; border-radius: 2px; background: linear-gradient(var(--accent), var(--accent)) 0 / calc(var(--v) * 100%) 100% no-repeat rgba(255, 255, 255, 0.16); transition: background-size 0.35s ease-out; }
+.traits i::after { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: rgba(255, 255, 255, 0.55); }
 .engin[aria-pressed=true] .marks i { background-image: linear-gradient(var(--accent), var(--accent)); }
 .look-style:hover { background: rgba(255, 255, 255, 0.11); }
 .look-style[aria-pressed=true] { border-color: var(--accent); }

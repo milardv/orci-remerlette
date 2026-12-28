@@ -3,7 +3,7 @@ import type { LiftRuntime, LiftSystem, Guest } from '../world/lifts';
 import type { SnowTracks } from '../player/tracks';
 import { Avatar } from '../player/avatar';
 import { decode } from '../player/look';
-import { rideOf } from '../player/rides';
+import { buildOf, rigOf } from '../player/build';
 import type { Player } from './party';
 
 /** Couleurs de veste et de repère, dans l'ordre d'arrivée. */
@@ -124,6 +124,9 @@ export class Friend {
     scene.add(this.avatar.root, this.gear);
   }
 
+  /** Poids avec le matériel (kg). */
+  get mass() { return buildOf(this.avatar.look).mass; }
+
   /** Nouvelle tenue reçue. */
   dress() { this.avatar.dress(decode(this.player.look), this.player.look ? undefined : new THREE.Color(COLORS[this.player.color])); }
 
@@ -188,7 +191,7 @@ export class Friend {
       const step = this.pos.distanceTo(this.mark);
       if (step > 0.5) {
         const dx = Math.sin(this.heading), dz = Math.cos(this.heading);
-        const { prints, wide } = rideOf(avatar.look).rig;
+        const { prints, wide } = rigOf(avatar.look);
         if (step < 6) for (const side of prints) tracks.stamp(this.pos.x + dz * side, this.pos.z - dx * side, dx, dz, 0.9, 0.06 + wide, 0.9, 0.35);
         this.mark.copy(this.pos);
       }

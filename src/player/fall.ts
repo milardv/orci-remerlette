@@ -34,6 +34,7 @@ export class Fall {
   /** Sens de la chute, pour la caméra. */
   readonly way = new THREE.Vector3();
   force = 0; t = 0; slide = 0;
+  private k = 1;               // échelle du corps
   private dots: Dot[] = RADIUS.map((r, i) => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), o: new THREE.Vector3(), w: WEIGHT[i], r, push: 0 }));
   private links: [number, number, number][] = [];
   private skis: Ski[] = [0, 1].map(() => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), spin: new THREE.Vector3(), free: false, rest: new THREE.Matrix4() }));
@@ -60,10 +61,11 @@ export class Fall {
   /** Part de l'attitude affichée : la chute prolonge le geste en cours. */
   start(sk: Skier) {
     const { avatar, dots } = this, v = sk.vel, speed = v.length();
-    avatar.root.updateMatrixWorld(true);
+    avatar.root.updateMatrixWorld(true); const k = this.k = avatar.tall;
+    RADIUS.forEach((r, i) => { dots[i].r = r * k; });
     this.q.copy(avatar.root.quaternion);
-    const hip = this.center.copy(avatar.seat(this.a)); hip.addScaledVector(this.b.copy(UP).applyQuaternion(this.q), 0.2);
-    TRUNK.forEach((p, i) => dots[i].p.set(...p).applyQuaternion(this.q).add(hip));
+    const hip = this.center.copy(avatar.seat(this.a)); hip.addScaledVector(this.b.copy(UP).applyQuaternion(this.q), 0.2 * k);
+    TRUNK.forEach((p, i) => dots[i].p.set(...p).multiplyScalar(k).applyQuaternion(this.q).add(hip));
     for (const i of [0, 1]) { dots[HAND + i].p.setFromMatrixPosition(avatar.grip(i)); dots[FOOT + i].p.setFromMatrixPosition(avatar.boot(i)); }
     this.way.copy(v).setY(0); if (this.way.lengthSq() < 0.5) sk.forward(this.way); this.way.normalize();
     // les pieds restent pris dans la neige, le buste part en avant
@@ -189,13 +191,14 @@ export class Fall {
   }
 
   private tie(i: number, j: number, min: number, max: number) {
-    const a = this.dots[i], b = this.dots[j], d = this.a.copy(b.p).sub(a.p), l = d.length() || 1e-4, want = clamp(l, min, max);
+    const a = this.dots[i], b = this.dots[j], d = this.a.copy(b.p).sub(a.p), l = d.length() || 1e-4, want = clamp(l, min * this.k, max * this.k);
     if (want === l) return;
     d.multiplyScalar((l - want) / l / (a.w + b.w)); a.p.addScaledVector(d, a.w); b.p.addScaledVector(d, -b.w);
   }
 
   /** Un pied ou une main ne passe pas derrière le corps ; un reste de tonus le ramène vers sa place. */
   private limb(i: number, x: number, y: number, z: number, back: number, high: number, tone: number) {
+    const { k } = this; x *= k; y *= k; z *= k; back *= k; high *= k;
     const d = this.dots[i].p, o = this.a.copy(this.dots[0].p).add(this.dots[1].p).multiplyScalar(0.5), r = this.b.copy(d).sub(o);
     const lx = r.dot(this.x), ly = r.dot(this.y), lz = r.dot(this.z);
     d.addScaledVector(this.x, (x - lx) * tone).addScaledVector(this.y, (y - ly) * tone + Math.min(0, high - ly) * 0.5).addScaledVector(this.z, (z - lz) * tone + Math.max(0, back - lz) * 0.5);
@@ -228,7 +231,7 @@ export class Fall {
     this.frame();
     root.quaternion.setFromRotationMatrix(this.m.makeBasis(this.x, this.y, this.z)); this.inv.copy(root.quaternion).invert();
     const hip = this.a.copy(dots[0].p).add(dots[1].p).multiplyScalar(0.5);
-    root.position.copy(hip).addScaledVector(this.y, -HIP);
+    root.position.copy(hip).addScaledVector(this.y, -HIP * this.k);
     if (this.bound) {
       // la planche suit la ligne des pieds, semelle à l'opposé du corps
       const long = this.b.copy(dots[FOOT + 1].p).sub(dots[FOOT].p).normalize(), leg = this.n.copy(this.y).addScaledVector(long, -this.y.dot(long)).normalize();
@@ -238,7 +241,7 @@ export class Fall {
     for (const i of [0, 1]) {
       const f = stance.feet[i]; if (this.bound) { f.p.copy(dots[FOOT + i].p).sub(root.position).applyQuaternion(this.inv); f.q.copy(this.inv).multiply(this.boardQ).multiply(this.q.setFromAxisAngle(this.b.set(0, 1, 0), BOUND[i])); continue; }
       f.p.copy(dots[FOOT + i].p).sub(root.position).applyQuaternion(this.inv);
-      const leg = this.b.set(i ? 0.11 : -0.11, HIP, 0).sub(f.p).normalize(), out = this.n.set(1, 0, 0).addScaledVector(leg, -leg.x).normalize();
+      const leg = this.b.set(i ? 0.11 : -0.11, HIP, 0).multiplyScalar(this.k).sub(f.p).normalize(), out = this.n.set(1, 0, 0).addScaledVector(leg, -leg.x).normalize();
       f.q.setFromRotationMatrix(this.m.makeBasis(out, leg, this.z.crossVectors(out, leg)));
       f.q.multiply(this.q.setFromAxisAngle(this.b.set(1, 0, 0), -0.25));
     }

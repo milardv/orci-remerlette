@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Look } from './look';
+import { buildOf, shoulders, type Build } from './build';
 import { material, pieces, reshape } from './wardrobe';
 import { Mount } from './rides';
 
@@ -92,6 +93,8 @@ export class Avatar {
       // une pièce à plusieurs matières arrive en groupe
       const part = o.parent === Avatar.model ? o.name : o.parent!.name;
       Avatar.parts.set(part, [...Avatar.parts.get(part) ?? [], o]);
+      // les motifs se repèrent sur le modèle d'origine, quelle que soit la corpulence
+      o.geometry.setAttribute('rest', o.geometry.attributes.position);
     });
     return new Avatar(look);
   }
@@ -99,6 +102,9 @@ export class Avatar {
   private static model: THREE.Group;
   private static parts = new Map<string, THREE.SkinnedMesh[]>();
   readonly root = new THREE.Group();
+  /** Échelle du corps et de son matériel. */
+  tall = 1;
+  private build!: Build;
 
   /** Articulations, dans un ordre fixe ; celles de `moving` changent aussi de place. */
   get joints() { return [this.bank, this.pelvis, this.torso, this.head, ...this.arms.flatMap(a => [a.sh, a.el, a.pole]), ...this.legs.flatMap(l => [l.hip, l.knee, l.foot])]; }
@@ -111,7 +117,10 @@ export class Avatar {
   /** Rappelé quand la tenue change après coup, une fois l'engin chargé. */
   onFit: () => void = () => { };
   /** Repère du monde de l'engin ; à skis, celui de chaque chaussure. */
-  deck(i: number) { if (!this.mount) return this.boot(i); this.bank.updateWorldMatrix(true, false); return this.bank.matrixWorld; }
+  deck(i: number) { return this.mount ? this.frame(this.bank) : this.boot(i); }
+  /** Repère du monde d'une articulation, sans l'échelle du corps. */
+  private frame(b: THREE.Bone) { b.updateWorldMatrix(true, false); return this.tall === 1 ? b.matrixWorld : this.frames[b.id] = (this.frames[b.id] ?? new THREE.Matrix4()).copy(b.matrixWorld).scale(this.d.setScalar(1 / this.tall)); }
+  private frames: Record<number, THREE.Matrix4> = {};
 
   /** `own` : couleur de veste imposée, pour un joueur sans tenue choisie. */
   constructor(look: Look, own?: THREE.Color) {
@@ -142,7 +151,7 @@ export class Avatar {
 
   /** Change de tenue sans toucher à la pose. */
   dress(look: Look, own?: THREE.Color) {
-    this.look = look;
+    this.look = look; this.fit(buildOf(look));
     const wear = pieces(look.ride ? { ...look, boots: 2 } : look), made = new Map<string, THREE.Material>();
     const fill = (group: THREE.Group, names: string[]) => {
       for (const o of group.children) ((o.userData.seen ?? (o as THREE.Mesh).material) as THREE.Material).dispose();
@@ -161,6 +170,13 @@ export class Avatar {
     fill(this.skis, look.ride ? [] : wear.skis); fill(this.poles, look.ride ? [] : wear.poles);
     this.tips.length = 0; if (this.within) this.hollow();
     for (const l of this.lent) this.fillLoose(l);
+  }
+
+  /** Taille, tête et carrure de la personne. */
+  private fit(b: Build) {
+    this.build = b; this.tall = b.tall; this.root.scale.setScalar(b.tall); this.head.scale.setScalar(b.head);
+    this.head.position.y = 0.72 - 0.022 * b.child;
+    this.arms.forEach((a, i) => { a.sh.position.x = (i ? 1 : -1) * (0.19 + shoulders(b)); });
   }
 
   /** Points d'une pièce figés dans l'attitude du moment, pour les figurants. */
@@ -205,7 +221,7 @@ export class Avatar {
     const { pole } = this.arms[i], rest = this.tips[i], hand = this.p, to = this.d;
     pole.updateWorldMatrix(true, false);
     hand.setFromMatrixPosition(pole.matrixWorld);
-    this.reach(i, hand.addScaledVector(to.copy(tip).sub(hand).normalize(), hand.distanceTo(tip) - rest.length()), weight, this.elbow.set(i === 0 ? -0.6 : 0.6, -0.55, -0.55));
+    this.reach(i, hand.addScaledVector(to.copy(tip).sub(hand).normalize(), hand.distanceTo(tip) - rest.length() * this.tall), weight, this.elbow.set(i === 0 ? -0.6 : 0.6, -0.55, -0.55));
     pole.updateWorldMatrix(true, false);
     to.copy(tip).sub(hand.setFromMatrixPosition(pole.matrixWorld)).normalize();
     pole.parent!.getWorldQuaternion(this.q1).invert();
@@ -233,7 +249,7 @@ export class Avatar {
   /** Copie rigide du sac, dans le repère du buste ; `low` : son point le plus bas. */
   bag(out: THREE.Group) { this.rigid(this.pack, [out], ['Spine']); const box = new THREE.Box3(); for (const o of out.children as THREE.Mesh[]) { o.geometry.computeBoundingBox(); box.union(o.geometry.boundingBox!.clone().applyMatrix4(o.matrix)); } return box; }
   /** Le buste, pour y accrocher le sac. */
-  get back() { this.torso.updateWorldMatrix(true, false); return this.torso.matrixWorld; }
+  get back() { return this.frame(this.torso); }
 
   private fillLoose(out: Loose) {
     if (this.mount) { for (const g of [...out.skis, ...out.poles]) { for (const o of g.children) if (!o.userData.engine) (o as THREE.Mesh).geometry.dispose(); g.clear(); } this.mount.copy(out.skis[0]); for (const o of out.skis[0].children) o.userData.engine = true; return; }
@@ -251,26 +267,26 @@ export class Avatar {
         for (let i = 0; i < skin.count; i++) if (skin.getX(i) === bone) keep.push(i);
         if (!keep.length) continue;
         const geo = new THREE.BufferGeometry();
-        for (const key of ['position', 'normal', 'color']) {
+        for (const key of ['position', 'normal', 'color', 'rest']) {
           const from = g.attributes[key], data = new Float32Array(keep.length * from.itemSize);
           keep.forEach((v, i) => { for (let c = 0; c < from.itemSize; c++) data[i * from.itemSize + c] = from.getComponent(v, c); });
           geo.setAttribute(key, new THREE.BufferAttribute(data, from.itemSize));
         }
         // positions laissées au repos : les motifs s'y repèrent
         const mesh = new THREE.Mesh(geo, o.material); mesh.castShadow = true; mesh.frustumCulled = false;
-        mesh.matrixAutoUpdate = false; mesh.matrix.copy(this.skeleton.boneInverses[bone]);
+        mesh.matrixAutoUpdate = false; mesh.matrix.makeScale(this.tall, this.tall, this.tall).multiply(this.skeleton.boneInverses[bone]);
         group.add(mesh);
       }
     });
   }
 
-  /** Jambes et buste imposés (chausse et déchausse), par-dessus la pose en cours. */
+  /** Jambes et buste imposés (chausse et déchausse), par-dessus la pose en cours ; pieds en mètres, bassin à l'échelle du corps. */
   stance(o: Stance) {
     this.mount?.rest();
     this.bank.rotation.set(0, 0, 0);
     this.pelvis.position.copy(o.hip);
     this.legs.forEach((leg, i) => {
-      const { p, q } = o.feet[i];
+      const { q } = o.feet[i], p = this.w.copy(o.feet[i].p).divideScalar(this.tall);
       leg.foot.position.copy(p); leg.foot.quaternion.copy(q);
       const ankle = this.v.set(0, 0.1, 0).applyQuaternion(q).add(p);
       leg.hip.position.set(o.hip.x + leg.x, o.hip.y, o.hip.z);
@@ -313,11 +329,11 @@ export class Avatar {
   }
 
   /** Repère du monde d'un gant (0 droite, 1 gauche). */
-  grip(i: number) { this.arms[i].pole.updateWorldMatrix(true, false); return this.arms[i].pole.matrixWorld; }
+  grip(i: number) { return this.frame(this.arms[i].pole); }
   /** Repère du monde d'une chaussure (0 droite, 1 gauche). */
-  boot(i: number) { this.legs[i].foot.updateWorldMatrix(true, false); return this.legs[i].foot.matrixWorld; }
+  boot(i: number) { return this.frame(this.legs[i].foot); }
   /** Repère du monde du buste (origine aux hanches). */
-  get chest() { this.torso.updateWorldMatrix(true, false); return this.torso.matrixWorld; }
+  get chest() { return this.frame(this.torso); }
 
   /** Assombrit le personnage dans une pièce. */
   shade(k: number) { this.dark.value = k; }
@@ -483,7 +499,7 @@ export class Avatar {
       const sw = ski && dp < 0 ? Math.sin(t * 3 + i * Math.PI) * 0.04 * (1 - tuck) : 0;
       // en virage, le bras intérieur s'abaisse un peu
       const reach = side * (stride * 0.45 + bank * 0.24 + daffy * 0.75), armW = this.armW[i], foreW = this.foreW[i];
-      arm.sh.rotation.set(armW - fwd + sw + reach, 0, side * this.spreadW[i] - bank * 0.14 + cross * 0.16);
+      arm.sh.rotation.set(armW - fwd + sw + reach, 0, side * (this.spreadW[i] + 0.17 * this.build.fat) - bank * 0.14 + cross * 0.16);
       arm.el.rotation.set(foreW - armW - flip * 0.24, 0, 0);
       arm.pole.rotation.set(this.poleW[i] - foreW - reach * 0.65, 0, side * 0.08);
       if (walk) arm.sh.rotation.x += side * Math.sin(gait) * 0.5 * pace;

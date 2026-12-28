@@ -56,6 +56,7 @@ import { Crew } from './ui/crew';
 import { Lounge } from './ui/lounge';
 import { Profile, savedLook } from './ui/profile';
 import { rideOf } from './player/rides';
+import { rigOf } from './player/build';
 import { decode, encode, PALETTE } from './player/look';
 import { Bearing } from './player/bearing';
 import { buildCourses, buildRuns, LINE, type Course } from './world/courses';
@@ -381,7 +382,7 @@ class Game {
     document.querySelectorAll<HTMLButtonElement>('.look-open').forEach(b => { b.onclick = () => { this.audio.play('click', 0.5); this.openProfile(); }; });
   }
   /** La glisse, le geste et les textes suivent l'engin choisi. */
-  private mountUp() { const { rig } = rideOf(this.avatar.look); this.skier.rig = rig; this.form.poles = rig.poles; alias(rideOf(this.avatar.look).figures); }
+  private mountUp() { const rig = rigOf(this.avatar.look); this.skier.rig = rig; this.form.poles = rig.poles; alias(rideOf(this.avatar.look).figures); }
   // ------------------------------------------------------------ progrès
   private bindCareer() {
     const { career, crew } = this, board = this.progress = new CareerBoard(career), { party } = crew;
@@ -1712,18 +1713,18 @@ class Game {
     const sk = this.skier, REACH = 0.58;
     this.bumped -= dt; this.steady -= dt; this.apart -= dt;
     if (sk.fallen > 0) return;
-    const touch = (x: number, y: number, z: number, vx: number, vz: number, hit: (ix: number, iz: number, force: number, luck: number) => void) => {
+    const touch = (x: number, y: number, z: number, vx: number, vz: number, hit: (ix: number, iz: number, force: number, luck: number) => void, them = 82) => {
       const dx = x - sk.pos.x, dz = z - sk.pos.z, d = Math.hypot(dx, dz);
       if (d > REACH || d < 0.01 || Math.abs(y - sk.pos.y) > 1.3 || sk.fallen > 0) return;
-      const nx = dx / d, nz = dz / d, own = sk.vel.x * nx + sk.vel.z * nz, closing = own - vx * nx - vz * nz;
+      const nx = dx / d, nz = dz / d, mine = 1.2 * them / (them + sk.rig.mass), theirs = 1.2 - mine, own = sk.vel.x * nx + sk.vel.z * nz, closing = own - vx * nx - vz * nz;
       sk.pos.x -= nx * (REACH - d); sk.pos.z -= nz * (REACH - d);
       // chacun prend sa part du choc : on ralentit de ce que l'autre reçoit
-      if (closing > 0) { sk.vel.x -= nx * closing * 0.6; sk.vel.z -= nz * closing * 0.6; }
+      if (closing > 0) { sk.vel.x -= nx * closing * mine; sk.vel.z -= nz * closing * mine; }
       // bousculé à l'arrêt, on reste debout
       if (this.bumped > 0 || closing < 0.8) return;
       this.bumped = 1.2; if (own > 0.6) this.career.add('crashes');
-      const luck = Math.random(), risk = THREE.MathUtils.smoothstep(closing, 0.8, 5.5) * (this.steady > 0 ? 0.6 : 1);
-      hit(nx * closing * 0.6, nz * closing * 0.6, closing, luck);
+      const luck = Math.random(), risk = THREE.MathUtils.smoothstep(closing * mine / 0.6, 0.8, 5.5) * (this.steady > 0 ? 0.6 : 1);
+      hit(nx * closing * theirs, nz * closing * theirs, closing * theirs / 0.6, luck);
       this.shock = Math.max(this.shock, 0.5); this.fx.puff(sk.pos, 12);
       if (own > 0.6 && luck < risk) { sk.crash(); this.toast('Collision', 'Garde tes distances'); }
       else { sk.landed = 0.5; sk.impact = 0.6; this.audio.play('fall-hit-3', 0.4, 1.1); this.toast('Accrochage', 'Rattrapé de justesse'); }
@@ -1735,7 +1736,7 @@ class Game {
       this.crowd.strike(o.id, ix, iz, down);
     });
     // en course, les positions reçues ont trop de retard pour faire tomber quelqu'un
-    if (!this.race.racing) for (const f of this.crew.friends.values()) if (f.present && !f.lift) touch(f.pos.x, f.pos.y, f.pos.z, Math.sin(f.heading) * f.speed / 3.6, Math.cos(f.heading) * f.speed / 3.6, (ix, iz) => this.crew.party.bump(f.player.uid, ix, iz));
+    if (!this.race.racing) for (const f of this.crew.friends.values()) if (f.present && !f.lift) touch(f.pos.x, f.pos.y, f.pos.z, Math.sin(f.heading) * f.speed / 3.6, Math.cos(f.heading) * f.speed / 3.6, (ix, iz) => this.crew.party.bump(f.player.uid, ix, iz), f.mass);
   }
 
   /** Un pote nous rentre dedans : il l'a vu chez lui, on encaisse ici. */
@@ -2061,7 +2062,7 @@ class Game {
       const yaw = yawUp(this.dir) - r.exit * risen;
       this.avatar.root.position.copy(p);
       this.avatar.root.position.addScaledVector(l.right, -this.seatShift(r));
-      this.avatar.root.position.y = THREE.MathUtils.lerp(hf.height(p.x, p.z), p.y - 2.81, r.sit);
+      this.avatar.root.position.y = THREE.MathUtils.lerp(hf.height(p.x, p.z), p.y - 2.81 + 0.52 * (1 - this.avatar.tall), r.sit);
       this.avatar.root.quaternion.setFromAxisAngle(UP, yaw);
       this.handleBar(dt, remaining, yaw);
       // clac des pylônes
@@ -2321,6 +2322,7 @@ class Game {
     if (this.camMode === 0 && this.mode === 'ski') { up += 1.7; look += 0.1; }
     // assis ou couché, on suit de plus bas
     if (this.mode === 'ski' && !fall.active) { const { low } = rideOf(this.avatar.look); up -= low; look -= low; }
+    if (!fall.active) { const short = 1.1 * (1 - this.avatar.tall); up -= short * 0.6; look -= short; back -= short; }
     // sous la roche la caméra se tasse derrière le skieur
     this.bore += ((this.mode === 'ski' ? this.line.inside(p.x, p.z, 9) : 0) - this.bore) * (1 - Math.exp(-dt * 6));
     if (this.bore > 0.01) { back = THREE.MathUtils.lerp(back, 3.7, this.bore); up = THREE.MathUtils.lerp(up, 1.35, this.bore); look = THREE.MathUtils.lerp(look, 1.15, this.bore); }

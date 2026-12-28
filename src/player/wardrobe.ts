@@ -1,11 +1,14 @@
 import * as THREE from 'three';
+import { inherit } from '../world/lighten';
 import { NOISE_GLSL, uGrit } from '../world/noise';
+import { backing, buildOf, mould } from './build';
 import { HAIRS, PALETTE, SKINS, type Look } from './look';
 
 /** Échelle des positions quantifiées du modèle, voir tools/skier.py. */
 const UNIT = 1 / 8192;
 const TOPS = ['TopVeste', 'TopDoudoune', 'TopAjuste', 'TopDebardeur'], BOTTOMS = ['BasLarge', 'BasFuseau', 'BasShort'];
 const HAIRDOS = ['HairCourt', 'HairLong', 'HairQueue', 'HairNuque', 'HairTresses', ''], BEARDS = ['', 'BeardMoustache', 'BeardBarbe'];
+const FACES = ['Head', 'HeadFemme', 'HeadEnfant'];
 const HATS = ['HatCasque', 'HatBonnet', 'HatBob', 'HatBandeau', 'HatCasquette', '', 'HatBonnet'], EYES = ['EyesMasque', 'EyesSoleil', 'EyesRondes', ''];
 const BOOTS = ['BootsModerne', 'BootsRetro', 'BootsCuir'], SKIS = ['SkisPiste', 'SkisFreeride', 'SkisDroits', 'SkisCourse'];
 
@@ -13,8 +16,8 @@ const BOOTS = ['BootsModerne', 'BootsRetro', 'BootsCuir'], SKIS = ['SkisPiste', 
 export function pieces(l: Look) {
   const bare = l.top === 3;
   return {
-    suit: ['Head', TOPS[l.top], BOTTOMS[l.bottom], ...(bare ? ['Arms', 'Hands'] : ['Gloves']), ...(l.bottom === 2 ? ['Legs', 'Socks'] : []),
-      HAIRDOS[l.hair], BEARDS[l.beard], HATS[l.hat], EYES[l.eyes], l.back === 1 ? 'ExtraBanane' : '', ['', 'ExtraEcharpe', 'ExtraDossard'][l.neck]].filter(Boolean),
+    suit: [FACES[l.body] ?? 'Head', TOPS[l.top], BOTTOMS[l.bottom], ...(bare ? ['Arms', 'Hands'] : ['Gloves']), ...(l.bottom === 2 ? ['Legs', 'Socks'] : []),
+      HAIRDOS[l.hair], l.body === 2 ? '' : BEARDS[l.beard], HATS[l.hat], EYES[l.eyes], l.back === 1 ? 'ExtraBanane' : '', ['', 'ExtraEcharpe', 'ExtraDossard'][l.neck]].filter(Boolean),
     pack: l.back === 0 ? ['Pack'] : [], boots: [BOOTS[l.boots]], skis: [SKIS[l.ski]], poles: ['Poles'],
   };
 }
@@ -114,7 +117,9 @@ const PAINT: Record<string, string> = {
       c = mix(c, uB, outer * max(line(vRest.z - 0.013, 0.006), line(vRest.z + 0.013, 0.006))); c = mix(c, uB, arm * over(t - 0.54)); rough = 0.5;
     }
     if (uZip > 0.5) c = mix(c, vec3(0.03), zip * line(ax, 0.0036));
-    c *= 0.95 + 0.1 * grain(vRest);`,
+    c *= 0.95 + 0.1 * grain(vRest);
+    // toile et faux plis
+    if (uMotif != 3) relief = 0.0022 * noise(vec2(vRest.x * 23.0 + vRest.z * 27.0, y * 21.0) + 3.0 * noise(vRest.xy * 9.0)) + 0.00012 * noise(vec2(vRest.x + vRest.z, y) * 900.0);`,
   Bas: /* glsl */`
     if (vRest.y > uCut) discard;
     float y = vRest.y, ax = abs(vRest.x), out_ = ax - 0.12, side = step(0.0, out_);
@@ -139,16 +144,38 @@ const PAINT: Record<string, string> = {
     c = mix(c, c * 0.6, line(y - 1.035, 0.004));
     c *= 0.95 + 0.1 * grain(vRest);`,
   Peau: /* glsl */`
-    if (vRest.y > 0.68 && vRest.y < 0.785) discard;
-    float head = over(vRest.y - 1.5);
-    float flush = head * exp(-pow(length(vec2(abs(vRest.x) - 0.042, (vRest.y - 1.683) * 1.2)) / 0.024, 2.0)) * step(0.02, vRest.z) + head * exp(-pow(length(vRest - vec3(0.0, 1.69, 0.115)) / 0.014, 2.0));
-    vec3 c = mix(uA, uA * vec3(1.02, 0.7, 0.66), 0.38 * flush);
-    c = mix(c, uA * vec3(0.86, 0.5, 0.48), vPaint.b * 0.75); c = mix(c, uB * 0.85, vPaint.a * 0.9); rough = 0.55;
-    c *= 0.97 + 0.06 * noise(vRest.xy * 60.0);`,
-  Oeil: `vec3 c = mix(vec3(0.86, 0.87, 0.88), mix(uA, vec3(0.01), vPaint.a), vPaint.b); rough = 0.12; float ex = abs(vRest.x) - 0.0315, top_ = 1.7252 - 26.0 * ex * ex, low = 1.7142 + 16.0 * ex * ex; c *= 0.6 + 0.4 * smoothstep(top_, top_ - 0.004, vRest.y); c = mix(c, uB * 0.86, max(over(vRest.y - top_), over(low - vRest.y))); c = mix(c, vec3(0.03, 0.02, 0.015), line(vRest.y - top_, 0.0008));`,
+    if (vRest.y > uCut) discard;
+    float head = over(vRest.y - 1.5), ax = abs(vRest.x), ey = vRest.y - 1.7205, front = smoothstep(0.02, 0.05, vRest.z);
+    // le sang affleure aux joues, au nez, aux oreilles
+    float flush = head * (front * 0.8 * exp(-pow(length(vec2(ax - 0.047, (ey + 0.043) * 1.15)) / 0.026, 2.0)) + exp(-pow(length(vRest - vec3(0.0, 1.683, 0.108)) / 0.017, 2.0)) + 0.8 * smoothstep(0.079, 0.09, ax) * step(1.65, vRest.y));
+    float mottle = fbm(vRest.xy * 38.0 + vRest.z * 31.0), pore = noise(vec2(vRest.x + 0.6 * vRest.z, vRest.y - 0.3 * vRest.z) * 780.0);
+    vec3 c = mix(uA, uA * vec3(1.03, 0.7, 0.64), clamp(0.42 * flush + 0.22 * (mottle - 0.4), 0.0, 1.0));
+    // ombre de barbe
+    float jaw = uMotif == 1 ? head * smoothstep(-0.03, -0.062, ey) * smoothstep(-0.15, -0.115, ey) * smoothstep(-0.03, 0.03, vRest.z) * (1.0 - vPaint.b) : 0.0;
+    c = mix(c, c * mix(vec3(0.72, 0.74, 0.78), vec3(0.5), step(0.62, pore)), 0.42 * jaw);
+    c = mix(c, uA * vec3(0.86, 0.47, 0.46), vPaint.b * 0.82);
+    // creux de la peau : l'ombre y reste chaude
+    c *= mix(vec3(1.12, 0.72, 0.62), vec3(1.0), smoothstep(0.15, 0.75, vPaint.r));
+    float lid = head * front * exp(-pow(length(vec2(ax - 0.0349, (ey - 0.002) * 1.5)) / 0.017, 2.0)); c *= mix(vec3(1.0), vec3(0.93, 0.84, 0.82), lid);
+    // sourcils poil à poil, bord des cils
+    float hair = noise(vec2(ax * 620.0 + ey * 330.0, ey * 700.0 - ax * 420.0));
+    c = mix(c, uB * 0.75, head * smoothstep(0.18, 0.75, vPaint.a * 1.2 + 0.5 * (hair - 0.5)) * 0.86);
+    c = mix(c, vec3(0.035, 0.022, 0.018), head * smoothstep(0.35, 0.8, vPaint.g));
+    rough = mix(0.52 + 0.1 * pore - 0.07 * exp(-pow(ax / 0.02, 2.0)) * front, 0.34, vPaint.b); relief = head * (0.00004 * pore + 0.0003 * mottle);`,
+  Oeil: /* glsl */`
+    // rayon depuis l'axe du regard (mm)
+    float r = vPaint.b * 12.7, a = atan(vRest.y - 1.7205, abs(vRest.x) - 0.0349), fibre = noise(vec2(a * 9.0, r * 0.9)) * 0.6 + 0.4 * noise(vec2(a * 22.0, r * 1.6));
+    vec3 white = mix(vec3(0.84, 0.82, 0.8), vec3(0.8, 0.6, 0.55), smoothstep(6.5, 11.0, r));
+    vec3 iris = uA * (0.3 + 0.75 * fibre); iris = mix(iris, uA * 0.9 + vec3(0.05, 0.03, 0.0), 0.5 * smoothstep(4.4, 2.4, r)); iris *= mix(0.25, 1.0, smoothstep(6.2, 5.0, r));
+    vec3 c = mix(white, iris, smoothstep(6.4, 5.8, r)); c = mix(c, vec3(0.004), smoothstep(2.55, 2.15, r));
+    float ex = vRest.x - sign(vRest.x) * 0.0349, spark = smoothstep(0.0012, 0.0007, length(vec2(ex - 0.0021, vRest.y - 1.7232)));
+    c = mix(c, vec3(1.0), spark * 0.9); glow = spark * 0.6; rough = 0.08;`,
   Cheveux: /* glsl */`
     if (vRest.y > uCut + 0.24 * min(vRest.z, 0.0) + 0.1 * max(vRest.z, 0.0)) discard;
-    float s = noise(vec2(atan(vRest.x, vRest.z + 0.03) * 34.0, vRest.y * 9.0)); vec3 c = uA * (0.7 + 0.55 * s); rough = 0.5;`,
+    // mèches fines, qui s'éclaircissent au bord de l'implantation
+    float turn = atan(vRest.x, vRest.z + 0.03), wave = noise(vec2(turn * 6.0, vRest.y * 14.0)), lock = noise(vec2(turn * 44.0 + wave * 5.0, vRest.y * 11.0)), fine = clamp(1.7 - fwidth(vRest.y) * 1300.0, 0.0, 1.0), hairs = mix(0.5, noise(vec2(turn * 210.0 + wave * 16.0, vRest.y * 26.0)), fine);
+    if (vPaint.b < 0.5 && hairs * 0.8 + 0.2 * lock > 0.3 + vPaint.b * 2.0) discard;
+    vec3 c = uA * (0.5 + 0.55 * lock + 0.4 * hairs); c = mix(c, c * 1.5 + 0.012, 0.5 * smoothstep(0.55, 0.9, lock)); rough = 0.52 + 0.2 * hairs; relief = 0.0011 * lock + 0.0004 * hairs * fine;`,
   Gants: `vec3 c = mix(uA, uB, vPaint.b); c = mix(c, vec3(0.5), vPaint.a); rough = 0.72;`,
   Chaussettes: `vec3 c = mix(uA, uB, line(vRest.y - 0.41, 0.006) + line(vRest.y - 0.385, 0.006)); rough = 0.95; c *= 0.85 + 0.15 * step(0.4, fract(atan(vRest.x - sign(vRest.x) * 0.12, vRest.z) * 9.0));`,
   Casque: `float low = over(1.744 - vRest.y + 0.3 * max(vRest.z, 0.0)); vec3 c = mix(uA, uB, max(low, line(vRest.x, 0.0085) * step(1.8, vRest.y) * step(vRest.z, 0.05))); rough = mix(0.3, 0.75, low);`,
@@ -201,7 +228,7 @@ function dyes(kind: string, l: Look): [THREE.Color, THREE.Color, THREE.Color, nu
   switch (kind) {
     case 'Haut': return [c(l.top1), c(l.top2), c(l.top3), l.topMotif];
     case 'Bas': return [c(l.bottom1), c(l.bottom2), c(l.top3), l.bottomMotif];
-    case 'Peau': return [new THREE.Color(SKINS[l.skin]), new THREE.Color(HAIRS[l.hairColor]), none, 0];
+    case 'Peau': return [new THREE.Color(SKINS[l.skin]), new THREE.Color(HAIRS[l.hairColor]), none, l.body === 0 && l.beard < 2 ? 1 : 0];
     case 'Oeil': return [new THREE.Color(['#5b7f95', '#4d6b3c', '#4a2f1c'][(l.skin + l.hairColor) % 3]), new THREE.Color(SKINS[l.skin]), none, 0];
     case 'Cheveux': return [new THREE.Color(HAIRS[l.hairColor]), none, none, 0];
     case 'Gants': return [c(2).multiplyScalar(0.6), c(l.top2), none, 0];
@@ -222,9 +249,17 @@ function dyes(kind: string, l: Look): [THREE.Color, THREE.Color, THREE.Color, nu
 /** Hauteur où un couvre-chef coupe les cheveux. */
 const CUT = [1.706, 1.757, 1.784, 9, 1.772, 9, 1.757];
 
+/** Au-dessus, le crâne est sous le couvre-chef. */
+const SCALP = [1.79, 1.8, 1.81, 9, 1.8, 9, 1.8];
+
 /** Pièces que l'œil frôle sous le masque : elles se dissolvent au ras du regard au lieu d'être tranchées. */
 const BRUSHED = /^(Haut|Sac|Sangles|Dossard|Echarpe)$/;
 const MELT = 'if (length(vViewPosition) < mix(0.11, 0.23, fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584)))))) discard;';
+
+/** Petits reliefs calculés au pixel, tant qu'on est assez près pour les voir. */
+const RELIEF = /* glsl */`{ float close = 1.0 - smoothstep(4.0, 9.0, length(vViewPosition)); if (close > 0.0 && relief != 0.0) {
+  vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1) * faceDirection;
+  vec3 g = sign(det) * (dFdx(relief) * r1 + dFdy(relief) * r2) * close; normal = normalize(abs(det) * normal - g); } }`;
 
 export function material(kind: string, l: Look, shade: THREE.IUniform<number>, own?: THREE.Color) {
   const m = new THREE.MeshStandardMaterial({ name: kind }), [a, b, c, motif] = dyes(kind, l);
@@ -233,12 +268,12 @@ export function material(kind: string, l: Look, shade: THREE.IUniform<number>, o
   if (own && kind === 'Haut') a.copy(own);
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, {
-      uGrit, uA: { value: a }, uB: { value: b }, uC: { value: c }, uMotif: { value: motif }, uShade: shade, uCut: { value: kind === 'Cheveux' ? CUT[l.hat] : kind === 'Bas' ? [0.89, 0.89, 0.945, 0.9][l.top] : l.bottom === 0 && (kind === 'Chaussure' || kind === 'Boucles') ? 0.18 : 9 }, uCollar: { value: l.top }, uZip: { value: l.top < 2 || l.topMotif === 9 || l.topMotif === 5 ? 1 : 0 },
+      uGrit, uA: { value: a }, uB: { value: b }, uC: { value: c }, uMotif: { value: motif }, uShade: shade, uCut: { value: kind === 'Cheveux' ? CUT[l.hat] : kind === 'Peau' ? SCALP[l.hat] : kind === 'Bas' ? [0.89, 0.89, 0.945, 0.955][l.top] : l.bottom === 0 && (kind === 'Chaussure' || kind === 'Boucles') ? 0.18 : 9 }, uCollar: { value: l.top }, uZip: { value: l.top < 2 || l.topMotif === 9 || l.topMotif === 5 ? 1 : 0 },
     });
-    sh.vertexShader = sh.vertexShader.replace('void main() {', `attribute vec4 color; varying vec3 vRest, vRestN; varying vec4 vPaint;
-void main() { vRest = position * ${UNIT}; vRestN = normal; vPaint = color;`);
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nuniform float uZip;\nvoid main() { ${BRUSHED.test(kind) ? MELT : ''}`)
-      .replace('#include <map_fragment>', `float rough = 0.7, glow = 0.0; { ${PAINT[kind]}
+    sh.vertexShader = sh.vertexShader.replace('void main() {', `attribute vec4 color; attribute vec3 rest; varying vec3 vRest, vRestN; varying vec4 vPaint;
+void main() { vRest = rest * ${UNIT}; vRestN = normal; vPaint = color;`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${RELIEF}`).replace('void main() {', `${COMMON}\nuniform float uZip;\nvoid main() { ${BRUSHED.test(kind) ? MELT : ''}`)
+      .replace('#include <map_fragment>', `float rough = 0.7, glow = 0.0, relief = 0.0; { ${PAINT[kind]}
         diffuseColor.rgb = c * mix(0.42, 1.0, vPaint.r) * uShade; }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * glow;');
@@ -247,31 +282,35 @@ void main() { vRest = position * ${UNIT}; vRestN = normal; vPaint = color;`);
   return m;
 }
 
-const SCALE_X = [[0.5, 1], [0.85, 1.05], [0.95, 1.04], [1.08, 0.84], [1.2, 0.88], [1.36, 0.92], [1.5, 0.93], [1.6, 1]], SCALE_Z = [[0.5, 1], [0.85, 1.03], [0.95, 1.03], [1.08, 0.88], [1.25, 0.9], [1.4, 0.92], [1.6, 1]];
-const curve = (rows: number[][], y: number) => { const i = rows.findIndex(r => r[0] > y); return i < 0 ? 1 : i === 0 ? rows[0][1] : THREE.MathUtils.mapLinear(y, rows[i - 1][0], rows[i][0], rows[i - 1][1], rows[i][1]); };
-const cuts = new WeakMap<THREE.BufferGeometry, Map<number, THREE.BufferGeometry>>();
-const RESHAPED = new Set(['Haut', 'Bas', 'Chaussettes', 'Sangles', 'Banane', 'Dossard']);
+const cuts = new WeakMap<THREE.BufferGeometry, Map<string, THREE.BufferGeometry>>();
+const MOULDED = /^(Haut|Bas|Chaussettes|Sangles|Banane|Dossard|Echarpe|Sac)$/, SKIN = /^(Head|HeadFemme|HeadEnfant|Arms|Legs|BeardMoustache|BeardBarbe)$/;
 
-/** Ajuste une pièce : silhouette féminine tirée du même volume, ceinture resserrée sur un haut près du corps. */
+/** Ajuste une pièce au gabarit ; la ceinture se resserre sur un haut près du corps. */
 export function reshape(g: THREE.BufferGeometry, kind: string, part: string, l: Look) {
-  const woman = l.body && (RESHAPED.has(kind) || part === 'Arms' || part === 'Legs' || part === 'Head' && kind === 'Peau') ? 1 : 0, tight = l.top > 1 && (kind === 'Banane' || kind === 'Sangles' || kind === 'Dossard') ? 2 : 0, key = woman + tight;
-  if (!key) return g;
-  const known = cuts.get(g) ?? cuts.set(g, new Map()).get(g)!;
+  const b = buildOf(l), tight = l.top > 1 && (kind === 'Banane' || kind === 'Sangles' || kind === 'Dossard'), face = SKIN.test(part) && !/^(Arms|Legs)$/.test(part);
+  const body = (b.woman || b.child || b.fat || b.brawn || b.thin) && (MOULDED.test(kind) || SKIN.test(part) && kind !== 'Oeil');
+  if (!body && !tight) return g;
+  const known = cuts.get(g) ?? cuts.set(g, new Map()).get(g)!, key = `${body ? `${b.height} ${b.weight}` : ''}${tight}`;
   let out = known.get(key);
-  if (out) return out;
-  out = g.clone(); known.set(key, out);
-  const p = out.attributes.position, c = out.attributes.color, { smoothstep: ss, lerp } = THREE.MathUtils;
+  if (out) { known.delete(key); known.set(key, out); return out; }
+  // tout est partagé avec la pièce d'origine, sauf la place et l'orientation des points
+  out = new THREE.BufferGeometry(); out.setIndex(g.index); for (const k in g.attributes) out.setAttribute(k, g.attributes[k]); inherit(out, g);
+  const p = g.attributes.position, n = g.attributes.normal, c = g.attributes.color, q = p.clone() as THREE.BufferAttribute, m = n.clone() as THREE.BufferAttribute;
+  const at = (x: number, y: number, z: number, arm: number, to: number[]) => {
+    if (tight) { const k = kind === 'Dossard' ? 0.91 : THREE.MathUtils.lerp(0.88, 1, THREE.MathUtils.smoothstep(y, 1.12, 1.3)); if (z < 0.17 || kind === 'Dossard') { x *= k; z *= k; } else z -= 0.018; }
+    if (!body) { to[0] = x; to[1] = y; to[2] = z; } else if (kind === 'Sac') { to[0] = x; to[1] = y; to[2] = z + backing(b); } else mould(b, x, y, z, arm, face, to);
+  };
+  const E = 0.004, o = [0, 0, 0], X = [0, 0, 0], Y = [0, 0, 0], Z = [0, 0, 0], N = new THREE.Vector3(), M = new THREE.Matrix3();
   for (let i = 0; i < p.count; i++) {
-    let x = p.getX(i) * UNIT, z = p.getZ(i) * UNIT;
-    const y = p.getY(i) * UNIT, arm = c.getY(i), s = Math.sign(x) || 1, leg = 1 - ss(y, 0.8, 0.95);
-    if (tight) { const k = kind === 'Dossard' ? 0.91 : lerp(0.88, 1, ss(y, 1.12, 1.3)); if (z < 0.17 || kind === 'Dossard') { x *= k; z *= k; } else z -= 0.018; }
-    if (part === 'Head') { if (y < 1.7) { x *= lerp(0.88, 1, ss(y, 1.62, 1.7)); z *= lerp(0.95, 1, ss(y, 1.62, 1.7)); } }
-    else if (woman) {
-      const bust = 0.03 * Math.exp(-(((Math.abs(x) - 0.078) / 0.058) ** 2) - ((y - 1.325) / 0.062) ** 2) * ss(z, 0, 0.08);
-      const tx = lerp(x * curve(SCALE_X, y), s * 0.12 + (x - s * 0.12) * 0.92, leg), tz = lerp(z * curve(SCALE_Z, y) + bust, z * 0.92, leg);
-      x = lerp(tx, s * 0.18 + (x - s * 0.19) * 0.86, arm); z = lerp(tz, z * 0.86, arm);
-    }
-    p.setX(i, Math.round(x / UNIT)); p.setZ(i, Math.round(z / UNIT));
+    const x = p.getX(i) * UNIT, y = p.getY(i) * UNIT, z = p.getZ(i) * UNIT, arm = face ? 0 : c.getY(i);
+    at(x, y, z, arm, o); at(x + E, y, z, arm, X); at(x, y + E, z, arm, Y); at(x, y, z + E, arm, Z);
+    // l'orientation suit la déformation
+    M.set(X[0] - o[0], Y[0] - o[0], Z[0] - o[0], X[1] - o[1], Y[1] - o[1], Z[1] - o[1], X[2] - o[2], Y[2] - o[2], Z[2] - o[2]).invert().transpose();
+    N.set(n.getX(i), n.getY(i), n.getZ(i)); const flat = N.lengthSq(); N.applyMatrix3(M).normalize(); if (flat > 0 && N.lengthSq() > 0.5) m.setXYZ(i, N.x, N.y, N.z);
+    q.setXYZ(i, Math.round(o[0] / UNIT), Math.round(o[1] / UNIT), Math.round(o[2] / UNIT));
   }
+  out.setAttribute('position', q); out.setAttribute('normal', m); known.set(key, out);
+  // les gabarits croisés sur les pistes ne s'accumulent pas
+  if (known.size > 6) { const [old, gone] = known.entries().next().value!; known.delete(old); void gone; }
   return out;
 }

@@ -78,7 +78,7 @@ export class Tow {
     const near = 1 - ss(eta, 0.12, 0.62);
     if (near <= 0) return;
     this.cable();
-    const hand = this.a.set(this.top.x, avatar.root.position.y + 1.28, this.top.z);
+    const hand = this.a.set(this.top.x, avatar.root.position.y + 1.28 * avatar.tall, this.top.z);
     avatar.reach(0, hand, near);
   }
 
@@ -94,12 +94,12 @@ export class Tow {
     // la main tire la perche vers l'avant droit, la rondelle se dégage puis tout est tenu à bout de bras
     const out = ss(this.letting, 0.06, 0.4);
     if (out > 0) {
-      this.b.set(-0.36, lerp(0.85, 1.02, ss(this.letting, 0.35, Tow.LET)), lerp(0.3, 0.55, ss(this.letting, 0.3, Tow.LET))).applyQuaternion(avatar.root.quaternion).add(avatar.root.position);
+      this.b.set(-0.36, lerp(0.85, 1.02, ss(this.letting, 0.35, Tow.LET)), lerp(0.3, 0.55, ss(this.letting, 0.3, Tow.LET))).multiplyScalar(avatar.tall).applyQuaternion(avatar.root.quaternion).add(avatar.root.position);
       this.hook.lerp(this.b, out);
       this.hook.addScaledVector(this.a.set(-0.12, -0.1, 0.12).applyQuaternion(avatar.root.quaternion), Math.sin(Math.PI * out));
     }
     const up = this.a.copy(this.top).sub(this.hook).normalize();
-    const grip = lerp(lerp(clamp(avatar.root.position.y + 1.28 - this.hook.y, 0.3, 1.2), 0.6, k), 0.2, out);
+    const grip = lerp(lerp(clamp(avatar.root.position.y + 1.28 * avatar.tall - this.hook.y, 0.3, 1.2), 0.6, k), 0.2, out);
     avatar.reach(0, up.multiplyScalar(grip).add(this.hook));
   }
 
@@ -108,7 +108,7 @@ export class Tow {
   /** Main qui s'ouvre et retombe juste après le lâcher. */
   follow(avatar: Avatar) {
     const w = 1 - ss(this.free, 0.05, 0.45);
-    if (w > 0) avatar.reach(0, this.a.set(-0.4, 1.18 - this.free * 0.5, 0.58).applyQuaternion(avatar.root.quaternion).add(avatar.root.position), w);
+    if (w > 0) avatar.reach(0, this.a.set(-0.4, 1.18 - this.free * 0.5, 0.58).multiplyScalar(avatar.tall).applyQuaternion(avatar.root.quaternion).add(avatar.root.position), w);
   }
 
   /** Perche vide : le ressort la rappelle en cliquetant, puis elle se balance sous le câble qui l'emporte. */

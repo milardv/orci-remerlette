@@ -137,7 +137,7 @@ def limb(f, s, t0, t1, r0, r1, z0=0, z1=0, flat=1):
 
 
 # ------------------------------------------------------------------ anatomie
-def arms(f, fat=0):
+def arms_(f, fat=0):
     out = None
     for s, _ in SIDES:
         d = join(limb(f, s, -0.01, 0.06, 0.063 + fat, 0.058 + fat), limb(f, s, 0.06, 0.28, 0.05 + fat, 0.04 + fat), limb(f, s, 0.12, 0.19, 0.046 + fat, 0.044 + fat, 0.012, 0.012),
@@ -146,13 +146,13 @@ def arms(f, fat=0):
     return out
 
 
-def torso(f, fat=0):
+def torso_(f, fat=0):
     d = join(ball(f, (0, 0.965, -0.01), (0.172 + fat, 0.125, 0.12 + fat)), ball(f, (0, 1.12, 0.004), (0.142 + fat, 0.19, 0.1 + fat)),
              ball(f, (0, 1.32, -0.006), (0.165 + fat, 0.2, 0.122 + fat)), k=0.09)
     for s in (-1, 1):
         d = join(d, ball(f, (s * 0.076, 1.375, 0.076), (0.085 + fat, 0.062, 0.046 + fat)), k=0.03)
         d = join(d, ball(f, (s * 0.11, 1.3, -0.055), (0.072 + fat, 0.15, 0.062 + fat)), k=0.04)
-        d = join(d, ball(f, (s * 0.072, 0.93, -0.066), (0.092 + fat, 0.1, 0.082 + fat)), k=0.03)
+        d = join(d, ball(f, (s * 0.072, 0.93, -0.058), (0.092 + fat, 0.105, 0.076 + fat)), k=0.03)
         d = join(d, rod(f, (s * 0.03, 1.555, -0.025), (s * 0.17, 1.495, -0.008), 0.045 + fat, 0.05 + fat), k=0.05)
     return d
 
@@ -160,7 +160,7 @@ def torso(f, fat=0):
 def neck(f, fat=0): return rod(f, (0, 1.46, -0.03), (0, 1.63, 0), 0.062 + fat, 0.056 + fat)
 
 
-def legs(f, fat=0):
+def legs_(f, fat=0):
     out = None
     for s in (-1, 1):
         x = s * LEG
@@ -168,23 +168,6 @@ def legs(f, fat=0):
                  rod(f, (x, 0.42, -0.018), (x, 0.32, -0.02), 0.056 + fat, 0.054 + fat), rod(f, (x, 0.5, 0), (x, 0.12, -0.005), 0.05 + fat, 0.038 + fat), k=0.04)
         out = d if out is None else np.minimum(out, d)
     return out
-
-
-def skull(f):
-    d = join(ball(f, (0, 1.748, -0.014), (0.076, 0.098, 0.098)), ball(f, (0, 1.672, 0.026), (0.058, 0.072, 0.066)), k=0.045)
-    d = join(d, rod(f, (-0.012, 1.612, 0.069), (0.012, 1.612, 0.069), 0.02), k=0.03)
-    d = join(d, rod(f, (-0.034, 1.738, 0.077), (0.034, 1.738, 0.077), 0.0125), k=0.022)
-    for s in (-1, 1):
-        d = join(d, ball(f, (s * 0.041, 1.69, 0.055), 0.026), k=0.03)
-        d = join(d, rod(f, (s * 0.05, 1.65, 0.0), (s * 0.03, 1.614, 0.05), 0.02), k=0.03)
-        d = cut(d, ball(f, (s * 0.0315, 1.721, 0.1), (0.021, 0.0125, 0.02)), k=0.012)
-        d = join(d, ball(f, (s * 0.079, 1.703, -0.01), (0.009, 0.031, 0.019)), k=0.008)
-        d = cut(d, ball(f, (s * 0.09, 1.706, -0.004), (0.006, 0.018, 0.01)), k=0.006)
-    d = join(d, rod(f, (0, 1.733, 0.083), (0, 1.692, 0.108), 0.0075, 0.0115), k=0.012)
-    d = join(d, rod(f, (-0.011, 1.686, 0.093), (0.011, 1.686, 0.093), 0.009), k=0.008)
-    d = join(d, ball(f, (0, 1.655, 0.082), (0.024, 0.0072, 0.0125)), k=0.006)
-    d = join(d, ball(f, (0, 1.643, 0.079), (0.021, 0.0075, 0.0125)), k=0.006)
-    return cut(d, ball(f, (0, 1.6495, 0.096), (0.024, 0.0018, 0.012)), k=0.004)
 
 
 def fist(f, s, fat=0):
@@ -255,6 +238,134 @@ def lathe(rings, segments, center, flat=1):
             t += [(a, b, b + segments), (a, b + segments, a + segments)]
     return np.array(v), np.array(t), np.ones(len(v))
 
+# ------------------------------------------------------------------ corps réels, ramenés aux articulations du jeu
+CORPS = np.load(root / 'tools/corps.npz')
+EYE, EYES = np.array([0.0349, 1.7205, 0.0693]), 1.06
+
+
+def bend(rows, v): return np.interp(v, *np.array(rows).T)
+
+
+def turn(a, b):
+    """Rotation qui amène la direction a sur b."""
+    a, b = a / np.linalg.norm(a), b / np.linalg.norm(b)
+    c = np.cross(a, b); k = np.array([[0, -c[2], c[1]], [c[2], 0, -c[0]], [-c[1], c[0], 0]])
+    return np.eye(3) + k + k @ k / (1 + a @ b)
+
+
+def chain(v, joints, targets, soft, thick):
+    """Suit une chaîne d'articulations d'une pose à l'autre, en fondant les rotations aux jointures."""
+    out, weight = 0, 0
+    joints, targets = np.array(joints, float), np.array(targets, float)
+    ends = []
+    for i in range(len(joints) - 1):
+        d, e = joints[i + 1] - joints[i], targets[i + 1] - targets[i]
+        u, long = d / np.linalg.norm(d), np.linalg.norm(e) / np.linalg.norm(d)
+        q = v - joints[i]; t = (q @ u)[:, None]
+        w = (q - t * u) * thick + t * u * long
+        ends.append((w @ turn(d, e).T + targets[i], (t[:, 0] - np.linalg.norm(d))))
+    out = ends[0][0]
+    for i in range(1, len(ends)):
+        k = ss(ends[i - 1][1], -soft, soft)[:, None]
+        out = out * (1 - k) + ends[i][0] * k
+    return out
+
+
+def posed(key):
+    """Corps du paquet dans la pose de modelage : bras écartés de OPEN, jambes droites."""
+    v, eye = CORPS[key].astype(float), CORPS[key + '_oeil'].astype(float)
+    low = eye[1] - 1.5737
+    y, x, z = v[:, 1] - low, np.abs(v[:, 0]), v[:, 2]
+    side = np.where(v[:, 0] < 0, -1.0, 1.0)
+    p = np.stack([x, y, z], 1)
+    head = (p - eye - [0, -low, 0]) * EYES + EYE
+    # la tête garde le milieu du visage
+    head[:, 0] = x * EYES
+    trunk = np.stack([x * bend([(0.8, 1.12), (1.3, 1.1), (1.42, 1.06)], y),
+                      bend([(0, 0.12), (0.86, 0.955), (1.3, 1.402), (1.36, 1.468), (1.41, 1.532), (1.4655, 1.606), (1.7, 1.854)], y),
+                      (z - bend([(0.8, 0.018), (1.15, 0.03), (1.35, 0.006), (1.4, 0.012), (1.4655, 0.04), (1.6, 0.0585)], y)) * 1.08 + bend([(0.8, -0.012), (1.2, 0.002), (1.4, -0.012), (1.5, -0.012)], y)], 1)
+    top = ss(y, 1.43, 1.475)[:, None]
+    out = trunk * (1 - top) + head * top
+    d = down(1); o = shoulder(1)
+    if key == 'homme': arm = [(0.168, 1.345, -0.008), (0.284, 1.1, -0.006), (0.362, 0.885, 0.056)]
+    else: arm = [(0.152, 1.345, -0.01), (0.226, 1.12, -0.029), (0.318, 0.925, 0.012)]
+    limbs = chain(p, arm, [o, o + d * 0.3, o + d * 0.555], 0.05, 1.08)
+    a = np.array(arm[0]); u = np.array(arm[1]) - a; u /= np.linalg.norm(u)
+    reach = (p - a) @ u
+    share = ss(reach, -0.03, 0.075) * ss(x - bend([(0.86, 0.245), (1.0, 0.205), (1.15, 0.17), (1.25, 0.155), (1.35, 0.13)], y), -0.02, 0.02)
+    hand = (y < 1.0) & (y > 0.6) & (x > 0.245)
+    # mollets et cuisses ne suivent pas le bras
+    share = np.where(hand, 1, share * (y > 0.6))[:, None]
+    out = out * (1 - share) + limbs * share
+    leg = [(0.085, 0.86, 0.02), (0.13, 0.48, -0.008), (0.171, 0.09, -0.056)] if key == 'homme' else [(0.082, 0.86, 0.006), (0.106, 0.48, -0.01), (0.123, 0.09, -0.04)]
+    legs_ = chain(p, leg, [(0.106, 0.955, -0.004), (LEG, 0.53, 0.004), (LEG, 0.1, -0.004)], 0.06, 1.08)
+    legs_[:, 0] = np.maximum(legs_[:, 0], 0.003)
+    share = (ss(0.86 - y, 0, 0.14) * (1 - share[:, 0]))[:, None]
+    out = out * (1 - share) + legs_ * share
+    out[:, 0] *= side
+    return out
+
+
+BODY = {k: posed(k) for k in ('homme', 'femme')}
+
+
+def child(v):
+    """Visage d'enfant tiré du visage féminin : grands yeux, nez court, joues rondes, menton menu."""
+    x, y, z, side = np.abs(v[:, 0]), v[:, 1] - EYE[1], v[:, 2], np.sign(v[:, 0])
+    face = ss(z, 0.0, 0.05)
+    # le bas du visage remonte, sans toucher au cou ni aux épaules
+    hold = ss(y, -0.2, -0.125)
+    ny = y - np.minimum(y, 0) * 0.15 * hold
+    nz = z + (0.007 * np.exp(-((y - 0.05) / 0.035) ** 2) - 0.004 * np.exp(-(x / 0.03) ** 2 - ((y - 0.012) / 0.014) ** 2)) * face
+    nose = np.exp(-(x / 0.019) ** 2 - ((y + 0.036) / 0.021) ** 2) * face
+    nz = nz - nose * np.maximum(z - 0.09, 0) * 0.3
+    ny = ny + nose * 0.004
+    jaw = ss(-y, 0.05, 0.1) * hold
+    nx = x * (1 - 0.1 * jaw) * (1 - 0.17 * np.exp(-(x / 0.024) ** 2 - ((y + 0.04) / 0.02) ** 2) * face)
+    cheek = np.exp(-((x - 0.045) / 0.024) ** 2 - ((y + 0.05) / 0.026) ** 2) * face
+    nx, nz = nx + 0.0045 * cheek, nz + 0.0045 * cheek
+    e = np.exp(-(((x - EYE[0]) / 0.021) ** 2 + (y / 0.017) ** 2) ** 1.5) * face
+    nx, ny = nx + (x - EYE[0]) * 0.17 * e, ny + y * 0.22 * e
+    neck_ = ss(-y, 0.09, 0.13) * ss(y, -0.21, -0.16)
+    nx = nx * (1 - 0.1 * neck_)
+    return np.stack([nx * side, ny + EYE[1], nz], 1)
+
+
+def level(points, faces, step=0.004, band=22):
+    """Distance signée à un maillage fermé."""
+    grid = openvdb.FloatGrid.createLevelSetFromPolygons(np.asarray(points / step, np.float32), triangles=np.asarray(faces, np.uint32), halfWidth=band)
+    lo, hi = [np.array(b) for b in grid.evalActiveVoxelBoundingBox()]
+    values = np.zeros(hi - lo + 1, np.float32); grid.copyToArray(values, ijk=tuple(int(a) for a in lo))
+    box = Field.__new__(Field); box.lo, box.step = lo * step, step
+    def run(f):
+        p = np.stack([np.ravel(f.x), np.ravel(f.y), np.ravel(f.z)], 1)
+        inside = np.all((p > box.lo) & (p < box.lo + (np.array(values.shape) - 1) * step), 1)
+        out = np.full(len(p), band * step, np.float32)
+        out[inside] = trilinear(values, box, p[inside]) * step
+        return out.reshape(f.x.shape)
+    return run
+
+
+HEADS = {'homme': BODY['homme'], 'femme': BODY['femme'], 'enfant': child(BODY['femme'])}
+flesh = level(BODY['homme'], CORPS['homme_t'])
+SKULLS = [level(HEADS[k], CORPS[('femme' if k == 'enfant' else k) + '_t'], 0.003) for k in HEADS]
+
+
+def near(d, rough, slack): return np.maximum(d, rough - slack)
+def arms(f, fat=0): return near(flesh(f) - fat, arms_(f, fat), 0.03)
+def torso(f, fat=0):
+    # bassin lissé
+    k = ss(1.0 - f.y, 0, 0.09)
+    return mix(near(flesh(f) - fat, torso_(f, fat), 0.05), torso_(f, fat), k)
+def legs(f, fat=0):
+    k = ss(f.y, 0.7, 0.84)
+    return mix(near(flesh(f) - fat, legs_(f, fat), 0.05), legs_(f, fat), k)
+def skull(f):
+    """Volume commun aux trois têtes : coiffures et couvre-chefs vont à toutes."""
+    d = SKULLS[0](f)
+    for s in SKULLS[1:]: d = np.minimum(d, s(f))
+    return d
+
 
 # ------------------------------------------------------------------ liaison au squelette
 def pack_weights(n, table):
@@ -292,12 +403,12 @@ def fold(v, share):
     return out
 
 
-def bind_top(body, sleeve, skirt=True):
+def bind_top(body, sleeve, skirt=True, pull=1):
     """Haut du corps : bassin, buste, bras ; les pans suivent les cuisses."""
     def run(v):
         f, n = at(v), len(v)
         share = ss(body(f) - sleeve(f), -0.035, 0.045)
-        share = np.maximum(share, 0)
+        share = np.maximum(share, 0) * pull
         t = np.where(v[:, 0] > 0, along(f, 1), along(f, -1))
         low = ss(t, ARM - 0.055, ARM + 0.055)
         side = ss(v[:, 0], -0.09, 0.09)
@@ -352,24 +463,97 @@ def single(name, material, shape, lo, hi, step, faces, bone, tint=None):
 
 
 # ================================================================== corps
-def eyes(f): return np.minimum(ball(f, (0.0315, 1.7205, 0.0785), (0.0135, 0.0125, 0.0125)), ball(f, (-0.0315, 1.7205, 0.0785), (0.0135, 0.0125, 0.0125)))
-def face_zones(f):
-    lips = ss(0.03 - np.abs(f.x) - 6 * np.abs(f.y - 1.649) * 0.45, 0.0, 0.012) * ss(f.z, 0.078, 0.084) * ss(0.0135 - np.abs(f.y - 1.649), 0, 0.004)
-    arch = 1.7435 - 0.16 * np.abs(np.abs(f.x) - 0.033)
-    brows = ss(0.0052 - np.abs(f.y - arch), 0, 0.003) * ss(0.024 - np.abs(np.abs(f.x) - 0.034), 0, 0.006) * ss(f.z, 0.06, 0.07)
-    return lips, brows
-def head(f): return join(skull(f), neck(f), k=0.03)
 def bind_head(v):
     k = ss(v[:, 1], 1.52, 1.64)
     return v, pack_weights(len(v), {'Spine': 1 - k, 'Helmet': k}), np.zeros(len(v))
-part('Head', 'Peau', surface(head, (-0.12, 1.47, -0.16), (0.12, 1.88, 0.15), 0.0042, 9000), bind_head, face_zones)
-single('Head', 'Oeil', eyes, (-0.06, 1.7, 0.06), (0.06, 1.74, 0.1), 0.0025, 700, 'Helmet',
-       lambda f: (ss(0.0068 - np.hypot(np.abs(f.x) - 0.0305, f.y - 1.7205), 0, 0.001), ss(0.0032 - np.hypot(np.abs(f.x) - 0.0305, f.y - 1.7205), 0, 0.001)))
+
+
+def crop(v, t, keep):
+    """Garde les triangles dont un sommet au moins est retenu."""
+    t = t[keep[t].any(1)]
+    used, inverse = np.unique(t, return_inverse=True)
+    return v[used], inverse.reshape(t.shape), used
+
+
+def normals(v, t):
+    fn = np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]]); n = np.zeros_like(v)
+    for k in range(3): np.add.at(n, t[:, k], fn)
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+
+
+def sample(shape, p): return shape(at(p))
+
+
+def settle(v, shape, k):
+    """Pose des points sur une surface, à la mesure de `k`."""
+    for _ in range(4):
+        e = 0.002
+        g = np.stack([sample(shape, v + np.eye(3)[i] * e) - sample(shape, v - np.eye(3)[i] * e) for i in range(3)], 1) / (2 * e)
+        v = v - g * (sample(shape, v) * k)[:, None]
+    return v
+
+
+# bouche (hauteur, demi-largeur, lèvre du haut, lèvre du bas) et sourcils (hauteur, épaisseur, longueur), autour des yeux
+FACES = {'homme': ('Head', (-0.0752, 0.03, 0.0088, 0.0108), (0.0185, 0.0058, 0.0245)), 'femme': ('HeadFemme', (-0.0722, 0.0262, 0.0122, 0.0122), (0.0205, 0.0038, 0.0235)),
+         'enfant': ('HeadEnfant', (-0.0612, 0.0252, 0.0098, 0.0104), (0.0205, 0.0036, 0.021))}
+EYEBALL = 0.0127
+def face_zones(f, mouth, brow):
+    """Lèvres, sourcils ; le trait des cils passe par le canal des bras, libre sur une tête."""
+    x, y = np.abs(f.x), f.y - EYE[1]
+    level_, half, up, low = mouth
+    u = clamp(x / half); dy = y - level_ - 0.0012 * u ** 2
+    edge = np.where(dy > 0, up * (1 - u ** 2) ** 0.7 * (1 - 0.16 * np.exp(-(x / 0.0035) ** 2)), low * np.sqrt(1 - u ** 2))
+    lips = ss(edge - np.abs(dy), -0.0012, 0.0014) * ss(f.z, 0.055, 0.065) * (x < half)
+    height, thick, length = brow
+    w = x - EYE[0]; arch = height + 0.0022 - 9.0 * (w - 0.004) ** 2 - 0.05 * np.maximum(-w, 0)
+    along_ = np.abs(w - 0.0015) / length
+    brows = clamp(1 - np.abs(y - arch) / (thick * mix(1.15, 0.45, ss(w, -0.015, 0.024)) * 1.5)) * ss(1 - along_, 0, 0.18) * ss(f.z, 0.03, 0.045)
+    return lips, brows
+for key, (name, mouth, brow) in FACES.items():
+    v = HEADS[key].copy(); t = CORPS[('femme' if key == 'enfant' else key) + '_t'].astype(int)
+    v = settle(v, flesh, ss(1.565 - v[:, 1], 0, 0.045) * (np.abs(v[:, 0]) < 0.2) * (v[:, 1] > 1.4)) if key != 'homme' else v
+    # le fond des orbites et la bouche restent derrière l'œil et les lèvres
+    keep = (v[:, 1] > 1.5) & (np.hypot(v[:, 0], v[:, 2]) < 0.095 + ss(v[:, 1], 1.56, 1.6))
+    v, t, _ = crop(v, t, keep)
+    n = normals(v, t); shape = SKULLS[list(FACES).index(key)]
+    ao = clamp(0.3 + 0.7 * (clamp(sample(shape, v + n * 0.007) / 0.007) + clamp(sample(shape, v + n * 0.022) / 0.022) + clamp(sample(shape, v + n * 0.05) / 0.05)) / 3)
+    big = 1.17 if key == 'enfant' else 1.0
+    part(name, 'Peau', (v, t, ao), bind_head, lambda f: face_zones(f, mouth, brow))
+    # bord des paupières : au ras du globe, au-dessus surtout
+    d = np.min([np.linalg.norm(v - EYE * [s, 1, 1], axis=1) for s in (-1, 1)], 0)
+    y = v[:, 1] - EYE[1]
+    PARTS[-1]['c'][:, 1] = ss(EYEBALL * big + 0.0032 - d, 0, 0.0014) * ss(v[:, 2], 0.055, 0.07) * mix(0.35, 1.0, ss(y, -0.001, 0.003))
+    # globes : calotte avant, l'iris au pôle
+    rings, seg, cv, ct = 11, 24, [], []
+    for s in (-1, 1):
+        base = len(cv)
+        for i in range(rings + 1):
+            a = 1.45 * (i / rings) ** 0.8
+            for k in range(seg):
+                b = 2 * np.pi * k / seg
+                bulge = 1 + 0.045 * np.exp(-(a / 0.36) ** 4)
+                cv.append((s * EYE[0] + EYEBALL * np.sin(a) * np.cos(b), EYE[1] + EYEBALL * np.sin(a) * np.sin(b), EYE[2] - 0.0002 + EYEBALL * np.cos(a) * bulge))
+        for i in range(rings):
+            for k in range(seg): a, b = base + i * seg + k, base + i * seg + (k + 1) % seg; ct += [(a, a + seg, b + seg), (a, b + seg, b)]
+    cv = np.array(cv); mid = EYE * [1, 1, 1]
+    # ombre des paupières sur l'œil
+    shadow = clamp(sample(shape, cv + [0, 0.0015, 0.0045]) / 0.0035)
+    part(name, 'Oeil', ((cv - [0, EYE[1], EYE[2]]) * [1, big, big] + [0, EYE[1], EYE[2] - (big - 1) * EYEBALL * 0.8], np.array(ct), clamp(0.25 + 0.75 * shadow)), rigid('Helmet'), lambda f: (clamp(np.hypot(np.abs(f.x) - EYE[0], f.y - EYE[1]) / EYEBALL / big), 0))
 pair('Gloves', 'Gants', lambda f, s: join(fist(f, s, 0.008), tower(f, [(0.93, 0.036, 0.036, 0), (0.965, 0.045, 0.045, 0), (1.03, 0.049, 0.05, 0)], 2, s * SX), k=0.02) + 0.0016 * noise(f, 0.02, 3),
      (0.12, 0.79, -0.07), (0.28, 1.04, 0.09), 0.005, 3600, 'Hand', lambda f: (ss(f.y, 0.985, 0.99), ss(0.02 - np.abs(f.y - 0.95), 0, 0.004)))
 pair('Hands', 'Peau', lambda f, s: fist(f, s), (0.12, 0.79, -0.07), (0.28, 1.0, 0.09), 0.0045, 3000, 'Hand')
-part('Arms', 'Peau', surface(lambda f: join(arms(f), torso(f), neck(f), k=0.03), (-0.62, 0.9, -0.2), (0.62, 1.6, 0.2), 0.0085, 9000), bind_top(torso, arms, False))
-part('Legs', 'Peau', surface(lambda f: legs(f), (-0.25, 0.14, -0.13), (0.25, 1.0, 0.13), 0.0085, 5000), bind_bottom)
+def bare(keep, bind, wrist=None):
+    v = BODY['homme'].copy(); t = CORPS['homme_t'].astype(int)
+    v, t, _ = crop(v, t, keep(v)); n = normals(v, t)
+    ao = clamp(0.4 + 0.6 * (clamp(sample(flesh, v + n * 0.02) / 0.02) + clamp(sample(flesh, v + n * 0.05) / 0.05)) / 2)
+    return (v, t, ao), bind
+def shown(v):
+    """Bras jusqu'au poignet, épaules, haut du buste et cou : le reste est sous le débardeur."""
+    t = np.where(v[:, 0] > 0, along(at(v), 1), along(at(v), -1))
+    out = np.abs(v[:, 0]) - 0.13 - 0.35 * np.maximum(1.36 - v[:, 1], 0)
+    return (t < 0.545) & (v[:, 1] > 0.9) & (v[:, 1] < 1.56) & ((out > 0) | (v[:, 1] > 1.36))
+part('Arms', 'Peau', *bare(shown, bind_top(torso, arms, False)))
+part('Legs', 'Peau', *bare(lambda v: (v[:, 1] < 0.72) & (v[:, 1] > 0.16) & (np.abs(v[:, 0]) < 0.3), bind_bottom))
 
 # ================================================================== hauts
 def wrinkles(f, s, size=1.0):
@@ -450,12 +634,12 @@ def fitted(f):
 part('TopAjuste', 'Haut', surface(fitted, (-0.62, 0.88, -0.2), (0.62, 1.64, 0.2), 0.008, 13000), bind_top(fitted_body, fitted_arms), lambda f: (ss(f.y, 1.53, 1.54) * ss(0.12 - np.abs(f.x), 0, 0.02), 0))
 
 def tank(f):
-    d = torso(f, 0.011) - 0.35 * torso_folds(f)
-    d = np.maximum(join(d, tower(f, [(0.86, 0.186, 0.143, -0.008), (1.02, 0.176, 0.135, -0.004)], 2.2), k=0.03), 0.865 - f.y)
+    d = torso(f, 0.011 + 0.007 * ss(1.02 - f.y, 0, 0.08)) - 0.35 * torso_folds(f)
+    d = np.maximum(join(d, tower(f, [(0.86, 0.186, 0.143, -0.008), (1.02, 0.176, 0.135, -0.004)], 2.2), k=0.03), 0.875 + 0.045 * ss(f.z, -0.06, 0.08) - f.y)
     for s in (-1, 1): d = cut(d, ball(f, (s * 0.215, 1.44, 0), (0.085, 0.14, 0.2)), k=0.006)
     d = cut(d, ball(f, (0, 1.57, 0.07), (0.088, 0.15, 0.12)), k=0.006)
     return cut(d, ball(f, (0, 1.6, -0.08), (0.088, 0.09, 0.1)), k=0.006)
-part('TopDebardeur', 'Haut', surface(tank, (-0.24, 0.85, -0.2), (0.24, 1.6, 0.18), 0.0075, 7000), bind_top(torso, arms, False))
+part('TopDebardeur', 'Haut', surface(tank, (-0.24, 0.85, -0.2), (0.24, 1.6, 0.18), 0.0075, 7000), bind_top(torso, arms, False, 0.3))
 
 # ================================================================== bas
 def trousers(f):
@@ -488,57 +672,66 @@ def shorts(f):
         d = d - 0.006 * ridge(np.arctan2(f.x - s * LEG, f.z) * 4 + noise(f, 0.1, 15) * 2) * ss(0.85 - f.y, 0, 0.2)
         out = join(out, d, k=0.03)
     out = cut(out, brick(f, (0, 0.5, 0), (0.016, 0.62, 0.5), 0.004), k=0.02)
-    out = np.maximum(out, 0.6 - f.y)
+    # la cuisse reste dessous
+    out = np.maximum(join(out, np.maximum(legs(f, 0.02), f.y - 0.98), k=0.02), 0.6 - f.y)
     # le bas est creux autour des cuisses
     return cut(out, np.maximum(legs(f, 0.011), f.y - 0.645), k=0.004)
 part('BasShort', 'Bas', surface(shorts, (-0.25, 0.58, -0.19), (0.25, 1.07, 0.17), 0.008, 7000), bind_bottom)
 part('Socks', 'Chaussettes', surface(lambda f: np.maximum(legs(f, 0.007 + 0.003), np.maximum(f.y - 0.45, 0.16 - f.y)) - 0.004 * ss(0.015 - np.abs(f.y - 0.435), 0, 0.005), (-0.22, 0.14, -0.1), (0.22, 0.47, 0.09), 0.0075, 2600), bind_bottom)
 
 # ================================================================== coiffures et pilosité
-def cap(f, fat): return ball(f, (0, 1.75, -0.016), (0.078 + fat, 0.1 + fat, 0.1 + fat))
-def hairline(f): return f.z * 0.85 - (f.y - 1.752) * 0.95 - 0.014
+def cap(f, fat): return ball(f, (0, 1.747, -0.0145), (0.08 + fat, 0.094 + fat, 0.1035 + fat))
+def hairline(f): return f.z * 0.85 - (f.y - 1.752) * 0.95 - 0.027 + 0.004 * noise(f, 0.02, 21)
+def roots(f):
+    """Distance au bord de l'implantation, pour l'éclaircir ; les longueurs restent pleines."""
+    return np.maximum(clamp(-hairline(f) / 0.022), np.maximum(ss(skull(f), 0.014, 0.022), ss(1.735 - f.y, 0, 0.03))), 0
+def scalp(f, fat):
+    """Cheveux plaqués au crâne, sans les oreilles."""
+    return join(cap(f, fat), np.maximum(skull(f) - fat * 0.7, 1.752 - f.y), k=0.01)
 def strands(f, k=1.0): return k * (0.0042 * ridge(np.arctan2(f.x, f.z + 0.03) * 13 + noise(f, 0.03, 8) * 2.4 + f.y * 22))
 def short_hair(f):
-    d = cap(f, 0.011) - strands(f) + 0.002 - 0.012 * ss(f.y, 1.79, 1.84) * ss(f.z, -0.05, 0.06)
-    d = np.maximum(d, np.maximum(hairline(f), 1.685 - f.y + 0.6 * np.maximum(f.z + 0.05, 0)))
-    return d
+    # court sur les côtés, du volume et des mèches désordonnées dessus
+    top = ss(f.y, 1.775, 1.83)
+    lock = noise(f, 0.03, 31) * 0.006 + 0.005 * ridge(f.x * 95 + f.z * 38 + noise(f, 0.04, 8) * 3.2)
+    d = scalp(f, 0.0065) - top * (0.011 + 0.008 * ss(f.z, -0.03, 0.07) + lock) - (1 - top) * strands(f, 0.35)
+    return np.maximum(d, np.maximum(hairline(f) - 0.012 * top * ss(f.z, 0.04, 0.09), 1.69 - f.y + 0.6 * np.maximum(f.z + 0.05, 0)))
 HAIR = ((-0.14, 1.3, -0.24), (0.14, 1.9, 0.13), 0.006)
-single('HairCourt', 'Cheveux', short_hair, (-0.12, 1.66, -0.16), (0.12, 1.89, 0.12), 0.0055, 3600, 'Helmet')
+single('HairCourt', 'Cheveux', short_hair, (-0.12, 1.66, -0.16), (0.12, 1.89, 0.12), 0.005, 4600, 'Helmet', roots)
 def long_hair(f):
-    d = np.maximum(cap(f, 0.013) - strands(f) + 0.002, hairline(f))
+    part_ = 0.005 * np.exp(-((f.x - 0.022) / 0.007) ** 2) * ss(f.y, 1.77, 1.81)
+    d = np.maximum(scalp(f, 0.014) - strands(f) + 0.002 + part_ - 0.004 * noise(f, 0.05, 32), hairline(f))
     for s in (-1, 1): d = join(d, rod(f, (s * 0.075, 1.73, 0.01), (s * 0.085, 1.58, -0.02), 0.02, 0.018) - strands(f, 0.8), k=0.03)
     back = join(ball(f, (0, 1.68, -0.075), (0.085, 0.12, 0.05)), ball(f, (0, 1.55, -0.11), (0.09, 0.13, 0.042)), ball(f, (0, 1.43, -0.155), (0.075, 0.1, 0.034)), k=0.06)
     return join(d, back - strands(f, 1.3), k=0.03)
-single('HairLong', 'Cheveux', long_hair, *HAIR, 6000, 'Helmet')
+single('HairLong', 'Cheveux', long_hair, *HAIR, 6000, 'Helmet', roots)
 def tail_hair(f):
-    d = np.maximum(cap(f, 0.009) - strands(f, 0.7) + 0.002, np.maximum(hairline(f), 1.665 - f.y + 0.5 * np.maximum(f.z + 0.05, 0)))
+    d = np.maximum(scalp(f, 0.009) - strands(f, 0.6) + 0.002, np.maximum(hairline(f), 1.665 - f.y + 0.5 * np.maximum(f.z + 0.05, 0)))
     tail = join(rod(f, (0, 1.72, -0.115), (0, 1.66, -0.165), 0.021, 0.03), rod(f, (0, 1.66, -0.165), (0.01, 1.48, -0.185), 0.032, 0.026), rod(f, (0.01, 1.48, -0.185), (0.02, 1.37, -0.17), 0.026, 0.006), k=0.03)
     return join(d, tail - 0.005 * ridge(np.arctan2(f.x, f.z + 0.17) * 5 + noise(f, 0.05, 2) * 2), k=0.012)
-single('HairQueue', 'Cheveux', tail_hair, *HAIR, 5200, 'Helmet')
+single('HairQueue', 'Cheveux', tail_hair, *HAIR, 5200, 'Helmet', roots)
 def mullet(f):
     back = join(ball(f, (0, 1.665, -0.082), (0.08, 0.08, 0.045)), ball(f, (0, 1.575, -0.115), (0.075, 0.07, 0.036)), k=0.04) - strands(f, 1.6)
     return join(short_hair(f) - 0.006 * ss(f.y, 1.78, 1.83), back, k=0.025)
-single('HairNuque', 'Cheveux', mullet, *HAIR, 5000, 'Helmet')
+single('HairNuque', 'Cheveux', mullet, *HAIR, 5000, 'Helmet', roots)
 def braids(f):
-    d = np.maximum(cap(f, 0.01) - strands(f, 0.7) + 0.002, np.maximum(hairline(f), 1.665 - f.y + 0.5 * np.maximum(f.z + 0.05, 0)))
+    d = np.maximum(scalp(f, 0.01) - strands(f, 0.6) + 0.002 + 0.005 * np.exp(-(f.x / 0.006) ** 2) * ss(f.y, 1.74, 1.78), np.maximum(hairline(f), 1.665 - f.y + 0.5 * np.maximum(f.z + 0.05, 0)))
     for s in (-1, 1):
         for i in range(9):
             t = i / 8
             d = join(d, ball(f, (s * (0.092 + 0.02 * np.sin(t * 2.6)), 1.655 - t * 0.27, -0.03 + 0.075 * t), (0.021 - 0.007 * t, 0.024, 0.02 - 0.006 * t)), k=0.007)
     return d
-single('HairTresses', 'Cheveux', braids, (-0.16, 1.34, -0.17), (0.16, 1.9, 0.12), 0.0055, 5600, 'Helmet')
+single('HairTresses', 'Cheveux', braids, (-0.16, 1.34, -0.17), (0.16, 1.9, 0.12), 0.0055, 5600, 'Helmet', roots)
 def moustache(f):
-    d = None
-    for s in (-1, 1):
-        a = join(rod(f, (s * 0.004, 1.671, 0.094), (s * 0.026, 1.664, 0.087), 0.0085, 0.0075), rod(f, (s * 0.026, 1.664, 0.087), (s * 0.037, 1.643, 0.074), 0.0075, 0.004), k=0.008)
-        d = a if d is None else join(d, a, k=0.004)
-    return d - 0.0018 * ridge(f.x * 260 + f.y * 60)
-single('BeardMoustache', 'Cheveux', moustache, (-0.06, 1.62, 0.05), (0.06, 1.7, 0.12), 0.0032, 1400, 'Helmet')
+    x = np.abs(f.x); line = 1.6645 - 0.55 * np.maximum(x - 0.02, 0) - 6 * np.maximum(x - 0.02, 0) ** 2
+    d = np.maximum(np.maximum(skull(f) - 0.0062 * ss(0.04 - x, 0, 0.014), np.abs(f.y - line) - 0.0085 + 0.1 * np.maximum(x - 0.012, 0)), np.maximum(x - 0.039, 0.05 - f.z))
+    return d - 0.001 * ridge(f.x * 260 + f.y * 60)
+single('BeardMoustache', 'Cheveux', moustache, (-0.06, 1.62, 0.05), (0.06, 1.7, 0.12), 0.0032, 1400, 'Helmet', lambda f: (1, 0))
 def beard(f):
-    d = np.maximum(skull(f) - 0.011 - 0.003 * noise(f, 0.012, 7), f.y - 1.668 - 0.55 * np.maximum(np.abs(f.x) - 0.035, 0) * 1.6)
-    d = cut(np.maximum(d, -0.012 - f.z), ball(f, (0, 1.65, 0.1), (0.027, 0.0135, 0.03)), k=0.006)
+    # la ligne des joues remonte vers les pattes
+    d = np.maximum(skull(f) - 0.0085 - 0.0045 * ss(1.632 - f.y, 0, 0.03) - 0.002 * noise(f, 0.012, 7), f.y - 1.652 - 0.62 * np.maximum(0.066 - f.z, 0))
+    d = cut(np.maximum(d, -0.004 - f.z), ball(f, (0, 1.6455, 0.1), (0.028, 0.0125, 0.03)), k=0.006)
     return join(np.maximum(d, 1.585 - f.y), moustache(f), k=0.006)
-single('BeardBarbe', 'Cheveux', beard, (-0.09, 1.57, -0.03), (0.09, 1.74, 0.13), 0.0045, 3000, 'Helmet')
+single('BeardBarbe', 'Cheveux', beard, (-0.09, 1.57, -0.03), (0.09, 1.74, 0.13), 0.0045, 3000, 'Helmet', lambda f: (np.maximum(clamp((skull(f) - 0.004) / 0.008), 0.25), 0))
 
 # ================================================================== couvre-chefs, lunettes
 def shell(f, fat): return ball(f, (0, 1.757, -0.012), (0.107 + fat, 0.12 + fat, 0.131 + fat))
