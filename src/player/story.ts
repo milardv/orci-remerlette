@@ -31,14 +31,14 @@ export type SpotId = typeof SPOTS[number]['id'];
 export const TIERS = ['Référence', 'Bronze', 'Argent', 'Or', 'Diamant'] as const;
 /** Temps (s) d'une descente tranquille et d'une descente à fond, cerceaux compris : les échelons s'en déduisent. */
 const PACE: Record<string, [number, number]> = {
-  'Les Vallons': [191.6, 155.4], 'Les Pépés': [124.1, 99], Sirènes: [205.4, 141.1], 'Py-Marty': [63.7, 52.3], Chardonnets: [157.8, 135.7], Méollion: [111.9, 101], 'Chemin des Lacs': [36.4, 31.5], 'Les Crêtes': [47.8, 38.3],
-  'Le Goulet': [69.4, 52.7], 'Les Bouquetins': [143.3, 101.3], 'Les Clots': [53.7, 44.3], 'Les Portettes': [37.4, 32.9], 'Les Provençaux': [51.5, 44.3], 'Schusseis 2': [13.5, 12.8], 'Les Gendarmes': [97.9, 77.1],
-  'Rocher blanc': [32.5, 29.2], 'Camile Ricou': [87.5, 81], 'Les Lauzières': [105.6, 94.5], 'Botte Croze': [69.1, 59.4], Manrouse: [40.1, 35.8], Bêche: [38.7, 34.8], 'Les Hommes': [73, 56], Jartoux: [39.5, 33.4],
-  Freissinières: [178.6, 149.7], 'Les Jalabres': [110.9, 96.6], Gnourou: [72.5, 57], 'Schusseis 1': [16.6, 15.3], Marmotte: [103.6, 76.2], Lutins: [14.5, 13.8], Rocher: [18, 16.4], 'La Tranquilité': [141.6, 110.7],
-  Torrent: [15.3, 13.7], Charpenet: [62.9, 48.2], 'La Draille': [18, 16.8], 'La Tetras': [18.1, 17.2], 'La Croix du Louret': [79.4, 64.4], 'La Recula': [43.3, 35.7], 'Le Chamois': [38.5, 34.6], 'Les Champs Longs': [54.6, 49.4],
-  'Les Bois': [53.8, 45.1], Blanchon: [33, 28], 'Le Gourou': [224.1, 167.9], Favue: [21, 19.9], 'Pierre noire': [17.2, 15], 'Les Marches': [16.7, 15.6], Rochasson: [96.2, 70], Prelles: [30.6, 27.5], Baniols: [32.7, 28.1],
-  Mézelle: [71.4, 56.2], Chamois: [32, 29.9], Bartavelle: [32.4, 27.4], Sirac: [30, 27.5], 'Stade de slalom': [30.8, 25.6], 'Boardercross Alizée Baron': [40.9, 36], 'Boardercross XS': [46.7, 40.6],
-  'Les Trois Soleils': [37.1, 34.2], 'La Combe': [10.8, 10.3], Rochebrune: [9.1, 8.6], Fontainon: [60.5, 56.7], Galleron: [105.2, 94],
+  'Les Vallons': [198.7, 155.4], 'Les Pépés': [124.1, 99], Sirènes: [212.3, 156], 'Py-Marty': [67.1, 55.7], Chardonnets: [157.8, 135.7], Méollion: [112.5, 103.4], 'Chemin des Lacs': [36.4, 31.5], 'Les Crêtes': [47.8, 38.3],
+  'Le Goulet': [69.6, 52.8], 'Les Bouquetins': [147.2, 112.4], 'Les Clots': [60.2, 48.7], 'Les Portettes': [37.4, 34.8], 'Les Provençaux': [51.7, 44.3], 'Schusseis 2': [13.5, 12.8], 'Les Gendarmes': [97.9, 77.1],
+  'Rocher blanc': [38.2, 32.1], 'Camile Ricou': [89.1, 82.9], 'Les Lauzières': [106, 98.6], 'Botte Croze': [82.8, 65.2], Manrouse: [40.6, 36.3], Bêche: [38.7, 34.8], 'Les Hommes': [74.4, 56], Jartoux: [39.5, 36.7],
+  Freissinières: [184.3, 151.8], 'Les Jalabres': [115.2, 96.6], Gnourou: [72.5, 57], 'Schusseis 1': [16.8, 15.3], Marmotte: [109.3, 82.9], Lutins: [14.5, 13.8], Rocher: [18, 16.4], 'La Tranquilité': [142, 111.2],
+  Torrent: [15.3, 13.7], Charpenet: [65.4, 49.6], 'La Draille': [18, 16.8], 'La Tetras': [18.1, 17.2], 'La Croix du Louret': [79.4, 66.5], 'La Recula': [44, 40.9], 'Le Chamois': [38.5, 35.8], 'Les Champs Longs': [54.6, 49.4],
+  'Les Bois': [53.8, 45.1], Blanchon: [33, 28], 'Le Gourou': [253, 184.7], Favue: [21, 19.9], 'Pierre noire': [17.2, 15], 'Les Marches': [16.9, 15.6], Rochasson: [102.8, 73.8], Prelles: [31.4, 27.5], Baniols: [32.7, 28.1],
+  Mézelle: [78.5, 61.8], Chamois: [32, 29.9], Bartavelle: [32.4, 27.4], Sirac: [30, 27.5], 'Stade de slalom': [31.1, 26], 'Boardercross Alizée Baron': [41.3, 36], 'Boardercross XS': [46.7, 40.6],
+  'Les Trois Soleils': [38.3, 34.2], 'La Combe': [10.8, 10.3], Rochebrune: [9.1, 8.6], Fontainon: [61.1, 56.7], Galleron: [105.2, 94],
 };
 const round = (s: number) => s < 60 ? Math.round(s * 2) / 2 : Math.round(s), made = new Map<string, number[]>();
 /** Les cinq temps à battre d'une piste. */

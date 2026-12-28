@@ -56,7 +56,7 @@ export class TrialBoard {
   }
 
   lost(why: Loss) {
-    const box = $('trial'); box.classList.add('lost'); $('trial-away').classList.remove('show'); put($('trial-note'), why === 'hoop' ? 'Cerceau manqué' : 'Trop longtemps hors de la piste');
+    const box = $('trial'); box.classList.add('lost'); $('trial-away').classList.remove('show'); put($('trial-note'), why === 'low' ? 'Trop bas : décolle sur la bosse' : why === 'hoop' ? 'Cerceau manqué' : 'Trop longtemps hors de la piste');
   }
 
   done(name: string, r: Result) {
@@ -84,5 +84,5 @@ export function chronoPage(story: Story, tint: (run: string) => string, race: (r
     const open = !story.on || story.state(r) > 0, b = el('button', 'lap') as HTMLButtonElement, best = story.best(r), gems = el('span', 'gems'); b.type = 'button'; b.disabled = !open; b.style.setProperty('--c', tint(r)); gems.innerHTML = gemRow(story.tier(r));
     b.append(el('b', '', r), el('strong', '', best ? chrono(best) : ''), gems, el('small', '', open ? story.tier(r) === 4 ? 'Tout est décroché' : `Prochain : ${story.goal(r)}` : 'Pas encore à ton plan')); b.onclick = () => race(r); list.append(b);
   }
-  return [head, el('p', 'tale-key', 'Traverse tous les cerceaux et reste sur la piste. Ton meilleur temps devient ton fantôme.'), list];
+  return [head, el('p', 'tale-key', 'Traverse tous les cerceaux et reste sur la piste. Les cerceaux suspendus se prennent en sautant la bosse juste avant. Ton meilleur temps devient ton fantôme.'), list];
 }

@@ -3,6 +3,7 @@ import type { LiftRuntime, LiftSystem, Guest } from '../world/lifts';
 import type { SnowTracks } from '../player/tracks';
 import { Avatar } from '../player/avatar';
 import { decode } from '../player/look';
+import { rideOf } from '../player/rides';
 import type { Player } from './party';
 
 /** Couleurs de veste et de repère, dans l'ordre d'arrivée. */
@@ -81,11 +82,12 @@ export function unpack(d: DataView): Snap | null {
 }
 
 /** Attitude entre deux trames : articulations et matériel lâché. */
-export function wear(avatar: Avatar, pieces: THREE.Object3D[], a: Snap, b: Snap, k: number, loose: boolean, shift = ZERO) {
+export function wear(avatar: Avatar, pieces: THREE.Object3D[], a: Snap, b: Snap, k: number, loose: boolean, shift = ZERO, lap = false) {
   const c = k < 0.5 ? a : b;
   avatar.worn = { skis: !!(c.flags & SKIS), poles: !!(c.flags & POLES) };
   avatar.joints.forEach((bone, i) => bone.quaternion.slerpQuaternions(a.bones[i], b.bones[i], k));
   avatar.moving.forEach((bone, i) => bone.position.lerpVectors(a.places[i], b.places[i], k));
+  avatar.mount?.trim(lap);
   if (loose) pieces.forEach((g, i) => {
     const u = a.pieces[i] ?? c.pieces[i], v = b.pieces[i] ?? c.pieces[i];
     g.visible = !!(c.shown & 1 << i);
@@ -180,13 +182,14 @@ export class Friend {
     root.visible = this.present && !far;
     this.gear.visible = root.visible && !!(c.flags & LOOSE);
     if (!root.visible) return;
-    wear(avatar, this.pieces, a, b, k, this.gear.visible, shift);
+    wear(avatar, this.pieces, a, b, k, this.gear.visible, shift, !!(c.flags & RIDE) && !(c.flags & (HOOK | WAITING)));
     // ses skis marquent aussi la neige
     if (c.flags & SKIS && (this.activity === 0 || hook) && this.pos.distanceToSquared(focus) < 45 ** 2) {
       const step = this.pos.distanceTo(this.mark);
       if (step > 0.5) {
         const dx = Math.sin(this.heading), dz = Math.cos(this.heading);
-        if (step < 6) for (const side of [-0.13, 0.13]) tracks.stamp(this.pos.x + dz * side, this.pos.z - dx * side, dx, dz, 0.9, 0.06, 0.9, 0.35);
+        const { prints, wide } = rideOf(avatar.look).rig;
+        if (step < 6) for (const side of prints) tracks.stamp(this.pos.x + dz * side, this.pos.z - dx * side, dx, dz, 0.9, 0.06 + wide, 0.9, 0.35);
         this.mark.copy(this.pos);
       }
     }

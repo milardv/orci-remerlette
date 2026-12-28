@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { Loaded } from './data';
+import type { HeightField, Loaded } from './data';
+import type { Jump } from './hoops';
 import { CHALET } from './chalet';
 import { halfW } from './pistes';
 import { split } from './tiles';
@@ -190,6 +191,20 @@ export class Kickers {
     });
   }
 
+  /** Bosses et tas, pour y dresser des cerceaux. */
+  jumps(hf: HeightField): Jump[] {
+    return [...this.list, ...this.lumps].map(k => ({ x: k.x + k.dx * LIP, z: k.z + k.dz * LIP, dx: k.dx, dz: k.dz, small: !!k.small, fly: (speed, d) => {
+      const { along, up } = this.launch(k, speed, speed), t = d / along, y = (a: number) => hf.height(k.x + k.dx * (LIP + a), k.z + k.dz * (LIP + a));
+      return Math.max(0, y(0) + up * t - 4.905 * t * t - y(d));
+    } }));
+  }
+
+  /** Vitesse horizontale et verticale en quittant la lèvre. */
+  private launch(k: Kicker, speed: number, along: number) {
+    const push = k.small ? Math.min(5, 0.5 + speed * (0.1 + k.height * 0.1)) : Math.min(6.5, speed * (0.17 + k.height * 0.06));
+    return { along: Math.sqrt(Math.max(1, speed * speed - push * push)), up: Math.max(along * k.grade + push, along * k.lip + (k.small ? 1 : 1.6)) };
+  }
+
   /** Décollage au passage de la lèvre, d'autant plus haut qu'on arrive vite. */
   takeoff(from: THREE.Vector3, position: THREE.Vector3, velocity: THREE.Vector3) {
     for (const k of this.around(position.x, position.z)) {
@@ -197,9 +212,8 @@ export class Kickers {
       if (before >= LIP || a < LIP || Math.abs((position.z - k.z) * k.dx - (position.x - k.x) * k.dz) > (k.small ? 2.4 : 3)) continue;
       const along = velocity.x * k.dx + velocity.z * k.dz;
       if (along < (k.small ? 5.5 : 4.5)) return false;
-      const speed = velocity.length(), launch = k.small ? Math.min(5, 0.5 + speed * (0.1 + k.height * 0.1)) : Math.min(6.5, speed * (0.17 + k.height * 0.06));
-      velocity.setY(0).setLength(Math.sqrt(Math.max(1, speed * speed - launch * launch)));
-      velocity.y = Math.max(along * k.grade + launch, along * k.lip + (k.small ? 1 : 1.6));
+      const go = this.launch(k, velocity.length(), along);
+      velocity.setY(0).setLength(go.along).y = go.up;
       return true;
     }
     return false;

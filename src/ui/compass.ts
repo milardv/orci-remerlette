@@ -1,12 +1,12 @@
 import { TOUCH } from './touch';
-import { BASIC, FIGURES, type FigureId, type Kit, type SpinSlot as Spin, type StyleSlot as Style } from '../player/figures';
+import { BASIC, shortOf, type FigureId, type Kit, type SpinSlot as Spin, type StyleSlot as Style } from '../player/figures';
 
 const SPINS: [number, Spin][] = [[0, 'front'], [1, 'cork'], [2, 'spin'], [4, 'flip'], [6, 'spin']];
 const STYLES: [number, Style][] = [[0, 'superman'], [2, 'daffy'], [4, 'eagle'], [6, 'daffy']];
 const R = 98, r = 40;
 
 const text = (x: number, y: number, words: string[]) => words.map((w, i) => `<text x="${x.toFixed(1)}" y="${(y + (i - (words.length - 1) / 2) * 15).toFixed(1)}">${w}</text>`).join('');
-const words = (id: FigureId) => (FIGURES[id].short ?? FIGURES[id].name).split(' ');
+const words = (id: FigureId) => shortOf(id).split(' ');
 const sector = ([dir, id]: [number, Spin | Style], half: number, kit: Kit) => {
   const a = dir * Math.PI / 4, p = (d: number, k: number) => `${(Math.sin(a + d) * k).toFixed(1)} ${(-Math.cos(a + d) * k).toFixed(1)}`;
   return `<g data-id="${id}"><path d="M${p(-half, r)}L${p(-half, R)}A${R} ${R} 0 0 1 ${p(half, R)}L${p(half, r)}A${r} ${r} 0 0 0 ${p(-half, r)}Z"/>${text(Math.sin(a) * 71, -Math.cos(a) * 71, words(kit[id]))}</g>`;

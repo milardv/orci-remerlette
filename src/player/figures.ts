@@ -73,3 +73,9 @@ export const isSpin = (id: FigureId): id is Spin => id in SPINS;
 /** Figure choisie pour chaque direction. */
 export type Kit = Record<Slot, FigureId>;
 export const BASIC: Kit = { front: 'front', flip: 'flip', spin: 'spin', cork: 'cork', superman: 'superman', eagle: 'eagle', daffy: 'daffy', grab: 'grab' };
+
+let aliases: Partial<Record<Slot, string>> = {};
+/** Sur un engin, les poses tenues portent leur propre nom. */
+export const alias = (names: Partial<Record<StyleSlot, string>>) => { aliases = names; };
+export const labelOf = (id: FigureId) => aliases[FIGURES[id].slot] ?? FIGURES[id].name;
+export const shortOf = (id: FigureId) => aliases[FIGURES[id].slot] ?? FIGURES[id].short ?? FIGURES[id].name;

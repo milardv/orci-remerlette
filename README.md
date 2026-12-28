@@ -61,6 +61,7 @@ Paliers, temps à battre et suivi des descentes : `src/player/story.ts` ; écran
 Sur chacune des 60 pistes, dans les deux modes : depuis le départ de la piste, la carte 3D ou Progrès, onglet « Chronos ». R relance.
 
 - Le chrono part sur la ligne. Un cerceau manqué ou plus de 4 s hors de la piste l'arrête, la descente continue.
+- Les cerceaux varient de place, de taille et d'écart ; beaucoup suivent une bosse, et 19 sont suspendus : il faut décoller pour les atteindre.
 - Cinq échelons : référence, bronze, argent, or, diamant. Ils se déduisent de deux temps par piste (descente tranquille, descente à fond), mesurés par un pilote automatique qui passe tous les cerceaux : table `PACE` de `src/player/story.ts`.
 - Le fantôme rejoue le meilleur temps et chaque cerceau affiche l'écart. Il reste sur l'appareil (IndexedDB) ; les records suivent la sauvegarde.
 
@@ -80,6 +81,7 @@ Cerceaux : `src/world/hoops.ts` ; chrono : `src/player/trial.ts` ; fantôme : `s
 - **Perchman** : posté à l'embarquement. Après une chute ou une perche perdue près du départ, il ralentit la ligne, vient aider, puis fait passer devant (`src/world/attendant.ts`).
 - **Téléski** : le skieur attrape la perche de la main droite et garde ses deux bâtons dans la gauche. Gauche/droite pour se déplacer sur la trace, Espace pour un petit saut, E pour lâcher à l'arrivée ; sinon la perche est arrachée des mains et on perd de la vitesse. Freiner trop longtemps la fait échapper. Les skis marquent la neige (`src/player/tow.ts`).
 - **Télésiège** : E baisse la barre après l'embarquement, E la relève avant l'arrivée. Barre encore baissée au quai : la ligne s'arrête jusqu'à ce qu'elle soit relevée. Au quai, se lever avec Espace quand le repère est dans le vert : l'élan dépend du moment, trop tôt ou trop tard c'est la chute. À plusieurs sur le même siège, accélérer (F) ou arriver en haut (Tab) vaut pour tous (`src/player/tandem.ts`).
+- **Sortie de télésiège** (`src/world/exits.ts`) : au sommet, la neige est aplanie droit devant le siège, en pente douce ; on s'éloigne dans l'axe, sans tourner.
 
 ## Entre amis
 
@@ -88,6 +90,12 @@ Cerceaux : `src/world/hoops.ts` ; chrono : `src/player/trial.ts` ; fantôme : `s
 **Avec des potes** (menu ou pause) crée une partie et affiche son lien et son QR code ; ouvrir le lien fait entrer dans la partie (10 joueurs au plus). Chacun voit les autres skier, marcher, boire un verre ou prendre les remontées ; on peut partager un télésiège. Les amis apparaissent sur la mini-carte et la carte 3D, où un clic sur l'un d'eux ouvre sa fiche : **Rejoindre** amène à côté de lui, ou sur son siège s'il reste une place.
 
 Les navigateurs se parlent directement (WebRTC, `src/net/`), sans serveur de jeu ; l'annuaire public de PeerJS sert seulement à se trouver. Si le joueur qui a créé la partie s'en va, un autre prend le relais sur le même lien. Certains réseaux d'entreprise bloquent ces échanges.
+
+**Engins** (premier onglet de « Mon skieur ») : skis, snowboard, snowscoot, yooner ou airboard. Chacun a sa glisse, ses attitudes, ses poses en l'air, sa façon de prendre un télésiège, d'être porté à pied et de tomber ; amis et fantôme le montrent aussi. Réglages et attitudes : `src/player/rides.ts` ; un nouvel engin s'ajoute à la fin de la liste. Les modèles (`public/data/engins.glb`, chargés au premier choix) viennent de :
+
+```bash
+blender -b --python-exit-code 1 --python tools/engins.py
+```
 
 **Messages** : Y (ou la bulle en haut de l'écran sur téléphone, ou « Discussion » sous la mini-carte et dans le menu pause) ouvre la discussion : tout l'historique, ce que chacun est en train d'écrire, arrivées et départs. Elle reste ouverte après un envoi ; cliquer sur la neige rend les commandes sans la fermer, Échap la ferme. Fermée, une pastille compte les messages non lus. Celui qui relaie la partie transmet les 48 derniers messages aux nouveaux venus (`src/ui/crew.ts`, `src/net/party.ts`). Une bulle au-dessus du skieur montre aux autres ce qui s'écrit, lettre après lettre, puis reste quelques secondes ; des phrases toutes prêtes évitent de taper en skiant.
 
@@ -126,6 +134,8 @@ Chaque grade offre une récompense (`src/player/prizes.ts`) : tenues à motif r�
 - Succès : `src/player/feats.ts`. Un succès est un chiffre du skieur et un seuil ; chaque remontée et chaque piste nommée (120 m skiés) a le sien.
 - Figures : `src/player/figures.ts`. Une par direction du geste, à choisir dans l'écran Progrès ; `how` dit ce qui la débloque. Si le saut est trop court pour elle, la figure de base part à sa place.
 - Ralenti : `src/player/director.ts` choisit les belles figures (plus de 850 points, ou jamais réussies), ralentit le temps et enchaîne des plans dégagés, puis rend la main une demi-seconde avant la réception. Jamais en course ; se coupe dans les options graphiques.
+
+Le menu et « Progrès et persos » disent sur quel compte on joue et où vont ses progrès (`src/ui/account.ts`) : connecté et sauvegardé en ligne, hors ligne, code refusé, ou sur cet appareil seulement.
 
 ### Retrouver un perso par son nom sur n'importe quel appareil
 

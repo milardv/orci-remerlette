@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Look } from './look';
 import { material, pieces, reshape } from './wardrobe';
+import { Mount } from './rides';
 
 export interface Pose {
   crouch: number;      // 0 debout .. 1 recroquevillé
@@ -103,7 +104,14 @@ export class Avatar {
   get joints() { return [this.bank, this.pelvis, this.torso, this.head, ...this.arms.flatMap(a => [a.sh, a.el, a.pole]), ...this.legs.flatMap(l => [l.hip, l.knee, l.foot])]; }
   get moving() { return [this.pelvis, ...this.legs.flatMap(l => [l.hip, l.foot])]; }
   get worn() { return { skis: this.skis.visible, poles: this.poles.visible }; }
-  set worn(v: { skis: boolean; poles: boolean }) { this.skis.visible = v.skis; this.poles.visible = v.poles; }
+  set worn(v: { skis: boolean; poles: boolean }) { this.skis.visible = v.skis; this.poles.visible = v.poles; if (this.mount) this.mount.engine.visible = v.skis; }
+
+  /** Engin choisi à la place des skis. */
+  mount: Mount | null = null;
+  /** Rappelé quand la tenue change après coup, une fois l'engin chargé. */
+  onFit: () => void = () => { };
+  /** Repère du monde de l'engin ; à skis, celui de chaque chaussure. */
+  deck(i: number) { if (!this.mount) return this.boot(i); this.bank.updateWorldMatrix(true, false); return this.bank.matrixWorld; }
 
   /** `own` : couleur de veste imposée, pour un joueur sans tenue choisie. */
   constructor(look: Look, own?: THREE.Color) {
@@ -135,7 +143,7 @@ export class Avatar {
   /** Change de tenue sans toucher à la pose. */
   dress(look: Look, own?: THREE.Color) {
     this.look = look;
-    const wear = pieces(look), made = new Map<string, THREE.Material>();
+    const wear = pieces(look.ride ? { ...look, boots: 2 } : look), made = new Map<string, THREE.Material>();
     const fill = (group: THREE.Group, names: string[]) => {
       for (const o of group.children) ((o.userData.seen ?? (o as THREE.Mesh).material) as THREE.Material).dispose();
       group.clear();
@@ -148,7 +156,9 @@ export class Avatar {
         group.add(mesh);
       }
     };
-    fill(this.suit, wear.suit); fill(this.pack, wear.pack); fill(this.boots, wear.boots); fill(this.skis, wear.skis); fill(this.poles, wear.poles);
+    fill(this.suit, wear.suit); fill(this.pack, wear.pack); fill(this.boots, wear.boots); this.mount?.dispose(); this.mount = null;
+    if (look.ride) { this.mount = new Mount(this, look, this.dark, () => { for (const l of this.lent) this.fillLoose(l); this.onFit(); }); this.mount.engine.visible = this.skis.visible; }
+    fill(this.skis, look.ride ? [] : wear.skis); fill(this.poles, look.ride ? [] : wear.poles);
     this.tips.length = 0; if (this.within) this.hollow();
     for (const l of this.lent) this.fillLoose(l);
   }
@@ -190,7 +200,7 @@ export class Avatar {
 
   /** Pose la pointe d'un bâton (0 droite, 1 gauche) sur un point du monde : le bras suit. */
   plant(i: number, tip: THREE.Vector3, weight: number) {
-    if (weight <= 0.001) return;
+    if (weight <= 0.001 || this.mount) return;
     if (!this.tips.length) this.findTips();
     const { pole } = this.arms[i], rest = this.tips[i], hand = this.p, to = this.d;
     pole.updateWorldMatrix(true, false);
@@ -202,11 +212,11 @@ export class Avatar {
     pole.quaternion.slerp(this.q0.setFromUnitVectors(this.w.copy(rest).normalize(), to.applyQuaternion(this.q1)), weight);
   }
   /** Pointe d'un bâton dans le monde. */
-  tip(i: number, out: THREE.Vector3) { if (!this.tips.length) this.findTips(); this.arms[i].pole.updateWorldMatrix(true, false); return this.arms[i].pole.localToWorld(out.copy(this.tips[i])); }
+  tip(i: number, out: THREE.Vector3) { if (this.mount) return out.setFromMatrixPosition(this.grip(i)); if (!this.tips.length) this.findTips(); this.arms[i].pole.updateWorldMatrix(true, false); return this.arms[i].pole.localToWorld(out.copy(this.tips[i])); }
   private p = new THREE.Vector3(); private d = new THREE.Vector3(); private elbow = new THREE.Vector3(); private q1 = new THREE.Quaternion();
 
   /** Skis aux pieds ; sinon ils sont portés, posés ou plantés à part. */
-  set equipped(on: boolean) { this.skis.visible = this.held = on; }
+  set equipped(on: boolean) { this.skis.visible = this.held = on; if (this.mount) this.mount.engine.visible = on; }
   private held = true;
   /** Un bâton par gant ; sinon ils sont tenus à part. */
   set poled(on: boolean) { this.held = on; }
@@ -226,6 +236,8 @@ export class Avatar {
   get back() { this.torso.updateWorldMatrix(true, false); return this.torso.matrixWorld; }
 
   private fillLoose(out: Loose) {
+    if (this.mount) { for (const g of [...out.skis, ...out.poles]) { for (const o of g.children) if (!o.userData.engine) (o as THREE.Mesh).geometry.dispose(); g.clear(); } this.mount.copy(out.skis[0]); for (const o of out.skis[0].children) o.userData.engine = true; return; }
+    if (out.skis[0].children[0]?.userData.engine) out.skis[0].clear();
     this.rigid(this.skis, out.skis, ['BootRight', 'BootLeft']); this.rigid(this.poles, out.poles, ['GripRight', 'GripLeft']);
   }
 
@@ -254,6 +266,7 @@ export class Avatar {
 
   /** Jambes et buste imposés (chausse et déchausse), par-dessus la pose en cours. */
   stance(o: Stance) {
+    this.mount?.rest();
     this.bank.rotation.set(0, 0, 0);
     this.pelvis.position.copy(o.hip);
     this.legs.forEach((leg, i) => {
@@ -337,8 +350,15 @@ export class Avatar {
   private armW = [-0.35, -0.35]; private foreW = [-1.1, -1.1]; private poleW = [0.35, 0.35]; private lastT = 0;
   private spreadW = [0.25, 0.25];
 
-  /** Pose des articulations (cinématique inverse simple pour les jambes). */
+  /** Attitude du moment ; un engin a les siennes. */
   pose(p: Pose) {
+    const m = this.mount; if (!m) { this.figure(p); return; }
+    if (p.mode === 'ski' || p.mode === 'drag') { this.root.visible = this.body.visible = this.pack.visible = true; this.poles.visible = false; m.pose(p); return; }
+    m.rest(); this.figure(p); if (p.mode === 'chair') m.chair(p);
+  }
+
+  /** Pose des articulations (cinématique inverse simple pour les jambes). */
+  private figure(p: Pose) {
     const ski = p.mode === 'ski';
     const walk = p.mode === 'walk', lounge = p.mode === 'lounge';
     // s'asseoir : le bassin descend vers le bord, puis le dos bascule et les jambes s'étendent

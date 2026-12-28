@@ -27,6 +27,8 @@ export class Form {
   flex = 0.2; lean = 0; twist = 0; gaze = 0; wedge = 0; shake = 0; chatter = 0; spread = 0;
   /** Appel d'un saut : ramassé bras derrière, buste armé à l'opposé du virage, bras lancés, puis choc encaissé. */
   load = 0; coil = 0; toss = 0; absorb = 0;
+  /** Sans bâtons, on pousse du pied ou de la main. */
+  poles = true;
   readonly sticks = [new Stick(), new Stick()];      // droite, gauche
   readonly cues: Cue[] = [];
   /** Pointes qui viennent de toucher la neige. */
@@ -88,7 +90,7 @@ export class Form {
     const poling = sk.polePhase >= 0, free = ground && !poling && !sk.stepping && !inp.brake;
     if (steer && steer !== this.turn && ground) {
       this.turn = steer; this.armed = true;
-      if (free && v > 3.5 && v < 27 && sk.tuckAmt < 0.35 && this.rest <= 0) {
+      if (this.poles && free && v > 3.5 && v < 27 && sk.tuckAmt < 0.35 && this.rest <= 0) {
         // d'un virage à l'autre, le bâton touche juste avant que les skis passent à plat
         this.throw(steer > 0 ? 0 : 1, SWING + 0.08 * Math.max(0, -inp.steer * steer), 0.35 + 0.4 * Math.min(1, v / 16), 0.62, -0.4); this.rest = 0.45;
       }
@@ -139,7 +141,7 @@ export class Form {
       const right = next % 2 === 0;
       if (this.stepped !== next && soon(eta)) { this.stepped = next; this.cue('step', 0.55, right ? 0.3 : -0.3, eta - lead); }
       const s = this.sticks[right ? 0 : 1];
-      if (s.state === 'idle' && eta < 0.24) this.throw(right ? 0 : 1, eta, 0.4, 0.45, -0.55);
+      if (this.poles && s.state === 'idle' && eta < 0.24) this.throw(right ? 0 : 1, eta, 0.4, 0.45, -0.55);
     }
     if (!ground || inp.brake || sk.tuckAmt > 0.5) for (const s of this.sticks) if (s.state !== 'idle') this.release(s, root);
     this.sticks.forEach((s, i) => this.move(s, i, dt, root, soon, lead));
@@ -179,7 +181,7 @@ export class Form {
     s.t += dt;
     if (s.state === 'swing') {
       const left = s.contact - s.t, k = ss(s.t / Math.max(0.02, s.contact), 0, 1);
-      if (!s.cued && soon(left)) { s.cued = true; this.cue('pole', s.force, -side * 0.35, left - lead); }
+      if (!s.cued && soon(left)) { s.cued = true; if (this.poles) this.cue('pole', s.force, -side * 0.35, left - lead); else if (!i) this.cue('step', s.force, 0, left - lead); }
       s.tip.set(side * lerp(0.5, 0.4, k), 0.3 * (1 - k), lerp(-0.35, s.reach, k));
       s.weight = Math.max(s.weight, ss(s.t / Math.max(0.02, s.contact), 0, 0.7));
       if (left <= 0) {

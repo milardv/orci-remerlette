@@ -47,7 +47,8 @@ export class Demo {
   /** L'écran de la figure est ouvert : il y a quelque chose à dessiner. */
   get on() { return !!this.canvas?.isConnected; }
 
-  show(id: FigureId, look: Look, canvas: HTMLCanvasElement | null) {
+  show(id: FigureId, worn: Look, canvas: HTMLCanvasElement | null) {
+    const look = { ...worn, ride: 0 };
     this.canvas = canvas;
     if (!this.avatar) { this.avatar = new Avatar(look); this.scene.add(this.avatar.root); } else if (encode(look) !== this.worn) this.avatar.dress(look);
     this.worn = encode(look);

@@ -7,6 +7,7 @@ import './style.css';
 import './patch';
 import * as THREE from 'three';
 import { Kickers } from './world/kickers';
+import { Exits } from './world/exits';
 import { loadWorld, type Loaded, type Piste } from './world/data';
 import { Terrain, FarTerrain } from './world/terrain';
 import { Atmosphere } from './world/sky';
@@ -53,6 +54,7 @@ import { Tricks } from './player/tricks';
 import { Crew } from './ui/crew';
 import { Lounge } from './ui/lounge';
 import { Profile, savedLook } from './ui/profile';
+import { rideOf } from './player/rides';
 import { decode, encode, PALETTE } from './player/look';
 import { Bearing } from './player/bearing';
 import { buildCourses, buildRuns, LINE, type Course } from './world/courses';
@@ -83,7 +85,7 @@ import { CLEAN, CONDITIONS, STEPS, Story, TOTAL } from './player/story';
 import { Career, packCard } from './player/career';
 import * as cloud from './net/cloud';
 import { Director } from './player/director';
-import { FIGURES, STYLES, turnOf } from './player/figures';
+import { alias, FIGURES, STYLES, turnOf } from './player/figures';
 import { CareerBoard } from './ui/career';
 import { Commands, keys, type Command, type Reminder } from './ui/commands';
 import { settings, saveSettings, onSettings, resetBindings, keyLabel, ACTIONS, type Action } from './settings';
@@ -131,7 +133,7 @@ class Game {
   drone = new Drone();
   crowd!: Crowd;
   slalom!: Slalom;
-  park!: Snowpark; bigair!: BigAir; line!: Line; kickers!: Kickers;
+  park!: Snowpark; bigair!: BigAir; line!: Line; kickers!: Kickers; private exits!: Exits; private porch = 0;
   town!: THREE.Group; private fronts!: Awaited<ReturnType<typeof village>>['fronts']; chalet!: Chalet; visit!: Visit; rocks!: Rocks; relief: Map3D | null = null;
   snow!: SnowCover; tracks!: SnowTracks;
   private victims!: Victims;
@@ -203,14 +205,14 @@ class Game {
     const L = this.L;
     await step(72, 'Ciel de février…', () => { const shadow = Q === 2 ? 4096 : Q === 1 ? 2048 : 1024; const span = Q ? 70 : 45; shadowGrain(2 * span / shadow); this.atmo = new Atmosphere(this.scene, this.renderer, L.world.sun, shadow, span); });
     await step(76, 'Relief IGN…', () => {
-      prepareSite(L);
+      prepareSite(L); this.exits = new Exits(L);
       this.park = new Snowpark(L.near);
       this.bigair = new BigAir(L.near);
       this.line = Line.carve(L);
       this.kickers = new Kickers(L, (x, z) => this.park.contains(x, z) || this.bigair.claims(x, z, 6) || this.line.claims(x, z, 8));
       this.scene.add(this.park.group, this.bigair.group, this.line.group, this.kickers.group);
       const mid = new THREE.Box3().setFromObject(this.park.group).getBoundingSphere(new THREE.Sphere()); fade(this.park.group, mid.center, mid.radius, 1.2);
-      this.snow = new SnowCover(L, (x, z) => this.park.contains(x, z) ? 1 : 0.85 * Math.max(this.kickers.smoothed(x, z), this.bigair.smoothed(x, z), this.line.smoothed(x, z)));
+      this.snow = new SnowCover(L, (x, z) => this.park.contains(x, z) ? 1 : 0.85 * Math.max(this.kickers.smoothed(x, z), this.exits.smoothed(x, z), this.bigair.smoothed(x, z), this.line.smoothed(x, z)));
       this.tracks = new SnowTracks(this.renderer);
       this.snow.uniforms.uTrack.value = this.tracks.target.texture;
       this.snow.uniforms.uTrackC.value = this.tracks.center;
@@ -245,7 +247,7 @@ class Game {
       groomed: (x, z) => {
         if (this.park.contains(x, z)) return 1;
         // une fine couche soufflée se skie presque comme une piste, une congère freine
-        const made = Math.max(this.kickers.smoothed(x, z), this.bigair.smoothed(x, z), this.line.smoothed(x, z));
+        const made = Math.max(this.kickers.smoothed(x, z), this.exits.smoothed(x, z), this.bigair.smoothed(x, z), this.line.smoothed(x, z));
         return 1 - (1 - Math.max(this.pistes.grooming(x, z) * (1 - 0.6 * (this.terrain.uniforms.uFresh.value as number)), made)) * (0.55 + 0.45 * this.snow.depth(x, z));
       },
       takeoff: (from, position, velocity) => this.park.takeoff(from, position, velocity) || this.bigair.takeoff(from, position, velocity) || this.line.takeoff(from, position, velocity) || this.kickers.takeoff(from, position, velocity),
@@ -368,13 +370,15 @@ class Game {
   // ------------------------------------------------------------ tenue du skieur
   private bindProfile() {
     const { profile, crew: { party } } = this, field = $<HTMLInputElement>('party-name');
-    party.me.look = savedLook();
-    profile.onLook = look => { this.avatar.dress(look); party.present(party.me.name, encode(look)); };
+    party.me.look = savedLook(); this.mountUp();
+    profile.onLook = look => { this.avatar.dress(look); this.mountUp(); party.present(party.me.name, encode(look)); };
     profile.onName = name => { field.value = name; party.present(name, party.me.look); };
     profile.onClick = () => this.audio.play('click', 0.4);
     profile.onClose = () => this.setState(this.profileFrom);
     document.querySelectorAll<HTMLButtonElement>('.look-open').forEach(b => { b.onclick = () => { this.audio.play('click', 0.5); this.openProfile(); }; });
   }
+  /** La glisse, le geste et les textes suivent l'engin choisi. */
+  private mountUp() { const { rig } = rideOf(this.avatar.look); this.skier.rig = rig; this.form.poles = rig.poles; alias(rideOf(this.avatar.look).figures); }
   // ------------------------------------------------------------ progrès
   private bindCareer() {
     const { career, crew } = this, board = this.progress = new CareerBoard(career), { party } = crew;
@@ -385,10 +389,11 @@ class Game {
     board.rivals = () => [...party.players.values()].map(p => ({ name: p.name, color: COLORS[Math.max(0, p.color) % COLORS.length], card: crew.cards.get(p.uid) ?? null }));
     career.onNews = n => board.announce(n);
     career.onKit = () => { this.tricks.kit = career.me.kit; this.compass?.show(career.me.kit); };
-    career.onSwap = () => { this.profile.wear(); this.profile.onName(career.me.name === 'Skieur' ? '' : career.me.name); this.tricks.reset(); this.cloudAt = 0; this.dyeBack(); this.buildStarts(); this.story.descents.clear(); this.redraw(); };
+    career.onSwap = () => { this.profile.wear(); this.profile.onName(career.me.name === 'Skieur' ? '' : career.me.name); this.tricks.reset(); this.cloudAt = 0; this.dyeBack(); this.buildStarts(); this.story.descents.clear(); this.redraw(); board.linked(); if (cloud.ready && career.me.code) void cloud.keep(career.me); };
     party.card = () => packCard(career.card); crew.onCards = () => board.refresh(); crew.onStats = () => this.openCareer('stats');
     this.tricks.kit = career.me.kit;
-    if (cloud.ready && career.me.code) void cloud.sync(career.me).then(s => { if (s && s.id === career.me.id) career.adopt(s); });
+    if (cloud.ready && career.me.code) void cloud.sync(career.me).then(s => { if (s && s.id === career.me.id) career.adopt(s); else void cloud.keep(career.me); });
+    cloud.onState(() => board.linked()); board.linked(); setInterval(() => { if (this.state === 'menu') board.linked(); }, 30e3); addEventListener('online', () => { if (cloud.ready && career.me.code) void cloud.keep(career.me); });
     if (!TOUCH) this.commands = new Commands(() => this.actions(), a => { this.input.touch(a, true); this.input.touch(a, false); });
   }
   // ------------------------------------------------------------ contre-la-montre
@@ -396,14 +401,14 @@ class Game {
   private get ghostKey() { return `${this.career.me.id}/${this.trial.name}`; }
   private bindTrial() {
     const hf = this.L.near, spot = new THREE.Vector3(), { story, audio } = this;
-    const trial = this.trial = new Trial(story.lines, (x, z) => hf.height(x, z) + this.snow.surface(x, z, 0.5), (x, z) => !this.lifts.shed(x, z, 1) && !this.skier.env.obstacle(spot.set(x, hf.height(x, z), z), 0.7));
+    const trial = this.trial = new Trial(story.lines, (x, z) => hf.height(x, z) + this.snow.surface(x, z, 0.5), (x, z) => !this.lifts.shed(x, z, 1) && !this.skier.env.obstacle(spot.set(x, hf.height(x, z), z), 0.7), this.kickers.jumps(hf));
     this.ghost = new Ghost(this.scene); this.scene.add(trial.hoops.group);
     const ui = this.timed = new TrialBoard();
     ui.onAgain = () => { audio.play('click', 0.5); this.toTrial(trial.name); };
     ui.onClose = () => { audio.play('click', 0.5); this.endTrial(); };
     this.progress.hold = () => this.trial.phase === 'run'; this.progress.laps = () => chronoPage(story, run => this.progress.tint(run), run => { audio.play('click', 0.5); this.toTrial(run); });
     trial.onGo = () => { this.recorder.reset(); audio.beep(true); };
-    trial.onHoop = n => { audio.play('gate', 0.7, 0.92 + 0.36 * n / trial.list.length); navigator.vibrate?.(15); const old = this.ghost.tape?.splits[n - 1]; ui.split(n, trial.list.length, old === undefined ? null : trial.time - old); };
+    trial.onHoop = n => { audio.play('gate', 0.7, 0.92 + 0.36 * n / trial.list.length); navigator.vibrate?.(15); const seen = this.ghost.tape?.splits, old = seen?.length === trial.list.length ? seen[n - 1] : undefined; ui.split(n, trial.list.length, old === undefined ? null : trial.time - old); };
     trial.onLost = why => { this.track.hide(); this.ghost.hide(); audio.play('click', 0.8); ui.lost(why); this.tail = 9; };
     trial.onDone = () => {
       const { name, time, splits } = trial, step = story.timed(name, time), key = this.ghostKey, tape = this.recorder.tape(time, splits, this.career.me.look);
@@ -598,7 +603,7 @@ class Game {
     };
     board.picture = (p, img) => {
       if (!p.set) { img.src = `data/${p.id}.jpg`; return; }
-      const look = { ...decode(encode(profile.look)), ...p.set }, id = encode(look); later(id, img, () => shoot(look));
+      const look = { ...decode(encode(profile.look)), ...p.set, ride: 0 }, id = encode(look); later(id, img, () => shoot(look));
     };
     const shoot = (look: ReturnType<typeof decode>) => {
       const k = shift++ % 2; if (pair[k]) pair[k].dress(look); else { pair[k] = new Avatar(look); scene.add(pair[k].root); }
@@ -633,7 +638,7 @@ class Game {
 
   /** Perso apporté par un lien. */
   private arrive() { if (/^#perso=/.test(location.hash)) void this.progress.receive(location.hash).then(() => { if (this.state !== 'career') { this.careerFrom = this.under; this.setState('career'); } }); }
-  private openCareer(tab?: 'stats' | 'story') { this.careerFrom = this.state === 'party' ? this.partyFrom : this.state; this.setState('career'); this.progress.open(tab); }
+  private openCareer(tab?: 'stats' | 'story' | 'heroes') { this.careerFrom = this.state === 'party' ? this.partyFrom : this.state; this.setState('career'); this.progress.open(tab); }
   private barked = 0; private runFor = new Map<string, number>(); private sharedOn: object | null = null; private told = ''; private tellIn = 0; private cloudAt = 0;
 
   /** Compte ce qui se passe à ski, puis tient les potes et la sauvegarde au courant. */
@@ -674,14 +679,14 @@ class Game {
   private actions(): { actions: Command[]; held: Reminder[] } {
     const { mode, ride } = this, on = this.crew.party.shown === 'on', racing = this.race.racing || this.race.held, all: Command[] = [{ label: 'Changer de vue', key: 'camera' }, { label: 'Recentrer la caméra', key: 'camReset' }], held: Reminder[] = [];
     if (mode === 'ski') {
-      if (!racing) all.push({ label: 'Sortir le drone', key: 'drone' }, { label: 'Déchausser les skis', key: 'skis' });
+      if (!racing) all.push({ label: 'Sortir le drone', key: 'drone' }, { label: rideOf(this.avatar.look).off, key: 'skis' });
       all.push({ label: racing ? 'Revenir sur la piste' : 'Revenir au départ', key: 'respawn' });
-      held.push(['Tourner', keys('left', 'right')], ['Pousser sur les bâtons', keys('forward')], ['Schuss', keys('tuck')], ['Freiner', keys('brake')], ['Sauter, plus haut si tu tiens', keys('jump')], ['Figure en vol', '← ↑ ↓ →'], ['Pose en vol', `${keys('jump')} tenu, puis ← ↑ ↓ →`]);
+      held.push(['Tourner', keys('left', 'right')], [this.form.poles ? 'Pousser sur les bâtons' : 'Prendre de l\'élan', keys('forward')], ['Schuss', keys('tuck')], ['Freiner', keys('brake')], ['Sauter, plus haut si tu tiens', keys('jump')], ['Figure en vol', '← ↑ ↓ →'], ['Pose en vol', `${keys('jump')} tenu, puis ← ↑ ↓ →`]);
     } else if (mode === 'lift') {
       if (ride) all.push({ label: ride.phase === 'approach' ? 'Quitter la file' : ride.tow ? 'Lâcher la perche' : 'Barre du siège', key: 'lift' }, { label: ride.phase === 'approach' ? 'Passer devant' : 'Arriver en haut', key: 'skip' });
       held.push(['Accélérer', keys('fast')]); if (ride?.tow) held.push(['Se déplacer', keys('left', 'right')], ['Sauter', keys('jump')]); else held.push(['Se lever en haut', keys('jump')]);
     } else if (mode === 'walk') {
-      all.push({ label: 'Chausser les skis', key: 'skis' }, { label: 'Revenir au départ', key: 'respawn' });
+      all.push({ label: rideOf(this.avatar.look).on, key: 'skis' }, { label: 'Revenir au départ', key: 'respawn' });
       held.push(['Marcher', keys('forward', 'brake', 'left', 'right')], ['Courir', keys('tuck')], ['Agir', keys('lift')], ['Boire ou manger', keys('jump')]);
     } else {
       all.push({ label: 'Ranger le drone', key: 'drone' });
@@ -955,6 +960,7 @@ class Game {
   // ------------------------------------------------------------ UI
   bindUI() {
     const panels = ['story', 'play', 'credits'];
+    $('me').onclick = () => { this.audio.play('click', 0.5); this.openCareer('heroes'); };
     document.querySelectorAll<HTMLButtonElement>('.menu-nav button').forEach(b => b.onclick = () => {
       this.audio.init().then(() => this.audio.applyVolumes());
       this.audio.play('click', 0.5);
@@ -1581,15 +1587,15 @@ class Game {
       const lift = !racing && !this.trial.active && this.trial.phase !== 'done' && sk.speed < 7 && sk.fallen <= 0 ? this.boarding(sk.pos) : null;
       const chrono = !lift && !racing && this.trial.phase === 'off' && !this.slalom.active && sk.speed < 6 && !sk.airborne && sk.fallen <= 0 ? this.offered(sk.pos) : '';
       // l'arrêt propose toujours de déchausser, à côté de l'action du lieu
-      const alt = this.still > 0.3 ? { title: 'Déchausser', key: 'skis' as const } : undefined;
+      const alt = this.still > 0.3 ? { title: this.form.poles || this.avatar.mount?.ride.id === 'snowboard' ? 'Déchausser' : 'Mettre pied à terre', key: 'skis' as const } : undefined;
       if (lift) {
         const shut = !this.story.opens(lift.data.name), host = shut ? this.guest(lift) : '';
         this.showPrompt({ title: `${lift.label} ${lift.data.name}`, sub: shut ? host ? `${host} te fait passer avec son forfait` : this.refused(lift) : `${fmt(lift.data.length)} m · +${fmt(lift.data.rise)} m · ${Math.ceil(lift.up.length / lift.data.speed / 60)} min`, alt });
         if (inp.hit('lift')) { if (shut && !host) { this.audio.play('click', 0.6); this.toast('Forfait refusé', this.refused(lift)); } else this.board(lift); }
       } else if (chrono) {
         this.showPrompt({ title: 'Contre la montre', sub: `${chrono}, ${this.story.goal(chrono)}`, alt }); if (inp.hit('lift')) this.toTrial(chrono);
-      } else if (this.still > 0.3 && this.visit.near(sk.pos)) this.showPrompt({ title: 'Déchausser les skis', sub: 'Restaurant de Rocherousse', key: 'skis' });
-      else if (this.still > 2.5 && this.trial.phase === 'off') this.showPrompt({ title: 'Déchausser les skis', sub: '', key: 'skis' });
+      } else if (this.still > 0.3 && this.visit.near(sk.pos)) this.showPrompt({ title: rideOf(this.avatar.look).off, sub: 'Restaurant de Rocherousse', key: 'skis' });
+      else if (this.still > 2.5 && this.trial.phase === 'off') this.showPrompt({ title: rideOf(this.avatar.look).off, sub: '', key: 'skis' });
       else this.showPrompt(null);
       const reading = !$('race-result').classList.contains('hidden');
       this.still = !reading && sk.speed < 1.2 && !sk.airborne && sk.fallen <= 0 && !this.slalom.active && !racing ? this.still + dt : 0;
@@ -1642,7 +1648,7 @@ class Game {
       if (this.gathered > 0) this.gatherPoles(dt, false);
       if (this.loosePole && this.loosePole.free >= 0 && !this.fall.active) this.loosePole.follow(this.avatar);
     }
-    this.avatar.root.visible = this.avatar.body.visible = true; this.avatar.first = this.camMode === 1 && !this.fall.active;
+    this.avatar.root.visible = this.avatar.body.visible = true; const inside = this.avatar.first = this.camMode === 1 && !this.fall.active; if (this.avatar.mount) this.avatar.mount.near = inside;
     this.epic(dt);
     this.fx.layer = Math.max(0, this.lift);
     this.fx.update(dt, sk, this.mode === 'ski' || this.towed);
@@ -1818,7 +1824,7 @@ class Game {
       this.camYaw = this.camPitch = 0;
       this.camPos.copy(this.camera.position); this.camOff.copy(this.camPos).sub(spot);
       this.camLook.copy(spot).addScaledVector(UP, 1.4).addScaledVector(this.skier.forward(this.v1), 1.2);
-      this.toast('Skis aux pieds', 'Bonne glisse');
+      this.toast(this.form.poles ? 'Skis aux pieds' : 'C\'est parti', 'Bonne glisse');
       return;
     }
     if (v.message) { this.toast(v.message.title, v.message.sub); if (v.message.title === 'Santé !') { this.career.add('beers'); if (settings.tipsy) this.tipsy.drink(); } }
@@ -2114,9 +2120,9 @@ class Game {
     return THREE.MathUtils.lerp(Math.min(1, DOCK_SPEED / l.data.speed), 1, THREE.MathUtils.smoothstep(remaining, DOCK + 3, 40));
   }
 
-  /** Angle vers la droite pour quitter le quai par le côté qui descend. */
+  /** Tout droit dans l'axe du siège ; un écart vers la droite seulement si quelque chose barre la rampe. */
   private wayOut(l: LiftRuntime, at: number) {
-    const hf = this.L.near, p = l.up.at(at, new THREE.Vector3()).addScaledVector(l.right, -this.seatShift(this.ride!)), y = hf.smooth(p.x, p.z), ahead = Math.atan2(l.exitDir.x, l.exitDir.z);
+    const hf = this.L.near, p = l.up.at(at, new THREE.Vector3()).addScaledVector(l.right, -this.seatShift(this.ride!)), ahead = Math.atan2(l.exitDir.x, l.exitDir.z);
     const blocked = (h: number) => {
       for (let d = 0.5; d < 15; d += 0.5) {
         const q = this.v2.set(p.x + Math.sin(h) * d, 0, p.z + Math.cos(h) * d); q.y = hf.height(q.x, q.z);
@@ -2124,10 +2130,9 @@ class Game {
       }
       return 0;
     };
-    let best = 0.7, least = Infinity;
+    let best = 0, least = Infinity;
     for (let a = 0; a <= 1.4; a += 0.1) {
-      const rise = (d: number) => hf.smooth(p.x + Math.sin(ahead - a) * d, p.z + Math.cos(ahead - a) * d) - y;
-      const cost = Math.max(0, rise(4), rise(7), rise(14)) * 2 + rise(14) * 0.4 + Math.abs(a - 0.5) * 0.5 + blocked(ahead - a);
+      const cost = a + blocked(ahead - a);
       if (cost < least) { least = cost; best = a; }
     }
     return best;
@@ -2272,9 +2277,15 @@ class Game {
     this.incline += ((follows ? this.grade(p, dir, speed) : 0) - this.incline) * (1 - Math.exp(-dt * 2.6));
     const tilt = Math.atan(this.incline) * follows, reach = this.mode === 'lift' ? 2 : 6 + Math.min(6, speed * 0.25);
     if (this.camMode === 0 && this.mode === 'ski') { up += 1.7; look += 0.1; }
+    // assis ou couché, on suit de plus bas
+    if (this.mode === 'ski' && !fall.active) { const { low } = rideOf(this.avatar.look); up -= low; look -= low; }
     // sous la roche la caméra se tasse derrière le skieur
     this.bore += ((this.mode === 'ski' ? this.line.inside(p.x, p.z, 9) : 0) - this.bore) * (1 - Math.exp(-dt * 6));
     if (this.bore > 0.01) { back = THREE.MathUtils.lerp(back, 3.7, this.bore); up = THREE.MathUtils.lerp(up, 1.35, this.bore); look = THREE.MathUtils.lerp(look, 1.15, this.bore); }
+    // sous le toit d'une gare elle reste basse et proche, le temps d'en sortir
+    const porch = this.mode === 'ski' && !fall.active ? this.lifts.porch(p.x, p.z) : 0;
+    this.porch = porch > this.porch ? porch : this.porch + (porch - this.porch) * (1 - Math.exp(-dt * 4));
+    if (this.porch > 0.01) { back = THREE.MathUtils.lerp(back, 3.6, this.porch); up = THREE.MathUtils.lerp(up, 0.75, this.porch); }
     back = THREE.MathUtils.lerp(back, 4.7, this.orbit); up = THREE.MathUtils.lerp(up, 1.2, this.orbit); look = THREE.MathUtils.lerp(look, 0.75, this.orbit);
     if (this.camMode === 2) { back *= 2.4; up *= 2.6; }
     const dist = Math.hypot(back, up) * THREE.MathUtils.lerp(settings.camDistance, Math.min(1, settings.camDistance), this.bore);
@@ -2282,11 +2293,14 @@ class Game {
     const want = this.v1.copy(p).addScaledVector(dir, -dist * Math.cos(pitch)).addScaledVector(UP, dist * Math.sin(pitch));
     if (helmetOn) {
       this.avatar.eyePose(this.camPos, cam.quaternion);
+      // l'œil passe au-dessus du nez de l'engin, et devant les bras qui tiennent un guidon ou un manche
+      const kind = this.mode === 'ski' ? this.avatar.mount?.ride.id : undefined, prone = kind === 'airboard';
+      if (prone) this.camPos.y += 0.13; else if (kind === 'snowscoot' || kind === 'yooner') { this.camPos.y += 0.16; this.camPos.addScaledVector(this.skier.forward(), 0.2); }
       cam.rotateY(Math.PI + this.camYaw);
       // la tête reste tournée vers la vallée pendant que les skis virent
       if (follows) { const ahead = this.v2.set(0, 0, -1).applyQuaternion(cam.quaternion); cam.quaternion.premultiply(this.swivel.setFromAxisAngle(UP, THREE.MathUtils.clamp(this.bearing.from(Math.atan2(ahead.x, ahead.z) - this.camYaw), -1.3, 1.3) * 0.85 * (1 - this.air) * THREE.MathUtils.smoothstep(speed, 2, 6))); }
       // à l'arrêt on regarde ses spatules, en vitesse on lève les yeux
-      cam.rotateX(-this.camPitch - (this.mode === 'ski' ? 0.4 - 0.2 * THREE.MathUtils.smoothstep(this.skier.speed, 2, 9) : 0));
+      cam.rotateX(-this.camPitch - (prone ? -0.04 : this.mode === 'ski' ? 0.4 - 0.2 * THREE.MathUtils.smoothstep(this.skier.speed, 2, 9) : 0));
       this.camLook.copy(p).addScaledVector(UP, look).addScaledVector(dir, 3);
     } else {
       // ne pas traverser les bâtiments : rapprocher la caméra du joueur
@@ -2304,6 +2318,7 @@ class Game {
       this.camPos.copy(p).add(this.camOff);
       const g = hf.height(this.camPos.x, this.camPos.z) + this.snow.surface(this.camPos.x, this.camPos.z, 0) + 0.6;
       if (this.camPos.y < g) this.camPos.y = g;
+      if (this.porch > 0.01) this.camPos.y = Math.min(this.camPos.y, Math.max(g, THREE.MathUtils.lerp(this.camPos.y, p.y + 1.75, this.porch)));
       if (this.bore > 0.01) this.camPos.y = Math.max(g - 0.3, Math.min(this.camPos.y, this.line.roof(this.camPos.x, this.camPos.z)));
       this.camLook.lerp(this.v2.copy(p).addScaledVector(UP, look - this.incline * follows * reach * 0.75).addScaledVector(dir, reach), 1 - Math.exp(-dt * 10));
     }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Input } from '../input';
 import type { Gesture } from './gesture';
 import type { Skier } from './skier';
-import { BASIC, SPIN_SLOTS, STYLES, STYLE_IDS, STYLE_SLOTS, turnOf, type FigureId, type Kit, type Spin, type SpinSlot, type Style } from './figures';
+import { labelOf, BASIC, SPIN_SLOTS, STYLES, STYLE_IDS, STYLE_SLOTS, turnOf, type FigureId, type Kit, type Spin, type SpinSlot, type Style } from './figures';
 
 const { smoothstep, clamp } = THREE.MathUtils;
 
@@ -76,7 +76,7 @@ export class Tricks {
   get label() {
     const parts = [];
     if (this.spin) parts.push(`${turnOf(this.spin).name} ${Math.round(this.rotation * 100)} %`);
-    if (this.style) parts.push(STYLES[this.style].name);
+    if (this.style) parts.push(labelOf(this.style));
     return parts.join(' · ');
   }
 
@@ -142,7 +142,7 @@ export class Tricks {
   }
 
   private release() {
-    if (this.held > 0.25) { const s = STYLES[this.style!]; this.combo.push({ id: this.style!, name: s.name, points: Math.round((s.points + 300 * (this.held - 0.25)) / 10) * 10 }); }
+    if (this.held > 0.25) { const s = STYLES[this.style!]; this.combo.push({ id: this.style!, name: labelOf(this.style!), points: Math.round((s.points + 300 * (this.held - 0.25)) / 10) * 10 }); }
     this.style = null; this.held = 0;
   }
 

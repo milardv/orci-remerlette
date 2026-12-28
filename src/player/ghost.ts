@@ -58,11 +58,12 @@ export class Ghost {
     for (let o = 0; o + 2 < data.length;) { const n = v.getUint16(o, true), s = o + 2 + n <= data.length ? unpack(new DataView(data.buffer, data.byteOffset + o + 2, n)) : null; if (s) this.snaps.push(s); o += 2 + n; }
     if (this.snaps.length < 2) { this.tape = null; return; }
     if (!this.avatar) {
-      this.avatar = new Avatar(decode(tape.look)); const loose = this.avatar.loose(); this.pieces = [...loose.skis, ...loose.poles]; this.gear.add(...this.pieces); this.scene.add(this.avatar.root, this.gear);
+      this.avatar = new Avatar(decode(tape.look)); const loose = this.avatar.loose(); this.pieces = [...loose.skis, ...loose.poles]; this.gear.add(...this.pieces); this.scene.add(this.avatar.root, this.gear); this.avatar.onFit = () => this.paint();
     } else this.avatar.dress(decode(tape.look));
-    for (const g of [this.avatar.root, this.gear]) g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = this.skin; m.castShadow = m.receiveShadow = false; m.renderOrder = 2; } });
+    this.paint();
     this.gear.visible = this.avatar.root.visible = false;
   }
+  private paint() { for (const g of [this.avatar!.root, this.gear]) g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = this.skin; m.castShadow = m.receiveShadow = false; m.renderOrder = 2; } }); }
   hide() { if (this.avatar) this.avatar.root.visible = this.gear.visible = false; }
 
   /** Position au même instant du chrono ; il s'efface quand on le touche. */

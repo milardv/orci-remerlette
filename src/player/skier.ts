@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { HeightField } from '../world/data';
+import { RIDES, type Rig } from './rides';
 
 /** `aim` : direction demandée, avant lissage. */
 export interface SkiInput { steer: number; aim: number; tuck: boolean; brake: boolean; jumpHeld: boolean; push: boolean; }
@@ -20,7 +21,6 @@ export interface SkiEnv {
 
 const G = 9.81, MASS = 82, RHO = 0.98;
 const DEEP = 0.0075;           // résistance de la neige profonde (1/m)
-const R_SIDECUT = 15;          // rayon de taille des skis (m)
 const AHEAD = 0.4, LEGS = 0.6;  // rupture de pente : temps observé devant soi (s), creux que les jambes absorbent (m)
 const SHARP = 2;               // le relief relevé d'avion arrondit les ruptures de pente : on les accentue
 const BUMP = 1.5;              // longueur sur laquelle les skis moyennent une bosse (m)
@@ -56,6 +56,8 @@ export class Skier {
   impact = 0;                  // force de la dernière réception (0..1)
   popped = 0;                  // impulsion de saut récente (animation)
   maxSpeed = 0; distance = 0; drop = 0;
+  /** Comportement de ce qu'on a sous les pieds. */
+  rig: Rig = RIDES[0].rig;
   hold = 0;                    // freinage imposé, hors du tracé d'une course (1/s)
 
   private s = new THREE.Vector3(); private l = new THREE.Vector3(); 
@@ -91,7 +93,7 @@ export class Skier {
 
   /** Suit la trajectoire jusqu'à la neige. */
   private flightLeft() {
-    const { hf } = this.env, h = 0.04, k = 0.5 * RHO * THREE.MathUtils.lerp(0.55, 0.26, this.tuckAmt) / MASS;
+    const { hf } = this.env, h = 0.04, k = 0.5 * RHO * this.rig.drag * THREE.MathUtils.lerp(0.55, 0.26, this.tuckAmt) / MASS;
     let { x, y, z } = this.pos, { x: u, y: v, z: w } = this.vel, above = y - hf.height(x, z);
     for (let t = 0; t < 6; t += h) {
       const drag = 1 - k * Math.hypot(u, v, w) * h;
@@ -135,7 +137,7 @@ export class Skier {
   }
 
   private step(dt: number, inp: SkiInput) {
-    const hf = this.env.hf, p = this.pos, v = this.vel;
+    const hf = this.env.hf, p = this.pos, v = this.vel, { rig } = this;
     this.stepping = false;
     if (this.fallen > 0) {
       // le corps roule tout seul (Fall)
@@ -149,7 +151,7 @@ export class Skier {
       v.y -= G * dt;
       const sp = v.length();
       this.tuckAmt += ((inp.tuck ? 1 : 0) - this.tuckAmt) * Math.min(1, 5 * dt);
-      v.addScaledVector(v, -0.5 * RHO * THREE.MathUtils.lerp(0.55, 0.26, this.tuckAmt) / MASS * sp * dt);
+      v.addScaledVector(v, -0.5 * RHO * rig.drag * THREE.MathUtils.lerp(0.55, 0.26, this.tuckAmt) / MASS * sp * dt);
       // en l'air : rotation volontaire, sinon les skis se réalignent doucement sur la trajectoire
       if (Math.abs(inp.steer) > 0.1) {
         this.heading -= inp.steer * (this.lifted ? 1.3 : 2.2) * dt;
@@ -181,7 +183,7 @@ export class Skier {
         const f = this.forward(this.tmp); const vh = Math.hypot(v.x, v.z) || 1;
         const align = Math.abs((f.x * v.x + f.z * v.z) / vh);
         // la poudreuse amortit ; un saut qui retombe dans la pente est doux, sur le plat il est dur
-        const tol = (1 + 0.4 * (1 - this.env.groomed(p.x, p.z))) * (this.env.soft?.(p.x, p.z) ?? 1);
+        const tol = (1 + 0.4 * (1 - this.env.groomed(p.x, p.z))) * (this.env.soft?.(p.x, p.z) ?? 1) * rig.soft;
         this.impact = Math.min(1, impact / (9 * tol));
         if (this.airTime > 0.15) this.landed = 0.25 + this.impact * 0.3;
         if (impact > 12.5 * tol || (vh > 7 && align < 0.68 && this.airTime > 0.3)) this.crash();
@@ -209,10 +211,10 @@ export class Skier {
     // prise de carre : suit la commande, limitée à basse vitesse
     // en dévers, le corps d'aplomb met déjà les skis sur leurs carres amont
     const uphill = Math.atan2(-l.y, n.y);                               // > 0 : amont à droite
-    const edgeMax = Math.min(EDGE_MAX, 0.25 + speed / 10 + Math.max(0, uphill * inp.steer));
+    const edgeMax = rig.edge * Math.min(EDGE_MAX, 0.25 + speed / 10 + Math.max(0, uphill * inp.steer));
     const target = inp.steer * edgeMax;
     const releasing = this.edge * target <= 0 || Math.abs(target) < Math.abs(this.edge);
-    const edgeStep = (releasing ? 6.4 : 4.5) * dt;
+    const edgeStep = (releasing ? 6.4 : 4.5) * rig.roll * dt;
     this.edge += THREE.MathUtils.clamp(target - this.edge, -edgeStep, edgeStep);
     const vs = v.dot(s), vl = v.dot(l);
 
@@ -220,9 +222,9 @@ export class Skier {
     let omega = 0;
     const ae = Math.abs(this.edge), held = Math.abs(THREE.MathUtils.clamp(this.edge + uphill * 0.9, -EDGE_MAX, EDGE_MAX));
     const slick = this.env.slick?.(p.x, p.z) ?? 0; this.slick += (slick - this.slick) * Math.min(1, 14 * dt);
-    const hold = (0.48 + 2.2 * Math.sin(held)) * N * (1 - 0.18 * this.powder) * (1 - 0.66 * slick), pull = -G * n.y * l.y;   // tenue des carres, pesanteur vers la gauche
+    const hold = rig.hold * (0.48 + 2.2 * Math.sin(held)) * N * (1 - 0.18 * this.powder) * (1 - 0.66 * slick), pull = -G * n.y * l.y;   // tenue des carres, pesanteur vers la gauche
     if (ae > 0.02 && Math.abs(vs) > 0.5) {
-      const rGeo = R_SIDECUT * Math.cos(ae) / Math.max(0.12, Math.sin(ae) * 1.6);
+      const rGeo = rig.sidecut * Math.cos(ae) / Math.max(0.12, Math.sin(ae) * 1.6);
       const rBal = (vs * vs) / (G * Math.tan(ae));
       const R = Math.max(rGeo, rBal, 4);
       const bite = THREE.MathUtils.smoothstep(ae, 0.02, 0.16) * (1 - 0.23 * this.powder);
@@ -233,7 +235,7 @@ export class Skier {
       this.carveLoad += (Math.min(1, Math.abs(vs * omega) / (G * 1.2)) - this.carveLoad) * (1 - Math.exp(-14 * dt));
     } else this.carveLoad *= Math.exp(-10 * dt);
     // pivot (virages dérapés, basse vitesse)
-    const pivot = (1 - THREE.MathUtils.smoothstep(speed, 2, 8)) * 1.7 + 0.12;
+    const pivot = (1 - THREE.MathUtils.smoothstep(speed, 2, 8)) * 1.7 * rig.pivot + 0.12;
     omega += inp.steer * pivot * (inp.brake ? 1.6 : 0.6);
 
     // dérapage freiné : skis en travers de la vitesse
@@ -255,21 +257,21 @@ export class Skier {
     // saut : on se tasse tant qu'Espace est maintenu, détente au relâchement
     let pop = 0;
     if (inp.jumpHeld) this.jumpCharge = Math.min(1, this.jumpCharge + dt / 0.75);
-    else if (this.jumpCharge > 0) { pop = 2.3 + 3.4 * this.jumpCharge; this.jumpCharge = 0; }
+    else if (this.jumpCharge > 0) { pop = (2.3 + 3.4 * this.jumpCharge) * rig.pop; this.jumpCharge = 0; }
     // debout par défaut ; on fléchit en virage (charge), en dérapage, à la réception et pour sauter
     const flex = 0.08 + ae * 0.22 + this.carveLoad * 0.3 + (skidding ? 0.25 : 0) + this.landed * (1 + this.impact * 2) + this.jumpCharge * 0.6;
     this.crouch += (Math.min(1, flex) - this.crouch) * Math.min(1, 7 * dt);
     // traînée : debout ~0,62 m², fléchi ~0,5, œuf ~0,26 (air à 2 000 m)
-    const cda = THREE.MathUtils.lerp(0.62 - this.crouch * 0.12, 0.26, this.tuckAmt);
+    const cda = rig.drag * THREE.MathUtils.lerp(0.62 - this.crouch * 0.12, 0.26, this.tuckAmt);
     a.addScaledVector(v, -0.5 * RHO * cda / MASS * speed);
     // frottement de glisse : neige damée ~0,04, croît un peu avec la vitesse ; carres et dérapage freinent
-    let mu = 0.038 + 0.0006 * speed + (skidding ? 0.25 : 0) + ae * 0.012;
+    let mu = 0.038 + rig.glide + 0.0006 * speed + (skidding ? 0.25 * rig.brake : 0) + ae * 0.012;
     // poudreuse : on s'enfonce à basse vitesse, on flotte en prenant de la vitesse
     mu *= 1 - 0.55 * slick;
-    mu += this.powder * (0.03 + 0.09 * Math.max(0, 1 - speed / 15));
+    mu += rig.float * this.powder * (0.03 + 0.09 * Math.max(0, 1 - speed / 15));
     if (Math.abs(vs) > 0.05) a.addScaledVector(s, -Math.sign(vs) * mu * N);
     else if (a.dot(s) * a.dot(s) < (0.06 * N) ** 2) a.addScaledVector(s, -a.dot(s));   // adhérence statique
-    const thick = this.env.deep?.(p.x, p.z) ?? 0; if (thick > 0) a.addScaledVector(v, -DEEP * thick * speed);
+    const thick = this.env.deep?.(p.x, p.z) ?? 0; if (thick > 0) a.addScaledVector(v, -DEEP * rig.float * thick * speed);
     // chasse-neige à basse vitesse
     if (inp.brake && speed <= 2.5) a.addScaledVector(v, -2.2 / Math.max(speed, 0.4));
     // poussée simultanée sur les bâtons : chaque poussée coûte de l'énergie ; fatigué, on pousse moins fort et moins vite
@@ -278,7 +280,7 @@ export class Skier {
     this.stepping = walking;
     if (walking) {
       this.polePhase = -1;
-      const pace = (3.4 - 3.3 * Math.max(0, s.y)) * (1 - 0.22 * this.powder);
+      const pace = (3.4 - 3.3 * Math.max(0, s.y)) * (1 - 0.22 * this.powder) * rig.push;
       this.cadence = 5 + Math.min(3, speed);
       this.stepAngle += dt * this.cadence;
       this.stride = Math.sin(this.stepAngle);
@@ -290,7 +292,7 @@ export class Skier {
       this.period = 0.85 + (1 - this.stamina) * 0.45;
       this.polePhase += dt / this.period;
       const ph = this.polePhase;
-      if (ph > 0.3 && ph < 0.8) a.addScaledVector(s, 7.5 * (0.3 + 0.7 * this.stamina) * Math.sin(Math.PI * (ph - 0.3) / 0.5) * Math.max(0, 1 - Math.max(0, vs) / 10));
+      if (ph > 0.3 && ph < 0.8) a.addScaledVector(s, 7.5 * rig.push * (0.3 + 0.7 * this.stamina) * Math.sin(Math.PI * (ph - 0.3) / 0.5) * Math.max(0, 1 - Math.max(0, vs) / 10));
       if (ph >= 1) {
         if (canPole) { this.polePhase = ph - 1; this.stamina = Math.max(0, this.stamina - 0.07); }
         else this.polePhase = -1;
@@ -306,7 +308,7 @@ export class Skier {
     a.addScaledVector(l, lat);
     this.slip = vl;
     this.skid = THREE.MathUtils.lerp(this.skid, Math.min(1, Math.abs(vl) / 6 + (skidding ? speed / 15 : 0)), 1 - Math.exp(-16 * dt));
-    if (skidding) a.addScaledVector(v, -0.9 * (1 - 0.65 * slick) * G * Math.min(1, speed / 3) * 0.5 / Math.max(speed, 0.5));
+    if (skidding) a.addScaledVector(v, -0.9 * rig.brake * (1 - 0.65 * slick) * G * Math.min(1, speed / 3) * 0.5 / Math.max(speed, 0.5));
 
     if (this.hold && speed > 4) a.addScaledVector(v, -this.hold * (1 - 4 / speed));
     v.addScaledVector(a, dt);

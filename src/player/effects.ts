@@ -191,9 +191,10 @@ export class Effects {
       this.lastSample.copy(sk.pos);
       const f = sk.forward(this.tmp).clone();
       const side = new THREE.Vector3(f.z, 0, -f.x);
-      const l = sk.pos.clone().addScaledVector(side, -0.12), r = sk.pos.clone().addScaledVector(side, 0.12);
+      const { prints, wide } = sk.rig, gap = prints.length > 1 ? prints[1] : wide * 0.6;
+      const l = sk.pos.clone().addScaledVector(side, -gap), r = sk.pos.clone().addScaledVector(side, gap);
       l.y = this.hf.height(l.x, l.z) + 0.02; r.y = this.hf.height(r.x, r.z) + 0.02;
-      this.samples.push({ l, r, side, a: 0.57 + sk.powder * 0.35 + sk.carveLoad * 0.22, width: 0.07 + sk.powder * 0.045 + sk.skid * 0.1, start: separation > 3 });
+      this.samples.push({ l, r, side, a: 0.57 + sk.powder * 0.35 + sk.carveLoad * 0.22, width: 0.07 + wide * 0.5 + sk.powder * 0.045 + sk.skid * 0.1, start: separation > 3 });
       if (this.samples.length > TRACK) this.samples.shift();
       this.rebuildTracks();
     } else if (!active || sk.airborne || sk.fallen > 0) {
@@ -231,9 +232,9 @@ export class Effects {
     else {
       // en dérapage, les skis balaient la neige de côté entre deux empreintes
       const sweep = moved < 3 ? dx * rx + dz * rz : 0;
-      const width = 0.045 + sk.powder * 0.035 + Math.abs(sweep) / 2 + (burst ? 0.08 + sk.impact * 0.12 : 0);
+      const width = 0.045 + sk.rig.wide + sk.powder * 0.035 + Math.abs(sweep) / 2 + (burst ? 0.08 + sk.impact * 0.12 : 0);
       const berm = Math.min(1, 0.45 + sk.skid * 0.6 + sk.carveLoad * 0.4);
-      for (const side of [-0.12, 0.12])
+      for (const side of sk.rig.prints)
         this.tracks.stamp(sk.pos.x + rx * (side - sweep / 2) + f.x * 0.12, sk.pos.z + rz * (side - sweep / 2) + f.z * 0.12, f.x, f.z, 1, width, sk.press, berm);
     }
     this.printed.copy(sk.pos); this.printedHeading = sk.heading;

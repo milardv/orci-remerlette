@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Audio } from '../audio';
 import type { Input } from '../input';
 import type { Avatar } from './avatar';
+import { rideOf } from './rides';
 import type { Action } from '../settings';
 import type { Tipsy } from './tipsy';
 import { Gear, type Rest, type Slope } from './gear';
@@ -138,12 +139,14 @@ export class Visit {
     const { gear } = this;
     const done = gear.update(dt * (inp.fast ? 2.5 : 1), this.time);
     this.pos.copy(this.avatar.root.position);
-    this.prompt = { title: '', sub: gear.move === 'on' || done === 'on' ? 'Chausse en cours' : gear.move === 'off' ? 'Déchausse en cours' : '' };
+    const kind = this.avatar.mount?.ride.id, clips = !kind || kind === 'snowboard';
+    this.prompt = { title: '', sub: gear.move === 'on' || done === 'on' ? clips ? 'Chausse en cours' : 'Tu prends place' : gear.move === 'off' ? clips ? 'Déchausse en cours' : 'Tu mets pied à terre' : '' };
     if (!this.prompt.sub) this.prompt = null;
     if (!done) return;
     if (done === 'on') { this.leaving = true; return; }
     this.pos.copy(gear.stand); this.speed = 0;
-    if (done === 'off') this.message = gear.rest === 'planted' ? { title: 'À pied', sub: 'Tes skis restent plantés ici' } : { title: 'À pied', sub: 'Skis sur l\'épaule' };
+    const { the, id } = rideOf(this.avatar.look), ski = id === 'ski';
+    if (done === 'off') this.message = gear.rest === 'planted' ? { title: 'À pied', sub: ski ? 'Tes skis restent plantés ici' : `Tu laisses ${the} ici` } : { title: 'À pied', sub: ski ? 'Skis sur l\'épaule' : `Tu portes ${the}` };
   }
 
   private returning(dt: number) {
@@ -189,7 +192,7 @@ export class Visit {
     const loaded = this.gear.rest === 'shoulder';
     if (loaded && chalet.floorAt(pos.x, pos.z) !== null) {
       pos.x = from.x; pos.z = from.z; this.speed = 0;
-      if (this.warned <= 0) { this.warned = 4; this.message = { title: 'Pas de skis sur la terrasse', sub: 'Plante-les dehors avant d\'entrer' }; }
+      if (this.warned <= 0) { this.warned = 4; this.message = { title: 'Pas de matériel sur la terrasse', sub: 'Pose-le dehors avant d\'entrer' }; }
     }
     const y = chalet.floorAt(pos.x, pos.z) ?? this.ground.height(pos.x, pos.z);
     pos.y = this.fresh ? y : pos.y + (y - pos.y) * (1 - Math.exp(-dt * 14));
@@ -200,7 +203,7 @@ export class Visit {
 
     const { gear } = this, wear = act || inp.hit('skis');
     if (loaded) {
-      this.prompt = { title: 'Chausser les skis', sub: '', key: 'skis', alt: { key: 'jump', title: 'Les planter' } };
+      this.prompt = { title: rideOf(this.avatar.look).on, sub: '', key: 'skis', alt: { key: 'jump', title: this.avatar.mount ? 'Le poser' : 'Les planter' } };
       if (!wear && !inp.hit('jump')) return;
       if (!this.room(pos, this.heading, -1)) this.message = { title: 'Pas la place ici', sub: 'Avance un peu, à l\'écart des obstacles' };
       else if (wear) gear.putOn(pos, this.heading); else gear.plant(pos, this.heading);
@@ -208,7 +211,7 @@ export class Visit {
     }
     const skiD = Math.hypot(pos.x - gear.planted.x, pos.z - gear.planted.z);
     if (skiD < 2.4) {
-      this.prompt = { title: 'Chausser les skis', sub: '', key: 'skis', alt: this.level > 0 ? undefined : { key: 'jump', title: 'Sur l\'épaule' } };
+      this.prompt = { title: rideOf(this.avatar.look).on, sub: '', key: 'skis', alt: this.level > 0 ? undefined : { key: 'jump', title: this.avatar.mount ? 'Le reprendre' : 'Sur l\'épaule' } };
       const take = this.level <= 0 && inp.hit('jump');
       if (wear || take) { this.walkTo = { then: wear ? 'on' : 'take' }; this.level = 0; this.sip = -1; }
       return;

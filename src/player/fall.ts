@@ -15,6 +15,8 @@ const HAND = 5, FOOT = 7;
 interface Dot { p: THREE.Vector3; v: THREE.Vector3; o: THREE.Vector3; w: number; r: number; push: number; }
 /** Un choc contre la neige : `force` 0..1. */
 export interface Hit { at: THREE.Vector3; force: number; }
+/** Pieds pris dans le snowboard : arrière puis avant. */
+const BOUND = [-(Math.PI / 2 + 0.1), -(Math.PI / 2 - 0.3)], APART = 0.52;
 interface Ski { p: THREE.Vector3; v: THREE.Vector3; q: THREE.Quaternion; spin: THREE.Vector3; free: boolean; rest: THREE.Matrix4; }
 
 export interface FallEnv { hf: HeightField; height(x: number, z: number): number; obstacle(p: THREE.Vector3, r: number): THREE.Vector3 | null; powder(x: number, z: number): number; }
@@ -47,6 +49,10 @@ export class Fall {
     for (let i = 0; i < at.length; i++) for (let j = 0; j < i; j++) this.links.push([i, j, at[i].distanceTo(at[j])]);
   }
 
+  /** Le snowboard reste aux pieds ; les autres engins s'échappent. */
+  private get bound() { return this.avatar.mount?.ride.id === 'snowboard'; }
+  private board = new THREE.Matrix4(); private boardQ = new THREE.Quaternion();
+
   get active() { return this.phase !== 'none'; }
   /** Le corps n'obéit plus au skieur. */
   get limp() { return this.phase === 'tumble' || this.phase === 'lie'; }
@@ -74,12 +80,12 @@ export class Fall {
     this.gear.visible = true; avatar.equipped = false; avatar.poled = true;
     this.pieces.forEach((g, i) => { g.visible = i < 2; });
     this.skis.forEach((s, i) => {
-      s.free = speed > 5; const boot = avatar.boot(i);
-      boot.decompose(s.p, s.q, this.a);
+      s.free = !this.bound && (speed > 5 || !!avatar.mount);
+      avatar.deck(i).decompose(s.p, s.q, this.a);
       s.v.copy(v).multiplyScalar(0.55 + Math.random() * 0.3).addScaledVector(axis, (i ? 1 : -1) * (0.8 + Math.random() * 1.8)); s.v.y += 1.6 + speed * 0.13 * (0.6 + Math.random());
       s.spin.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(6 + speed * 0.5).addScaledVector(axis, turn * 0.8);
     });
-    this.released = speed > 5;
+    this.released = speed > 5 && !this.bound;
     sk.fallen = 9;
   }
 
@@ -130,7 +136,7 @@ export class Fall {
         this.limb(FOOT + s, (s ? 1 : -1) * 0.17, -0.74, 0.16, -0.34, 0.32, 0.004);
         this.limb(HAND + s, (s ? 1 : -1) * 0.46, 0.3, 0.26, -0.42, 0.95, 0.0025);
       }
-      this.tie(FOOT, FOOT + 1, 0.2, 1.25); this.tie(HAND, HAND + 1, 0.16, 9);
+      this.tie(FOOT, FOOT + 1, this.bound ? APART : 0.2, this.bound ? APART : 1.25); this.tie(HAND, HAND + 1, 0.16, 9);
       for (const d of dots) {
         const deep = env.height(d.p.x, d.p.z) + d.r - sink - d.p.y;
         if (deep > 0) { d.p.y += deep; d.push += deep; }
@@ -210,7 +216,10 @@ export class Fall {
     const vt = s.v.length(); if (vt > 0) s.v.multiplyScalar(Math.max(0, 1 - (0.75 + 0.3 * powder + late * 0.5) * G * H / vt));
     s.spin.multiplyScalar(1 - 7 * H);
     const flat = this.b.copy(long).addScaledVector(n, -long.dot(n)).normalize(), left = this.y.crossVectors(n, flat);
-    s.q.slerp(this.q.setFromRotationMatrix(this.m.makeBasis(left, n, flat)), Math.min(1, (5 + i) * H));
+    this.q.setFromRotationMatrix(this.m.makeBasis(left, n, flat));
+    // un snowscoot finit couché sur le côté
+    if (this.avatar.mount?.ride.id === 'snowscoot') { this.q.multiply(this.inv.setFromAxisAngle(this.b.set(0, 0, 1), 1.15)); s.p.y += deep > 0 && s.p.y < g + 0.12 ? 0.004 : 0; }
+    s.q.slerp(this.q, Math.min(1, (5 + i) * H));
   }
 
   /** Corps et skis pendant la chute. */
@@ -220,8 +229,15 @@ export class Fall {
     root.quaternion.setFromRotationMatrix(this.m.makeBasis(this.x, this.y, this.z)); this.inv.copy(root.quaternion).invert();
     const hip = this.a.copy(dots[0].p).add(dots[1].p).multiplyScalar(0.5);
     root.position.copy(hip).addScaledVector(this.y, -HIP);
+    if (this.bound) {
+      // la planche suit la ligne des pieds, semelle à l'opposé du corps
+      const long = this.b.copy(dots[FOOT + 1].p).sub(dots[FOOT].p).normalize(), leg = this.n.copy(this.y).addScaledVector(long, -this.y.dot(long)).normalize();
+      this.board.makeBasis(new THREE.Vector3().crossVectors(leg, long), leg, long); this.boardQ.setFromRotationMatrix(this.board);
+      this.board.setPosition(this.b.copy(dots[FOOT].p).add(dots[FOOT + 1].p).multiplyScalar(0.5).add(this.n.set(-0.055, 0, 0).applyQuaternion(this.boardQ)));
+    }
     for (const i of [0, 1]) {
-      const f = stance.feet[i]; f.p.copy(dots[FOOT + i].p).sub(root.position).applyQuaternion(this.inv);
+      const f = stance.feet[i]; if (this.bound) { f.p.copy(dots[FOOT + i].p).sub(root.position).applyQuaternion(this.inv); f.q.copy(this.inv).multiply(this.boardQ).multiply(this.q.setFromAxisAngle(this.b.set(0, 1, 0), BOUND[i])); continue; }
+      f.p.copy(dots[FOOT + i].p).sub(root.position).applyQuaternion(this.inv);
       const leg = this.b.set(i ? 0.11 : -0.11, HIP, 0).sub(f.p).normalize(), out = this.n.set(1, 0, 0).addScaledVector(leg, -leg.x).normalize();
       f.q.setFromRotationMatrix(this.m.makeBasis(out, leg, this.z.crossVectors(out, leg)));
       f.q.multiply(this.q.setFromAxisAngle(this.b.set(1, 0, 0), -0.25));
@@ -232,7 +248,7 @@ export class Fall {
     root.updateMatrixWorld(true);
     for (const i of [0, 1]) avatar.reach(i, dots[HAND + i].p, 1);
     root.updateMatrixWorld(true);
-    this.skis.forEach((s, i) => { if (s.free) this.pieces[i].matrix.compose(s.p, s.q, this.one); else this.pieces[i].matrix.copy(avatar.boot(i)); });
+    this.skis.forEach((s, i) => { if (s.free) this.pieces[i].matrix.compose(s.p, s.q, this.one); else this.pieces[i].matrix.copy(this.bound ? this.board : avatar.deck(i)); });
     this.gear.updateMatrixWorld(true);
   }
 
@@ -251,7 +267,7 @@ export class Fall {
     root.updateMatrixWorld(true);
     const s = ss(this.up, 0.2, 0.64), pos = this.a, rot = this.q, to = this.b, turn = this.inv;
     this.skis.forEach((ski, i) => {
-      ski.rest.decompose(pos, rot, this.one); avatar.boot(i).decompose(to, turn, this.one); this.one.set(1, 1, 1);
+      ski.rest.decompose(pos, rot, this.one); avatar.deck(i).decompose(to, turn, this.one); this.one.set(1, 1, 1);
       pos.lerp(to, s); pos.y += Math.sin(Math.PI * s) * 0.35;
       this.pieces[i].matrix.compose(pos, rot.slerp(turn, s), this.one);
     });

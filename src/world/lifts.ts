@@ -143,6 +143,14 @@ export class LiftSystem {
   /** Cabanes de surveillance des gares. */
   readonly sheds: { x: number; z: number; r: number; dx: number; dz: number; w: number; h: number }[] = [];
   /** Point à moins de `gap` mètres d'une cabane. */
+  /** Sous le toit d'une gare de télésiège, 0..1. */
+  porch(x: number, z: number) {
+    for (const l of this.lifts) if (l.kind === 'chair' || l.kind === 'gondola') for (const p of [l.up.pts[0], l.up.pts[l.up.pts.length - 1]]) {
+      const a = x - p.x, b = z - p.z, f = Math.abs(a * l.exitDir.x + b * l.exitDir.z), s = Math.abs(a * l.right.x + b * l.right.z + 3);
+      if (f < 22 && s < 12) return (1 - THREE.MathUtils.smoothstep(f, 13, 19)) * (1 - THREE.MathUtils.smoothstep(s, 6, 10));
+    }
+    return 0;
+  }
   shed(x: number, z: number, gap: number) {
     return this.sheds.some(s => { const a = x - s.x, b = z - s.z; return Math.abs(a * s.dx + b * s.dz) < s.w + gap && Math.abs(b * s.dx - a * s.dz) < s.h + gap; });
   }

@@ -4,6 +4,7 @@ import { GRADES, GROUPS, gradeOf, type Feat } from '../player/feats';
 import { seal, unseal, type Card, type Career, type News, type Save, type Stats } from '../player/career';
 import { cleanName } from '../net/party';
 import * as cloud from '../net/cloud';
+import { account, badge } from './account';
 import { PRIZES, gradeName, needOf, type Prize } from '../player/prizes';
 import { crest, hueOf, medal } from './medals';
 import { climb, figureMap, freshSince, legend, POSES, ROTATIONS } from './tree';
@@ -93,7 +94,18 @@ export class CareerBoard {
       const b = el('button', '', label) as HTMLButtonElement; b.type = 'button'; b.dataset.tab = id;
       b.onclick = () => { this.onClick(); this.show(id); }; $('career-tabs').append(b);
     }
+    $('career-account').onclick = () => { this.onClick(); this.show('heroes'); };
     $('career-close').onclick = () => { this.onClick(); this.onClose(); };
+  }
+
+  /** Le compte a répondu : on le dit partout où il est affiché. */
+  linked() {
+    const { me } = this.career; badge($('me'), me, true); badge($('career-account'), me);
+    const card = document.querySelector<HTMLElement>('.account-card'); if (card) this.mine(card);
+  }
+  private mine(box = el('div', 'account-card')) {
+    const { me } = this.career, a = account(me), on = a.tone === 'ok', head = el('small', '', on ? 'Tu es connecté à ton compte' : a.tone === 'wait' ? 'Ton compte' : a.tone === 'warn' ? a.sub.startsWith('Non') ? 'Tu n\'es pas connecté' : 'Tu joues hors ligne' : 'Tu joues sans compte en ligne'), who = el('b', '', me.name === 'Skieur' ? 'Perso sans nom' : me.name);
+    box.dataset.tone = a.tone; box.replaceChildren(head, who, el('p', '', on ? `${a.sub.split(', ')[1].replace(/^s/, 'S')}. Ton nom et ton code secret ont été vérifiés.` : a.tone === 'local' ? me.name === 'Skieur' ? 'Donne-lui un nom puis un code secret : tu retrouveras tes progrès sur tous tes appareils.' : 'Choisis un code secret plus bas : tu retrouveras tes progrès sur tous tes appareils.' : a.tone === 'warn' && a.sub.startsWith('Non') ? 'Ce nom est pris en ligne avec un autre code. Reprends-le avec le bon code, ou change de nom. Tes progrès restent sur cet appareil.' : `${a.sub}.`)); return box;
   }
 
   open(tab: Tab = this.tab) { this.note = ''; this.picked = null; this.places = {}; this.show(tab); }
@@ -108,7 +120,7 @@ export class CareerBoard {
     const left = next ? next[0] - n : 0;
     const gift = PRIZES.find(p => p.grade === i + 1);
     $('career-next').textContent = next ? `Encore ${left} succès pour ${next[1]}` : 'Tu es au sommet'; if (gift) $('career-next').append(el('em', '', `À gagner : ${gift.name}`));
-    $('career-fill').style.width = `${next ? (n - GRADES[i][0]) / (next[0] - GRADES[i][0]) * 100 : 100}%`;
+    badge($('career-account'), career.me); $('career-fill').style.width = `${next ? (n - GRADES[i][0]) / (next[0] - GRADES[i][0]) * 100 : 100}%`;
     $('career-ladder').replaceChildren(...GRADES.map(([need, name], k) => {
       const li = el('li', k === i ? 'now' : k < i ? 'past' : ''); li.innerHTML = crest(k, k <= i); li.append(el('b', '', name), el('small', '', k <= i ? '' : `${need}`)); return li;
     }).reverse());
@@ -288,7 +300,7 @@ export class CareerBoard {
       if (!cloud.ready) { this.tell(`Aucun perso nommé « ${wanted} » dans ce navigateur. S'il est sur un autre appareil, ouvre ici son lien de sauvegarde.`); return; }
       if (!code.value) { this.tell('Ce perso n\'est pas dans ce navigateur : ajoute son code secret pour le chercher en ligne.'); return; }
       go.disabled = true; const r = await cloud.load(wanted, code.value.trim()); go.disabled = false;
-      if ('error' in r) this.tell(r.error); else { career.adopt({ ...r.save, code: code.value.trim() }); this.tell(`${r.save.name} est de retour.`); }
+      if ('error' in r) this.tell(r.error); else { cloud.mark(r.save, 200); career.adopt({ ...r.save, code: code.value.trim() }); this.tell(`Connecté : ${r.save.name} est de retour.`); }
     };
     add.onclick = () => {
       this.onClick(); const n = cleanName(name.value);
@@ -309,7 +321,7 @@ export class CareerBoard {
       named.push(el('h3', '', 'Donne un nom à ton perso'), form);
     }
     const left = el('div', 'half'), right = el('div', 'half');
-    left.append(say, list, el('p', 'hint', 'Tout s\'enregistre au fur et à mesure dans ce navigateur.')); right.append(...named, el('h3', '', 'Reprendre ou créer un perso'), find, el('h3', '', `Emporter ${career.me.name} ailleurs`), ...this.carry());
+    left.append(this.mine(), say, el('h3', '', career.all.length > 1 ? 'Persos sur cet appareil' : 'Perso sur cet appareil'), list, el('p', 'hint', 'Tout s\'enregistre au fur et à mesure dans ce navigateur.')); right.append(...named, el('h3', '', 'Reprendre ou créer un perso'), find, el('h3', '', `Emporter ${career.me.name} ailleurs`), ...this.carry());
     return [left, right];
   }
   private tell(text: string) { this.note = text; this.show('heroes'); $('career-body').scrollTop = 0; }

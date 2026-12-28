@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Audio } from '../audio';
 import type { Avatar, Loose, Stance } from './avatar';
+import { FEET, carryOf } from './rides';
 
 const { lerp, clamp, smoothstep: ss } = THREE.MathUtils;
 const UP = THREE.Object3D.DEFAULT_UP, SIDE = new THREE.Vector3(1, 0, 0), AXIS = new THREE.Vector3(0, 0, 1);
@@ -62,11 +63,14 @@ export class Gear {
     this.avatar.equipped = true;
   }
 
+  /** Port de l'engin choisi ; absent à skis. */
+  private get kit() { return this.avatar.mount ? carryOf(this.avatar.look) : null; }
+
   private gathered = false;
   /** Skis aux pieds, les deux bâtons réunis dans la main gauche : `k` va de 0 (un par gant) à 1. */
   gather(k: number, hand: THREE.Vector3, tilt: number) {
     const { avatar } = this, root = avatar.root;
-    if (k <= 0) { if (this.gathered) this.hide(); return; }
+    if (k <= 0 || avatar.mount) { if (this.gathered) this.hide(); return; }
     if (!this.gathered) {
       this.gathered = this.group.visible = true; avatar.poled = false;
       for (const s of this.loose.skis) s.visible = false;
@@ -131,10 +135,11 @@ export class Gear {
   private dress(clock: number, crossed: (t: number) => boolean, off: boolean) {
     const { audio, avatar, ground, stance } = this, u = clamp(this.t, 0, LENGTH);
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    const kit = this.kit, clips = !kit || kit.stuck, feet = kit && FEET[avatar.mount!.ride.id];
     // bruits et neige calés sur le geste
-    if (crossed(0.3)) audio.play('pole', 0.6);
+    if (!kit && crossed(0.3)) audio.play('pole', 0.6);
     if (off) {
-      for (const c of CLICK) if (crossed(c)) audio.play('ski-out', 0.8, 0.95 + Math.random() * 0.1);
+      if (clips) for (const c of CLICK) if (crossed(c)) audio.play('ski-out', 0.8, 0.95 + Math.random() * 0.1);
       for (const s of STEP) if (crossed(s + 0.05)) audio.play('boot-snow', 0.6, 0.95 + Math.random() * 0.1);
       if (crossed(1.95)) audio.play('ski-lift', 0.9);
       if (this.rest === 'planted' && crossed(0.45)) { audio.play('ski-plant', 0.9); ground.puff(this.planted, 14); }
@@ -142,12 +147,12 @@ export class Gear {
       if (this.rest === 'planted' && crossed(0.35)) audio.play('ski-lift', 0.8);
       if (crossed(1.9)) {
         audio.play('ski-drop', 0.9);
-        for (const x of [-0.12, 0.12]) {
+        for (const x of kit ? [0] : [-0.12, 0.12]) {
           ground.puff(Gear.beside(this.spot, this.heading, x, this.a), 16);
           ground.trace(this.a.x + fx * 0.1, this.a.z + fz * 0.1, fx, fz);
         }
       }
-      for (const c of CLICK) if (crossed(c)) { audio.play('ski-in', 1, 0.95 + Math.random() * 0.1); ground.puff(this.spot, 5); }
+      for (const c of CLICK) if (crossed(c)) { audio.play(clips ? 'ski-in' : 'boot-snow', 1, 0.95 + Math.random() * 0.1); ground.puff(this.spot, 5); }
     }
 
     // le corps passe du sol aux skis
@@ -162,8 +167,8 @@ export class Gear {
     for (let i = 0; i < 2; i++) {
       const side = i ? 0.12 : -0.12, t = (u - STEP[i]) / 0.9;
       const go = ss(t, 0, 0.72), press = ss(t, 0.74, 0.95);
-      const q = this.feet[i].q.slerpQuaternions(this.yaw, this.tilt, go), p = this.feet[i].p;
-      this.at(side, -0.045, 0, p).lerp(this.a.set(side, 0, 0).applyQuaternion(this.tilt).add(this.spot), go);
+      const at = feet?.[i], q = this.feet[i].q.slerpQuaternions(this.yaw, at ? this.q.setFromAxisAngle(UP, at[3]).premultiply(this.tilt) : this.tilt, go), p = this.feet[i].p;
+      this.at(side, -0.045, 0, p).lerp((at ? this.a.set(at[0], at[1], at[2]) : this.a.set(side, 0, 0)).applyQuaternion(this.tilt).add(this.spot), go);
       air[i] = Math.sin(Math.PI * go);
       p.y += 0.3 * air[i];
       // la pointe entre d'abord dans la butée, puis le talon s'enfonce
@@ -176,19 +181,20 @@ export class Gear {
     const bow = ss(u, 0.75, 1.6) * (1 - ss(u, 1.95, 2.55)), work = Math.max(air[0], air[1]);
     const wr = 1 - 0.7 * air[0], wl = 1 - 0.7 * air[1];
     stance.hip.set((this.feet[0].p.x * wr + this.feet[1].p.x * wl) / (wr + wl) - 0.05 * bow,
-      lerp(lerp(0.965, 0.935, m) - 0.035 * work, off ? 0.55 : 0.62, bow), lerp(0, -0.06, m) - 0.27 * bow);
-    stance.fwd = lerp(0.05, 0.13, m) + (off ? 1.0 : 0.85) * bow + 0.22 * work;
+      lerp(lerp(0.965, 0.935, m) - 0.035 * work, off ? 0.55 : 0.62, bow * (kit?.ground ? 0.25 : 1)), feet ? ((this.feet[0].p.z * wr + this.feet[1].p.z * wl) / (wr + wl)) * m - 0.27 * bow * (1 - m) : lerp(0, -0.06, m) - 0.27 * bow);
+    stance.fwd = lerp(0.05, 0.13, m) + (off ? 1.0 : 0.85) * bow * (kit?.ground ? 0.2 : 1) + 0.22 * work;
     stance.twist = -0.42 * bow; stance.side = 0.22 * bow;
     avatar.stance(stance);
+    if (avatar.mount) avatar.mount.settle(ss(u, 3.75, LENGTH - 0.05), clock);
 
     // paire de skis : repos, tenue à la hanche, au ras de la neige, lâchée à plat
     const s1 = ss(u, 0.3, 1.1), s2 = ss(u, 1.05, 1.68), drop = clamp((u - 1.72) / 0.2, 0, 1) ** 2;
     this.restPose(this.from);
     const { p, q } = this.pair;
-    p.copy(this.from.p).lerp(this.at(-OFF, 0.88, 0.12, this.a), s1);
+    p.copy(this.from.p); if (!kit?.ground) p.lerp(this.at(-OFF, 0.88, 0.12, this.a), s1);
     p.addScaledVector(this.b.set(Math.cos(this.heading), 0, -Math.sin(this.heading)), -0.14 * Math.sin(Math.PI * s1));
     p.lerp(this.a.copy(this.spot).addScaledVector(UP, low), s2).lerp(this.spot, drop);
-    q.copy(this.from.q).slerp(this.q.setFromEuler(this.e.set(0.06, this.heading, 0, 'YXZ')), s1).slerp(this.tilt, s2);
+    if (kit) q.copy(this.from.q).slerp(this.tilt, Math.max(0.35 * s1, s2)); else q.copy(this.from.q).slerp(this.q.setFromEuler(this.e.set(0.06, this.heading, 0, 'YXZ')), s1).slerp(this.tilt, s2);
     this.lay(Math.PI / 2 * s1, drop);
 
     // main droite sur les skis, main gauche sur les bâtons plantés
@@ -197,7 +203,7 @@ export class Gear {
     const planted = (this.rest === 'planted' ? 1 : ss(u, 0, 0.32)) * (1 - ss(u, 2.15, 2.5)), share = ss(u, 2.6, 3.1), free = ss(u, 3.3, 3.8);
     this.poles(planted, share, free, this.rest === 'planted' ? ss(u, 0.1, 0.5) : 1);
     // en déchaussant, la pointe du bâton appuie sur la talonnière
-    if (off) for (let i = 0; i < 2; i++) {
+    if (off && !kit) for (let i = 0; i < 2; i++) {
       const w = 1 - ss(Math.abs(u - CLICK[i] - 0.06), 0.06, 0.4); if (w <= 0) continue;
       const side = i ? 1 : -1;
       const hand = this.a.set(side * 0.38, 1.13, 0.3).applyQuaternion(this.tilt).add(this.spot);
@@ -248,6 +254,12 @@ export class Gear {
 
   /** Paire posée sur l'épaule droite, spatules devant, butées calées derrière l'épaule. */
   private carried(out: { p: THREE.Vector3; q: THREE.Quaternion }) {
+    const { kit } = this, { root } = this.avatar;
+    if (kit) {
+      // sous le bras, ou roulé à côté de soi
+      out.q.copy(root.quaternion).multiply(this.q.setFromEuler(this.e.set(...kit.e))); out.p.set(...kit.p).applyQuaternion(root.quaternion).add(root.position);
+      if (kit.ground) out.p.y = this.ground.height(out.p.x, out.p.z); return;
+    }
     this.m.copy(this.avatar.chest).decompose(out.p, out.q, this.a);
     this.q.setFromEuler(this.e.set(0.17, 0.05, 0));
     out.p.add(this.a.set(-0.205, 0.655, 0).sub(this.b.set(0, 0, 0.36).applyQuaternion(this.q)).applyQuaternion(out.q));
@@ -255,6 +267,10 @@ export class Gear {
   }
 
   private upright(out: { p: THREE.Vector3; q: THREE.Quaternion }) {
+    if (this.kit && !this.kit.stuck) {
+      this.at(-OFF - 0.1, 0, 0.35, out.p); out.p.y = this.ground.height(out.p.x, out.p.z);
+      out.q.setFromUnitVectors(UP, this.ground.normal(out.p.x, out.p.z, this.a)).multiply(this.q.setFromAxisAngle(UP, this.heading)); return;
+    }
     this.at(-OFF, 0, 0.55, out.p);
     out.p.y = this.ground.height(out.p.x, out.p.z) + 0.6;
     out.q.setFromEuler(this.e.set(-Math.PI / 2 + 0.07, this.heading, 0, 'YXZ'));
@@ -263,6 +279,7 @@ export class Gear {
   /** Place les deux skis dans le repère de la paire : semelle contre semelle (0) à posés côte à côte (1). */
   private lay(roll: number, open: number) {
     this.k.compose(this.pair.p, this.pair.q, this.one);
+    if (this.kit) { this.loose.skis[0].matrix.copy(this.k); return; }
     for (let i = 0; i < 2; i++) {
       const turn = i ? Math.PI + roll + open * Math.PI / 2 : roll * (1 - open);
       this.m.compose(this.a.set((i ? 1 : -1) * 0.12 * open, 0, 0), this.q.setFromAxisAngle(AXIS, turn), this.one);
@@ -271,11 +288,13 @@ export class Gear {
   }
 
   private grasp(z: number, above: number, weight: number) {
+    if (this.kit) { this.avatar.reach(0, this.a.set(...this.kit.hand).applyMatrix4(this.k), weight, HOLD); return; }
     this.avatar.reach(0, this.a.set(0, 0, z).applyMatrix4(this.k).addScaledVector(UP, above), weight, HOLD);
   }
 
   /** Bâtons : dans la main gauche, plantés à gauche, puis un dans chaque gant. */
   private poles(planted: number, share: number, free: number, hold: number, sway = 0) {
+    if (this.kit) return;
     const { avatar } = this, root = avatar.root;
     const carry = this.b.set(0.33, 1.04 + 0.015 * Math.cos(sway * 2), 0.2 + 0.1 * Math.sin(sway)).applyQuaternion(root.quaternion).add(root.position);
     const fixed = this.at(0.42, 1.1, 0.3, this.c);
