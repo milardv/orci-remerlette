@@ -11,7 +11,12 @@ const el = (tag: string, cls = '', text = '') => { const e = document.createElem
 const store = (key: string, value?: string) => { try { if (value === undefined) return localStorage.getItem(key) ?? ''; localStorage.setItem(key, value); } catch { /* stockage refusé */ } return ''; };
 
 /** Tenue enregistrée sur cet appareil, vide tant qu'aucun choix n'a été fait. */
-export const savedLook = () => cleanLook(store('om.look'));
+const firstTitine = encode({ ...TITINE_LOOK, skin: 1, hair: 2, hairColor: 4, hat: 3, hat1: 17, eyes: 1,
+  top1: 17, top2: 0, bottom1: 17, boots2: 17, ski1: 17, ski2: 7 });
+export const savedLook = () => {
+  const saved = cleanLook(store('om.look'));
+  return saved === firstTitine ? encode(TITINE_LOOK) : saved;
+};
 /** Réglage sans objet tant que la pièce n'est pas portée. */
 const NEEDS: Record<string, [string, number]> = { hat1: ['hat', 5], hat2: ['hat', 5], eyes1: ['eyes', 3], back1: ['back', 2], neck1: ['neck', 0], beard: ['body', 2] };
 /** Hauteur visée et recul, par onglet. */
@@ -195,9 +200,10 @@ export class Profile {
     if (!this.held) this.turn += dt * 0.28;
     const breath = 0.5 + 0.5 * Math.sin(this.t * 1.5);
     a.root.visible = true;
-    // sur un engin, il enchaîne quelques virages sur place
-    const carve = this.look.ride && this.tab === 'ride' ? 0.42 * Math.sin(this.t * 1.25) : 0;
-    a.pose({ mode: 'ski', crouch: (this.look.ride ? 0.2 + Math.abs(carve) * 0.5 : 0.07) + 0.012 * breath, lean: carve, tuck: 0, pole: 0, t: this.t });
+    const shift = this.look.body === TITINE && !this.look.ride && !this.held ? Math.sin(this.t * 2.35) : 0;
+    const carve = this.look.ride && this.tab === 'ride' ? 0.42 * Math.sin(this.t * 1.25) : 0.27 * shift;
+    const crouch = this.look.ride ? 0.2 + Math.abs(carve) * 0.5 : 0.07 + 0.14 * shift * shift;
+    a.pose({ mode: 'ski', crouch: crouch + 0.012 * breath, lean: carve, tuck: 0, pole: 0, t: this.t });
     const [y, r] = this.look.ride === 4 && (this.tab === 'ride' || this.tab === 'styles') ? [0.3, 5] : FRAMES[this.tab], tall = Math.max(1, 0.72 * box.height / Math.max(1, box.width) * (r > 4 ? 1.35 : 1));
     this.aim.y += (y * a.tall - this.aim.y) * ease; this.aim.r += (r * this.zoom * tall - this.aim.r) * ease;
     const { r: d } = this.aim;

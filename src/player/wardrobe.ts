@@ -16,7 +16,7 @@ const BOOTS = ['BootsModerne', 'BootsRetro', 'BootsCuir'], SKIS = ['SkisPiste', 
 export function pieces(l: Look) {
   const bare = l.top === 3;
   return {
-    suit: l.body === TITINE ? ['Titine', 'HeadFemme', 'Gloves', 'Socks', HAIRDOS[l.hair], HATS[l.hat], EYES[l.eyes]].filter(Boolean) : [FACES[l.body] ?? 'Head', TOPS[l.top], BOTTOMS[l.bottom], ...(bare ? ['Arms', 'Hands'] : ['Gloves']), ...(l.bottom === 2 ? ['Legs', 'Socks'] : []),
+    suit: l.body === TITINE ? ['Titine', 'HeadTitine', 'Gloves', 'Socks', l.hair === 1 ? 'HairWaves' : HAIRDOS[l.hair], HATS[l.hat], EYES[l.eyes]].filter(Boolean) : [FACES[l.body] ?? 'Head', TOPS[l.top], BOTTOMS[l.bottom], ...(bare ? ['Arms', 'Hands'] : ['Gloves']), ...(l.bottom === 2 ? ['Legs', 'Socks'] : []),
       HAIRDOS[l.hair], l.body === 2 ? '' : BEARDS[l.beard], HATS[l.hat], EYES[l.eyes], l.back === 1 ? 'ExtraBanane' : '', ['', 'ExtraEcharpe', 'ExtraDossard'][l.neck]].filter(Boolean),
     pack: l.back === 0 ? ['Pack'] : [], boots: [BOOTS[l.boots]], skis: [SKIS[l.ski]], poles: ['Poles'],
   };
@@ -143,27 +143,48 @@ const PAINT: Record<string, string> = {
     }
     c = mix(c, c * 0.6, line(y - 1.035, 0.004));
     c *= 0.95 + 0.1 * grain(vRest);`,
+  Visage: /* glsl */`
+    if (vRest.y > uCut) discard;
+    vec3 c = uA * (2.0 * vPaint.gba);
+    c = mix(c, uA, 0.18 * smoothstep(0.017, 0.05, abs(vRest.x)));
+    float lip = exp(-pow(length(vec2(vRest.x, (vRest.y - 1.648) * 2.8)) / 0.024, 2.0)) * step(0.055, vRest.z);
+    float pore = noise(vRest.xy * 760.0 + vRest.z * 338.0);
+    rough = 0.57 - 0.26 * lip + 0.07 * pore;
+    relief = 0.00004 * pore;`,
+  Ondulations: /* glsl */`
+    if (vRest.y > uCut + 0.24 * min(vRest.z, 0.0)) discard;
+    float angle = atan(vRest.x, vRest.z + 0.028);
+    float locks = noise(vec2(38.0 * angle + 1.4 * sin(vRest.y * 45.0), vRest.y * 8.0));
+    float fibre = noise(vec2(168.0 * angle + 6.0 * locks, vRest.y * 20.0));
+    float shine = smoothstep(0.45, 0.96, locks) * (0.25 + 0.75 * fibre);
+    vec3 c = uA * (0.24 + 0.67 * vPaint.b + 0.48 * shine);
+    c += vec3(0.024, 0.012, 0.006) * shine;
+    rough = 0.47 + 0.17 * fibre;
+    relief = 0.00023 * fibre;`,
   Bikini: /* glsl */`
     float edge = (vPaint.b - 0.5) * 0.2, cloth = over(edge);
     vec3 fabric = vRest.y > 1.15 ? uB : uC;
-    // Pois décalés et double liseré sur le patron au repos.
+    // Dentelle florale sur doublure opaque, empiècement lisse et galon festonné.
     float ax = abs(vRest.x), y = vRest.y;
-    vec2 cup = vec2(ax - 0.092, vRest.z - 0.137);
+    vec2 cup = vec2(ax - 0.097, vRest.z - 0.137);
     vec2 uv = vec2(0.17 * atan(ax, vRest.z + 0.025), y);
-    if (y > 1.235 && vRest.z > 0.075) {
-      uv = vec2(0.102 * atan(cup.x, cup.y), 0.116 * atan(y - 1.316, length(cup)));
-    }
-    vec2 grid = uv / 0.026;
-    float detail = 1.0 - smoothstep(0.22, 0.6, length(fwidth(grid)));
+    if (y > 1.20 && vRest.z > 0.085)
+      uv = vec2(0.102 * atan(cup.x, cup.y), 0.116 * atan(y - 1.307, length(cup)));
+    vec2 grid = uv / 0.038;
+    float detail = 1.0 - smoothstep(0.12, 0.6, length(fwidth(grid)));
     grid.x += mod(floor(grid.y), 2.0) * 0.5;
-    float dots = (1.0 - smoothstep(0.089, 0.145, length(fract(grid) - 0.5))) * detail
-      * smoothstep(0.009, 0.014, edge) * (y < 1.15 ? 1.0 : smoothstep(0.105, 0.15, vRest.z));
-    float seam = line(edge - 0.003, 0.0025) + 0.65 * line(edge - 0.009, 0.0007);
-    fabric = mix(fabric, vec3(1.0, 0.94, 0.85), clamp(dots + seam, 0.0, 1.0));
-    // Surpiqûres, trame du lycra et boucles dorées aux bretelles.
-    float stitch = line(edge - 0.006, 0.00055) * over(sin(1050.0 * (vRest.x + y + vRest.z)));
-    float trim = line(y - 1.395, 0.006) * step(0.09, ax) * vPaint.a * cloth;
-    fabric = mix(fabric * (1.0 - 0.28 * stitch), vec3(0.89, 0.53, 0.13), trim);
+    vec2 petal = fract(grid) - 0.5;
+    float r = length(petal), a = atan(petal.y, petal.x);
+    float flowers = line(r - 0.26 - 0.116 * cos(5.0 * a), 0.035) + line(r - 0.08, 0.027);
+    float net = abs(sin(790.0 * (uv.x + uv.y)) * sin(790.0 * (uv.x - uv.y)));
+    float panel = y < 1.15 ? 1.0 : over(edge - 0.029 + 0.003 * sin(uv.x * 355.0));
+    float lace = cloth * panel * detail * (flowers * 0.79 + net * 0.34);
+    float seam = line(edge - 0.004, 0.003) + 0.55 * line(edge - 0.009, 0.00085);
+    float dart = line(ax - 0.004, 0.001) * vPaint.a * cloth;
+    float wire = line(y - 1.231 - 0.014 * cos(32.0 * ax), 0.004) * vPaint.a * cloth;
+    float stitch = line(edge - 0.008, 0.001) * over(sin(1200.0 * (vRest.x + y + vRest.z)));
+    fabric *= 0.92 + 0.23 * lace - 0.08 * panel + 0.13 * seam - 0.22 * (stitch + dart + wire);
+    fabric += vec3(0.075, 0.057, 0.051) * (lace + seam);
     float pore = noise(vec2(vRest.x + 0.6 * vRest.z, y - 0.3 * vRest.z) * 780.0);
     float shade = fbm(vRest.xy * 38.0 + vRest.z * 31.0);
     float warm = exp(-pow(abs(y - 0.52) / 0.06, 2.0)) + 0.55 * exp(-pow(abs(y - 1.44) / 0.055, 2.0));
@@ -171,9 +192,9 @@ const PAINT: Record<string, string> = {
     float navel = vPaint.a * exp(-pow(length(vec2(ax, (y - 1.103) * 0.65)) / 0.006, 2.0));
     skin *= 1.0 - 0.37 * navel - 0.11 * line(edge + 0.002, 0.002);
     vec3 c = mix(skin, fabric, cloth);
-    relief = 0.0008 * seam + 0.00035 * stitch + 0.001 * trim - 0.0016 * navel
-      + mix(0.000045 * pore, 0.00012 * knit(uv * 320.0), cloth);
-    rough = mix(0.56 + 0.10 * pore, 0.43 - 0.22 * trim, cloth);`,
+    relief = 0.0008 * seam + 0.00035 * stitch + 0.00020 * (wire + lace + dart) - 0.0016 * navel
+      + mix(0.000045 * pore, 0.000065 * knit(uv * 320.0), cloth);
+    rough = mix(0.66 + 0.07 * pore, 0.59 - 0.14 * seam, cloth);`,
   Peau: /* glsl */`
     if (vRest.y > uCut) discard;
     float head = over(vRest.y - 1.5), ax = abs(vRest.x), ey = vRest.y - 1.7205, front = smoothstep(0.02, 0.05, vRest.z);
@@ -199,6 +220,7 @@ const PAINT: Record<string, string> = {
     vec3 white = mix(vec3(0.84, 0.82, 0.8), vec3(0.8, 0.6, 0.55), smoothstep(6.5, 11.0, r));
     vec3 iris = uA * (0.3 + 0.75 * fibre); iris = mix(iris, uA * 0.9 + vec3(0.05, 0.03, 0.0), 0.5 * smoothstep(4.4, 2.4, r)); iris *= mix(0.25, 1.0, smoothstep(6.2, 5.0, r));
     vec3 c = mix(white, iris, smoothstep(6.4, 5.8, r)); c = mix(c, vec3(0.004), smoothstep(2.55, 2.15, r));
+    if (uMotif == 1) c *= mix(0.72, 0.29, smoothstep(0.0, 0.006, vRest.y - 1.7205));
     float ex = vRest.x - sign(vRest.x) * 0.0349, spark = smoothstep(0.0012, 0.0007, length(vec2(ex - 0.0021, vRest.y - 1.7232)));
     c = mix(c, vec3(1.0), spark * 0.9); glow = spark * 0.6; rough = 0.08;`,
   Cheveux: /* glsl */`
@@ -259,9 +281,11 @@ function dyes(kind: string, l: Look): [THREE.Color, THREE.Color, THREE.Color, nu
   switch (kind) {
     case 'Haut': return [c(l.top1), c(l.top2), c(l.top3), l.topMotif];
     case 'Bas': return [c(l.bottom1), c(l.bottom2), c(l.top3), l.bottomMotif];
-    case 'Bikini': return [new THREE.Color(SKINS[l.skin]), c(l.top1), c(l.bottom1), 0];
+    case 'Visage':
+    case 'Bikini': return [new THREE.Color(l.skin === 2 ? '#c1845e' : SKINS[l.skin]), c(l.top1), c(l.bottom1), 0];
     case 'Peau': return [new THREE.Color(SKINS[l.skin]), new THREE.Color(HAIRS[l.hairColor]), none, l.body === 0 && l.beard < 2 ? 1 : 0];
-    case 'Oeil': return [new THREE.Color(['#5b7f95', '#4d6b3c', '#4a2f1c'][(l.skin + l.hairColor) % 3]), new THREE.Color(SKINS[l.skin]), none, 0];
+    case 'Oeil': return [new THREE.Color(l.body === TITINE ? '#432619' : ['#5b7f95', '#4d6b3c', '#4a2f1c'][(l.skin + l.hairColor) % 3]), new THREE.Color(SKINS[l.skin]), none, Number(l.body === TITINE)];
+    case 'Ondulations':
     case 'Cheveux': return [new THREE.Color(HAIRS[l.hairColor]), none, none, 0];
     case 'Gants': return [c(2).multiplyScalar(0.6), c(l.top2), none, 0];
     case 'Chaussettes': return [c(0), c(l.top2), none, 0];
@@ -300,7 +324,7 @@ export function material(kind: string, l: Look, shade: THREE.IUniform<number>, o
   if (own && kind === 'Haut') a.copy(own);
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, {
-      uGrit, uA: { value: a }, uB: { value: b }, uC: { value: c }, uMotif: { value: motif }, uShade: shade, uCut: { value: kind === 'Cheveux' ? CUT[l.hat] : kind === 'Peau' ? SCALP[l.hat] : kind === 'Bas' ? [0.89, 0.89, 0.945, 0.955][l.top] : l.bottom === 0 && (kind === 'Chaussure' || kind === 'Boucles') ? 0.18 : 9 }, uCollar: { value: l.top }, uZip: { value: l.top < 2 || l.topMotif === 9 || l.topMotif === 5 ? 1 : 0 },
+      uGrit, uA: { value: a }, uB: { value: b }, uC: { value: c }, uMotif: { value: motif }, uShade: shade, uCut: { value: kind === 'Cheveux' || kind === 'Ondulations' ? CUT[l.hat] : kind === 'Peau' || kind === 'Visage' ? SCALP[l.hat] : kind === 'Bas' ? [0.89, 0.89, 0.945, 0.955][l.top] : l.bottom === 0 && (kind === 'Chaussure' || kind === 'Boucles') ? 0.18 : 9 }, uCollar: { value: l.top }, uZip: { value: l.top < 2 || l.topMotif === 9 || l.topMotif === 5 ? 1 : 0 },
     });
     sh.vertexShader = sh.vertexShader.replace('void main() {', `attribute vec4 color; attribute vec3 rest; varying vec3 vRest, vRestN; varying vec4 vPaint;
 void main() { vRest = rest * ${UNIT}; vRestN = normal; vPaint = color;`);

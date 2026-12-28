@@ -1689,7 +1689,7 @@ class Game {
       this.avatar.pose({
         crouch: this.fall.active ? 0.95 * (1 - THREE.MathUtils.smoothstep(rising, 0.4, 1)) + 0.1 : form.flex, lean: this.lean + this.tipsy.roll * (1 - this.air), tuck: sk.tuckAmt * (1 - this.air), pole: 0,
         twist: form.twist, gaze: form.gaze + (THREE.MathUtils.clamp(this.bearing.from(sk.heading), -0.95, 0.95) - form.gaze) * 0.75 * (1 - this.air), wedge: form.wedge, spread: form.spread, load: form.load, coil: form.coil, toss: form.toss, absorb: form.absorb, shake: form.shake, cross: this.cross * (1 - this.air), along: this.along,
-        verticalSpeed: sk.vel.y, polePhase: sk.polePhase, stride: sk.stride, step: sk.stepping ? sk.stepAngle / (Math.PI * 2) % 1 : -1, air: this.air, mode: 'ski', t: this.t,
+        speed: sk.speed, verticalSpeed: sk.vel.y, polePhase: sk.polePhase, stride: sk.stride, step: sk.stepping ? sk.stepAngle / (Math.PI * 2) % 1 : -1, air: this.air, mode: 'ski', t: this.t,
         ...posture,
         nod: posture.nod + this.tipsy.nod,
       });

@@ -1040,10 +1040,16 @@ if '--titine' in sys.argv:
     sys.path.insert(0, str(root / 'tools'))
     import titine
     model = 'titine'
-    kit = [p for p in PARTS if p['name'] in ('HeadFemme', 'HairQueue', 'HatBandeau', 'EyesSoleil',
-                                             'Gloves', 'Socks', 'BootsModerne', 'SkisPiste', 'Poles')]
+    kit = [p for p in PARTS if p['name'] in ('Gloves', 'Socks', 'BootsModerne', 'SkisPiste', 'Poles')]
+    head, eyes = [p for p in PARTS if p['name'] == 'HeadFemme']
+    base = BODY['femme']
+    keep = (base[:, 1] > 1.541) & (np.hypot(base[:, 0], base[:, 2]) < .087 + ss(base[:, 1], 1.57, 1.6))
+    head['v'], head['t'], _ = crop(base, CORPS['femme_t'].astype(int), keep)
+    cap = next(p for p in PARTS if p['name'] == 'HairLong')
     PARTS.clear()
     titine.make(BODY['femme'].copy(), CORPS['femme_t'], BONES, INDEX, fold, pack_weights, part, ss, normals)
+    titine.portrait(root / 'raw/titine-reference.png', head, eyes, PARTS, bind_head, part, ss)
+    titine.waves(cap, BONES, INDEX, pack_weights, part, ss)
 write(root / f'public/data/{model}.glb')
 
 # Le jeu réutilise le matériel de skier.glb. Dans Blender, garder une silhouette complète.
@@ -1076,10 +1082,6 @@ for (name, material), g in merged().items():
                 for v in on: group.add([int(v)], float(g['w'][v, k]), 'ADD')
     obj.modifiers.new('Articulation', 'ARMATURE').object = rig
 if model == 'titine':
-    for side, label in SIDES:
-        arm = rig.pose.bones['Shoulder' + label]
-        arm.rotation_mode = 'XYZ'
-        arm.rotation_euler.z = -side * .39
     for area in bpy.context.screen.areas:
         if area.type == 'VIEW_3D':
             view = area.spaces.active
@@ -1087,4 +1089,5 @@ if model == 'titine':
             view.overlay.show_overlays = False
             view.region_3d.view_distance = 3.2
             view.region_3d.view_location = (0, 0, .92)
+    titine.animate(rig, root / 'tools/titine-motion.npz')
 bpy.ops.wm.save_as_mainfile(filepath=str(root / f'tools/{model}.blend'), compress=True)

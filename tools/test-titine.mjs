@@ -9,7 +9,7 @@ async function model(name) {
   const bytes = await readFile(new URL(`../public/data/${name}.glb`, import.meta.url));
   const { scene } = await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '');
   let mesh;
-  scene.traverse(o => { if (o.isSkinnedMesh) mesh ??= o; });
+  scene.traverse(o => { if (o.isSkinnedMesh && (name === 'skier' || o.name === 'Titine')) mesh ??= o; });
   return mesh;
 }
 
@@ -34,22 +34,48 @@ let reference;
 for (const rate of [120, 60, 30]) {
   const motion = new TitineMotion(base.skeleton, suit.skeleton);
   assert.equal(motion.springs.length, 8);
+  assert.equal(motion.locks.length, 2);
   const peaks = motion.springs.map(() => 0);
+  const hair = motion.locks.map(() => 0);
   for (let i = 0; i < 5 * rate; i++) {
     const t = i / rate, k = t > 1 && t < 1.6 ? Math.sin((t - 1) * Math.PI / .6) : 0;
     hip.position.y = .98 - .21 * k;
     spine.rotation.x = .1 + .45 * k;
     motion.update({ t, lean: k * .51, verticalSpeed: -3 * k }, hip, spine);
+    motion.locks.forEach(({ offset }, j) => { hair[j] = Math.max(hair[j], offset.length()); });
     motion.springs.forEach(({ bone, rest }, j) => { peaks[j] = Math.max(peaks[j], bone.position.distanceTo(rest)); });
   }
   reference ??= peaks;
+  motion.locks.forEach(({ offset }, j) => {
+    assert(hair[j] > .01 && offset.length() < 1e-6);
+  });
   motion.springs.forEach(({ bone, rest }, j) => {
     assert(used.has(bone.name));
-    assert(peaks[j] > .001 && peaks[j] <= .0351);
+    const [min, max] = bone.name.startsWith('BustHigh') ? [.045, .0551] : bone.name.startsWith('BustLow') ? [.025, .0431] : [.001, .0291];
+    assert(peaks[j] > min && peaks[j] <= max);
     assert(Math.abs(peaks[j] - reference[j]) < .002);
     assert(bone.position.distanceTo(rest) < 1e-6);
   });
   motion.dispose();
-  assert(motion.springs.every(({ bone }) => !bone.parent));
+  assert([...motion.springs, ...motion.locks].every(({ bone }) => !bone.parent));
   console.log(`${rate} Hz · 8 points pondérés, déplacement maximal de ${(Math.max(...peaks) * 1000).toFixed(1)} mm, retour au repos vérifié`);
+}
+
+// Flexion modérée, puis reprise d'appui sans nouvelle impulsion.
+for (const rate of [30, 60, 120]) {
+  const motion = new TitineMotion(base.skeleton, suit.skeleton);
+  const points = motion.springs.filter(p => p.bust);
+  const ys = points.map(() => []);
+  for (let i = 0; i <= 2 * rate; i++) {
+    const t = i / rate;
+    hip.position.y = .98 - .025 * (1 - Math.cos(Math.min(1, t * 4) * Math.PI));
+    motion.update({ t, lean: 0 }, hip, spine);
+    points.forEach((p, j) => ys[j].push(p.offset.y));
+  }
+  for (const y of ys) {
+    assert(Math.max(...y) > .003 && Math.max(...y) < .035);
+    assert(Math.min(...y.slice(Math.ceil(.25 * rate))) < -.001);
+    assert(Math.abs(y.at(-1)) < .0001);
+  }
+  motion.dispose();
 }

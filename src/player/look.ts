@@ -1,7 +1,7 @@
 /** Apparence d'un skieur : une suite de petits numéros, tenue en une courte chaîne pour le stockage et le réseau. */
 export const PALETTE = ['#f3f6f7', '#a9b4bd', '#333c45', '#15181c', '#223c63', '#1f6fd1', '#1f9fc4', '#1fc7b6', '#2f9e4f', '#a8e21a', '#6b7042', '#ffc21a',
-  '#e8f52a', '#ff7a1a', '#e02a1c', '#7b1c2b', '#ff5fa8', '#e0259c', '#7a3cc4', '#b9a5ea', '#d9c6a0', '#7a5234', '#c58f4e', '#ff9d8a', '#d98412'];
-export const COLOR_NAMES = ['Blanc', 'Gris', 'Anthracite', 'Noir', 'Marine', 'Bleu', 'Glacier', 'Turquoise', 'Vert', 'Vert fluo', 'Olive', 'Jaune', 'Jaune fluo', 'Orange', 'Rouge', 'Bordeaux', 'Rose', 'Fuchsia', 'Violet', 'Lavande', 'Beige', 'Marron', 'Bois', 'Saumon', 'Ocre'];
+  '#e8f52a', '#ff7a1a', '#e02a1c', '#7b1c2b', '#ff5fa8', '#e0259c', '#7a3cc4', '#b9a5ea', '#d9c6a0', '#7a5234', '#c58f4e', '#ff9d8a', '#d98412', '#e997af'];
+export const COLOR_NAMES = ['Blanc', 'Gris', 'Anthracite', 'Noir', 'Marine', 'Bleu', 'Glacier', 'Turquoise', 'Vert', 'Vert fluo', 'Olive', 'Jaune', 'Jaune fluo', 'Orange', 'Rouge', 'Bordeaux', 'Rose', 'Fuchsia', 'Violet', 'Lavande', 'Beige', 'Marron', 'Bois', 'Saumon', 'Ocre', 'Rose poudré'];
 export const SKINS = ['#f3cfb3', '#e4b18b', '#cd9468', '#a66d43', '#7a4a2b', '#4f2f1d'];
 export const HAIRS = ['#17120f', '#3b2417', '#6d4426', '#a9713a', '#dcb573', '#b5472a', '#9a9ea3', '#ece9e2', '#e0259c', '#1f9fc4'];
 
@@ -49,8 +49,8 @@ const BASE: Look = {
 export const DEFAULT = BASE;
 export const TITINE = 3;
 export const TITINE_LOOK: Look = {
-  ...BASE, body: TITINE, skin: 1, hair: 2, hairColor: 4, hat: 3, hat1: 17, hat2: 0, eyes: 1, eyes1: 7,
-  top: 3, bottom: 2, top1: 17, top2: 0, bottom1: 17, back: 2, boots1: 0, boots2: 17, ski1: 17, ski2: 7, skiMotif: 1,
+  ...BASE, body: TITINE, skin: 2, hair: 1, hairColor: 1, hat: 5, hat1: 25, hat2: 0, eyes: 3, eyes1: 7,
+  top: 3, bottom: 2, top1: 25, top2: 25, bottom1: 25, back: 2, boots1: 0, boots2: 25, ski1: 25, ski2: 15, skiMotif: 1,
 };
 
 /** Tenues toutes faites ; chacune garde la silhouette, la peau et les cheveux, sauf quand le style les impose. */

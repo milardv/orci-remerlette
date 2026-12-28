@@ -55,6 +55,7 @@ export interface Pose {
   gaze?: number;       // regard par rapport aux skis (rad), > 0 vers la gauche
   wedge?: number;      // 0..1 chasse-neige
   spread?: number;     // 0..1 appui large en dérapage
+  speed?: number;         // m/s sur la piste
   verticalSpeed?: number; // vitesse verticale du skieur, en m/s
   shake?: number;      // tremblement des skis (m)
   cross?: number;      // dévers à rattraper pour rester d'aplomb (rad), > 0 vers la droite
@@ -94,19 +95,13 @@ export class Avatar {
     const [model, titine] = await Promise.all([loader.loadAsync('data/skier.glb'),
       loader.loadAsync('data/titine.glb').catch(e => { console.warn('Titine indisponible', e); return null; })]);
     Avatar.model = model.scene;
-    Avatar.model.traverse(o => {
+    Avatar.parts.clear();
+    for (const scene of [Avatar.model, titine?.scene]) scene?.traverse(o => {
       if (!(o instanceof THREE.SkinnedMesh)) return;
-      // une pièce à plusieurs matières arrive en groupe
-      const part = o.parent === Avatar.model ? o.name : o.parent!.name;
-      Avatar.parts.set(part, [...Avatar.parts.get(part) ?? [], o]);
-      // les motifs se repèrent sur le modèle d'origine, quelle que soit la corpulence
+      const name = o.parent === scene ? o.name : o.parent!.name;
+      Avatar.parts.set(name, [...Avatar.parts.get(name) ?? [], o]);
       o.geometry.setAttribute('rest', o.geometry.attributes.position);
     });
-    const suit = titine?.scene.getObjectByName('Titine');
-    if (suit instanceof THREE.SkinnedMesh) {
-      suit.geometry.setAttribute('rest', suit.geometry.attributes.position);
-      Avatar.parts.set('Titine', [suit]);
-    }
     return new Avatar(look);
   }
 
@@ -176,7 +171,7 @@ export class Avatar {
         const kind = (from.material as THREE.Material).name;
         if (!made.has(kind)) made.set(kind, material(kind, look, this.dark, own));
         const mesh = new THREE.SkinnedMesh(reshape(from.geometry, kind, name, look), made.get(kind)!);
-        mesh.bind(name === 'Titine' ? this.motion!.skeleton : this.skeleton, new THREE.Matrix4());
+        mesh.bind(name === 'Titine' || name === 'HairWaves' ? this.motion!.skeleton : this.skeleton, new THREE.Matrix4());
         mesh.castShadow = true; mesh.frustumCulled = false; mesh.name = name;
         group.add(mesh);
       }
