@@ -57,7 +57,7 @@ import { Lounge } from './ui/lounge';
 import { Profile, savedLook } from './ui/profile';
 import { rideOf } from './player/rides';
 import { rigOf } from './player/build';
-import { decode, encode, PALETTE } from './player/look';
+import { decode, encode, PALETTE, TITINE } from './player/look';
 import { Bearing } from './player/bearing';
 import { buildCourses, buildRuns, LINE, type Course } from './world/courses';
 import { Track } from './world/track';
@@ -379,6 +379,20 @@ class Game {
     profile.onName = name => { field.value = name; party.present(name, party.me.look); };
     profile.onClick = () => this.audio.play('click', 0.4);
     profile.onClose = () => this.setState(this.profileFrom);
+    let sequence = '', screen = '';
+    addEventListener('keydown', e => {
+      const current = this.hello?.shown ? 'hello' : this.state;
+      if (current !== screen) sequence = '';
+      screen = current;
+      if (!['hello', 'profile', 'career'].includes(current) || e.target instanceof HTMLInputElement ||
+          e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
+      sequence = (sequence + e.key.toLowerCase()).slice(-6);
+      if (sequence !== 'titine' || !Avatar.hasTitine) return;
+      sequence = '';
+      if (this.hello.shown) this.hello.close();
+      if (this.state !== 'profile') this.openProfile();
+      profile.unlock();
+    });
     document.querySelectorAll<HTMLButtonElement>('.look-open').forEach(b => { b.onclick = () => { this.audio.play('click', 0.5); this.openProfile(); }; });
   }
   /** La glisse, le geste et les textes suivent l'engin choisi. */
@@ -618,7 +632,7 @@ class Game {
     };
     board.picture = (p, img) => {
       if (!p.set) { img.src = `data/${p.id}.jpg`; return; }
-      const look = { ...decode(encode(profile.look)), ...p.set, ride: 0 }, id = encode(look); later(id, img, () => shoot(look));
+      const look = { ...decode(encode(profile.look)), ...(profile.look.body === TITINE ? { body: 1 } : {}), ...p.set, ride: 0 }, id = encode(look); later(id, img, () => shoot(look));
     };
     const shoot = (look: ReturnType<typeof decode>) => {
       const k = shift++ % 2; if (pair[k]) pair[k].dress(look); else { pair[k] = new Avatar(look); scene.add(pair[k].root); }
@@ -628,7 +642,7 @@ class Game {
       cam.aspect = from.width / from.height; cam.fov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(11)) * from.height / side) * 180 / Math.PI; cam.position.set(0, 1.25, 5.4); cam.lookAt(0, 1.0, 0); cam.updateProjectionMatrix();
       this.display.render(scene, cam); return crop(420);
     };
-    const wears = (p: Prize) => !!p.set && Object.entries(p.set).every(([k, v]) => profile.look[k] === v);
+    const wears = (p: Prize) => profile.look.body !== TITINE && !!p.set && Object.entries(p.set).every(([k, v]) => profile.look[k] === v);
     board.using = p => p.kind === 'snow' ? this.fx.dye === p.id : wears(p);
     board.onPrize = p => {
       if (p.kind === 'place') { this.goToSerre(); return; }
@@ -1675,7 +1689,7 @@ class Game {
       this.avatar.pose({
         crouch: this.fall.active ? 0.95 * (1 - THREE.MathUtils.smoothstep(rising, 0.4, 1)) + 0.1 : form.flex, lean: this.lean + this.tipsy.roll * (1 - this.air), tuck: sk.tuckAmt * (1 - this.air), pole: 0,
         twist: form.twist, gaze: form.gaze + (THREE.MathUtils.clamp(this.bearing.from(sk.heading), -0.95, 0.95) - form.gaze) * 0.75 * (1 - this.air), wedge: form.wedge, spread: form.spread, load: form.load, coil: form.coil, toss: form.toss, absorb: form.absorb, shake: form.shake, cross: this.cross * (1 - this.air), along: this.along,
-        polePhase: sk.polePhase, stride: sk.stride, step: sk.stepping ? sk.stepAngle / (Math.PI * 2) % 1 : -1, air: this.air, mode: 'ski', t: this.t,
+        verticalSpeed: sk.vel.y, polePhase: sk.polePhase, stride: sk.stride, step: sk.stepping ? sk.stepAngle / (Math.PI * 2) % 1 : -1, air: this.air, mode: 'ski', t: this.t,
         ...posture,
         nod: posture.nod + this.tipsy.nod,
       });

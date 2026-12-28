@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Look } from './look';
+import { TITINE, type Look } from './look';
 import { rideOf, type Rig } from './rides';
 
 const { smoothstep: ss, lerp } = THREE.MathUtils;
@@ -23,7 +23,7 @@ const MASS = PEOPLE[0][1] + PEOPLE[0][2];
 
 const known = new Map<number, Build>();
 export function buildOf(l: Look): Build {
-  const who = l.body in PEOPLE ? l.body : 0, how = l.build in SHAPES ? l.build : 1, key = who * 8 + how;
+  const who = l.body === TITINE ? 1 : l.body in PEOPLE ? l.body : 0, how = l.body !== TITINE && l.build in SHAPES ? l.build : 1, key = who * 8 + how;
   let b = known.get(key); if (b) return b;
   const [height, kilos, gear, tall, head, wide, jump, soft, roll, push] = PEOPLE[who], [k, broad, spring, legs, quick, drive, tire] = SHAPES[how];
   const weight = Math.round(kilos * k), mass = weight + gear;

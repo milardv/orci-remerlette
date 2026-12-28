@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import type { Look } from './look';
+import { TITINE, type Look } from './look';
+import { TitineMotion } from './titine';
 import { buildOf, shoulders, type Build } from './build';
 import { material, pieces, reshape } from './wardrobe';
 import { Mount } from './rides';
@@ -54,6 +55,7 @@ export interface Pose {
   gaze?: number;       // regard par rapport aux skis (rad), > 0 vers la gauche
   wedge?: number;      // 0..1 chasse-neige
   spread?: number;     // 0..1 appui large en dérapage
+  verticalSpeed?: number; // vitesse verticale du skieur, en m/s
   shake?: number;      // tremblement des skis (m)
   cross?: number;      // dévers à rattraper pour rester d'aplomb (rad), > 0 vers la droite
   along?: number;      // idem dans l'axe des skis, > 0 vers l'avant
@@ -88,7 +90,10 @@ export class Avatar {
   private tips: THREE.Vector3[] = [];      // pointe de chaque bâton, repère du gant
 
   static async load(look: Look) {
-    Avatar.model = (await new GLTFLoader().loadAsync('data/skier.glb')).scene;
+    const loader = new GLTFLoader();
+    const [model, titine] = await Promise.all([loader.loadAsync('data/skier.glb'),
+      loader.loadAsync('data/titine.glb').catch(e => { console.warn('Titine indisponible', e); return null; })]);
+    Avatar.model = model.scene;
     Avatar.model.traverse(o => {
       if (!(o instanceof THREE.SkinnedMesh)) return;
       // une pièce à plusieurs matières arrive en groupe
@@ -97,9 +102,16 @@ export class Avatar {
       // les motifs se repèrent sur le modèle d'origine, quelle que soit la corpulence
       o.geometry.setAttribute('rest', o.geometry.attributes.position);
     });
+    const suit = titine?.scene.getObjectByName('Titine');
+    if (suit instanceof THREE.SkinnedMesh) {
+      suit.geometry.setAttribute('rest', suit.geometry.attributes.position);
+      Avatar.parts.set('Titine', [suit]);
+    }
     return new Avatar(look);
   }
 
+  static get hasTitine() { return Avatar.parts.has('Titine'); }
+  private motion?: TitineMotion;
   private static model: THREE.Group;
   private static parts = new Map<string, THREE.SkinnedMesh[]>();
   readonly root = new THREE.Group();
@@ -152,6 +164,9 @@ export class Avatar {
 
   /** Change de tenue sans toucher à la pose. */
   dress(look: Look, own?: THREE.Color) {
+    if (look.body === TITINE && !Avatar.hasTitine) look = { ...look, body: 1 };
+    if (look.body === TITINE) this.motion ??= new TitineMotion(this.skeleton, Avatar.parts.get('Titine')![0].skeleton);
+    else if (this.motion) { this.motion.dispose(); this.motion = undefined; }
     this.look = look; this.fit(buildOf(look));
     const wear = pieces(look.ride ? { ...look, boots: 2 } : look), made = new Map<string, THREE.Material>();
     const fill = (group: THREE.Group, names: string[]) => {
@@ -161,7 +176,7 @@ export class Avatar {
         const kind = (from.material as THREE.Material).name;
         if (!made.has(kind)) made.set(kind, material(kind, look, this.dark, own));
         const mesh = new THREE.SkinnedMesh(reshape(from.geometry, kind, name, look), made.get(kind)!);
-        mesh.bind(this.skeleton, new THREE.Matrix4());
+        mesh.bind(name === 'Titine' ? this.motion!.skeleton : this.skeleton, new THREE.Matrix4());
         mesh.castShadow = true; mesh.frustumCulled = false; mesh.name = name;
         group.add(mesh);
       }
@@ -194,7 +209,7 @@ export class Avatar {
 
   dispose() {
     for (const g of [this.suit, this.pack, this.boots, this.skis, this.poles]) for (const o of g.children) ((o as THREE.Mesh).material as THREE.Material).dispose();
-    this.skeleton.dispose();
+    this.motion?.dispose(); this.skeleton.dispose();
   }
 
   /** Point de chaque bâton le plus loin du gant. */
@@ -359,7 +374,6 @@ export class Avatar {
   }
   private hollow() {
     for (const o of [...this.suit.children, ...this.pack.children] as THREE.Mesh[]) {
-      if (o.parent === this.suit && !/^(Head|Hair|Beard|Hat|Eyes|Portrait|ExtraEcharpe)/.test(o.name)) continue;
       const seen = o.userData.seen ??= o.material; o.material = this.within ? Avatar.ghost : seen;
     }
   }
@@ -369,6 +383,11 @@ export class Avatar {
 
   /** Attitude du moment ; un engin a les siennes. */
   pose(p: Pose) {
+    this.articulate(p);
+    this.motion?.update(p, this.pelvis, this.torso);
+  }
+
+  private articulate(p: Pose) {
     const m = this.mount; if (!m) { this.figure(p); return; }
     if (p.mode === 'ski' || p.mode === 'drag') { this.root.visible = this.body.visible = this.pack.visible = true; this.poles.visible = false; m.pose(p); return; }
     m.rest(); this.figure(p); if (p.mode === 'chair') m.chair(p);

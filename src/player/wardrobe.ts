@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { inherit } from '../world/lighten';
 import { NOISE_GLSL, uGrit } from '../world/noise';
 import { backing, buildOf, mould } from './build';
-import { HAIRS, PALETTE, SKINS, type Look } from './look';
+import { HAIRS, PALETTE, SKINS, TITINE, type Look } from './look';
 
 /** Échelle des positions quantifiées du modèle, voir tools/skier.py. */
 const UNIT = 1 / 8192;
@@ -16,7 +16,7 @@ const BOOTS = ['BootsModerne', 'BootsRetro', 'BootsCuir'], SKIS = ['SkisPiste', 
 export function pieces(l: Look) {
   const bare = l.top === 3;
   return {
-    suit: [FACES[l.body] ?? 'Head', TOPS[l.top], BOTTOMS[l.bottom], ...(bare ? ['Arms', 'Hands'] : ['Gloves']), ...(l.bottom === 2 ? ['Legs', 'Socks'] : []),
+    suit: l.body === TITINE ? ['Titine', 'HeadFemme', 'Gloves', 'Socks', HAIRDOS[l.hair], HATS[l.hat], EYES[l.eyes]].filter(Boolean) : [FACES[l.body] ?? 'Head', TOPS[l.top], BOTTOMS[l.bottom], ...(bare ? ['Arms', 'Hands'] : ['Gloves']), ...(l.bottom === 2 ? ['Legs', 'Socks'] : []),
       HAIRDOS[l.hair], l.body === 2 ? '' : BEARDS[l.beard], HATS[l.hat], EYES[l.eyes], l.back === 1 ? 'ExtraBanane' : '', ['', 'ExtraEcharpe', 'ExtraDossard'][l.neck]].filter(Boolean),
     pack: l.back === 0 ? ['Pack'] : [], boots: [BOOTS[l.boots]], skis: [SKIS[l.ski]], poles: ['Poles'],
   };
@@ -143,6 +143,37 @@ const PAINT: Record<string, string> = {
     }
     c = mix(c, c * 0.6, line(y - 1.035, 0.004));
     c *= 0.95 + 0.1 * grain(vRest);`,
+  Bikini: /* glsl */`
+    float edge = (vPaint.b - 0.5) * 0.2, cloth = over(edge);
+    vec3 fabric = vRest.y > 1.15 ? uB : uC;
+    // Pois décalés et double liseré sur le patron au repos.
+    float ax = abs(vRest.x), y = vRest.y;
+    vec2 cup = vec2(ax - 0.092, vRest.z - 0.137);
+    vec2 uv = vec2(0.17 * atan(ax, vRest.z + 0.025), y);
+    if (y > 1.235 && vRest.z > 0.075) {
+      uv = vec2(0.102 * atan(cup.x, cup.y), 0.116 * atan(y - 1.316, length(cup)));
+    }
+    vec2 grid = uv / 0.026;
+    float detail = 1.0 - smoothstep(0.22, 0.6, length(fwidth(grid)));
+    grid.x += mod(floor(grid.y), 2.0) * 0.5;
+    float dots = (1.0 - smoothstep(0.089, 0.145, length(fract(grid) - 0.5))) * detail
+      * smoothstep(0.009, 0.014, edge) * (y < 1.15 ? 1.0 : smoothstep(0.105, 0.15, vRest.z));
+    float seam = line(edge - 0.003, 0.0025) + 0.65 * line(edge - 0.009, 0.0007);
+    fabric = mix(fabric, vec3(1.0, 0.94, 0.85), clamp(dots + seam, 0.0, 1.0));
+    // Surpiqûres, trame du lycra et boucles dorées aux bretelles.
+    float stitch = line(edge - 0.006, 0.00055) * over(sin(1050.0 * (vRest.x + y + vRest.z)));
+    float trim = line(y - 1.395, 0.006) * step(0.09, ax) * vPaint.a * cloth;
+    fabric = mix(fabric * (1.0 - 0.28 * stitch), vec3(0.89, 0.53, 0.13), trim);
+    float pore = noise(vec2(vRest.x + 0.6 * vRest.z, y - 0.3 * vRest.z) * 780.0);
+    float shade = fbm(vRest.xy * 38.0 + vRest.z * 31.0);
+    float warm = exp(-pow(abs(y - 0.52) / 0.06, 2.0)) + 0.55 * exp(-pow(abs(y - 1.44) / 0.055, 2.0));
+    vec3 skin = uA * (1.0 + 0.12 * (shade - 0.5)) * mix(vec3(1.0), vec3(1.04, 0.86, 0.8), warm);
+    float navel = vPaint.a * exp(-pow(length(vec2(ax, (y - 1.103) * 0.65)) / 0.006, 2.0));
+    skin *= 1.0 - 0.37 * navel - 0.11 * line(edge + 0.002, 0.002);
+    vec3 c = mix(skin, fabric, cloth);
+    relief = 0.0008 * seam + 0.00035 * stitch + 0.001 * trim - 0.0016 * navel
+      + mix(0.000045 * pore, 0.00012 * knit(uv * 320.0), cloth);
+    rough = mix(0.56 + 0.10 * pore, 0.43 - 0.22 * trim, cloth);`,
   Peau: /* glsl */`
     if (vRest.y > uCut) discard;
     float head = over(vRest.y - 1.5), ax = abs(vRest.x), ey = vRest.y - 1.7205, front = smoothstep(0.02, 0.05, vRest.z);
@@ -228,6 +259,7 @@ function dyes(kind: string, l: Look): [THREE.Color, THREE.Color, THREE.Color, nu
   switch (kind) {
     case 'Haut': return [c(l.top1), c(l.top2), c(l.top3), l.topMotif];
     case 'Bas': return [c(l.bottom1), c(l.bottom2), c(l.top3), l.bottomMotif];
+    case 'Bikini': return [new THREE.Color(SKINS[l.skin]), c(l.top1), c(l.bottom1), 0];
     case 'Peau': return [new THREE.Color(SKINS[l.skin]), new THREE.Color(HAIRS[l.hairColor]), none, l.body === 0 && l.beard < 2 ? 1 : 0];
     case 'Oeil': return [new THREE.Color(['#5b7f95', '#4d6b3c', '#4a2f1c'][(l.skin + l.hairColor) % 3]), new THREE.Color(SKINS[l.skin]), none, 0];
     case 'Cheveux': return [new THREE.Color(HAIRS[l.hairColor]), none, none, 0];
@@ -253,7 +285,7 @@ const CUT = [1.706, 1.757, 1.784, 9, 1.772, 9, 1.757];
 const SCALP = [1.79, 1.8, 1.81, 9, 1.8, 9, 1.8];
 
 /** Pièces que l'œil frôle sous le masque : elles se dissolvent au ras du regard au lieu d'être tranchées. */
-const BRUSHED = /^(Haut|Sac|Sangles|Dossard|Echarpe)$/;
+const BRUSHED = /^(Haut|Bikini|Sac|Sangles|Dossard|Echarpe)$/;
 const MELT = 'if (length(vViewPosition) < mix(0.11, 0.23, fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584)))))) discard;';
 
 /** Petits reliefs calculés au pixel, tant qu'on est assez près pour les voir. */

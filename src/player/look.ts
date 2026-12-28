@@ -13,7 +13,7 @@ const tint = (id: string, label: string, kind: Kind = 'color'): Slot => ({ id, l
 /** Onglets du profil ; l'ordre des réglages fixe celui de la chaîne : ajouter à la fin d'une version à l'autre. */
 export const SECTIONS: { id: string; label: string; slots: Slot[] }[] = [
   { id: 'body', label: 'Silhouette', slots: [
-    pick('body', 'Personne', ['Homme', 'Femme', 'Enfant']), tint('skin', 'Peau', 'skin'), pick('hair', 'Coiffure', ['Courte', 'Longue', 'Queue de cheval', 'Nuque longue', 'Tresses', 'Rasée']),
+    pick('body', 'Personne', ['Homme', 'Femme', 'Enfant', 'Titine']), tint('skin', 'Peau', 'skin'), pick('hair', 'Coiffure', ['Courte', 'Longue', 'Queue de cheval', 'Nuque longue', 'Tresses', 'Rasée']),
     tint('hairColor', 'Couleur des cheveux', 'hair'), pick('beard', 'Barbe', ['Aucune', 'Moustache', 'Barbe'])] },
   { id: 'top', label: 'Haut', slots: [
     pick('top', 'Modèle', ['Veste freeride', 'Doudoune', 'Pull ou combi', 'Débardeur']), pick('topMotif', 'Motif', ['Freeride', 'Uni', 'Rétro 80', 'Jacquard', 'Rayures', 'Course', 'Moniteur', 'Damier', 'Camouflage', 'Survêtement', 'Léopard', 'Brasier', 'Paillettes', 'Squelette', 'Voie lactée', 'Or', 'Bicolore']),
@@ -47,6 +47,11 @@ const BASE: Look = {
   hat: 0, hat1: 0, hat2: 3, eyes: 0, eyes1: 13, back: 0, back1: 6, neck: 0, neck1: 14, boots: 0, boots1: 6, boots2: 11, ski: 0, skiMotif: 0, ski1: 6, ski2: 11, ride: 0, build: 1,
 };
 export const DEFAULT = BASE;
+export const TITINE = 3;
+export const TITINE_LOOK: Look = {
+  ...BASE, body: TITINE, skin: 1, hair: 2, hairColor: 4, hat: 3, hat1: 17, hat2: 0, eyes: 1, eyes1: 7,
+  top: 3, bottom: 2, top1: 17, top2: 0, bottom1: 17, back: 2, boots1: 0, boots2: 17, ski1: 17, ski2: 7, skiMotif: 1,
+};
 
 /** Tenues toutes faites ; chacune garde la silhouette, la peau et les cheveux, sauf quand le style les impose. */
 export const STYLES: { name: string; note: string; set: Look }[] = [

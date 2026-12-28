@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Avatar } from '../player/avatar';
-import { COLOR_NAMES, DEFAULT, HAIRS, PALETTE, SECTIONS, SKINS, STYLES, cleanLook, decode, encode, type Look } from '../player/look';
+import { COLOR_NAMES, DEFAULT, HAIRS, PALETTE, SECTIONS, SKINS, STYLES, TITINE, TITINE_LOOK, cleanLook, decode, encode, type Look } from '../player/look';
 import { PRIZES, RARE, gradeName } from '../player/prizes';
 import { cleanName } from '../net/party';
 import { RIDES } from '../player/rides';
@@ -30,6 +30,7 @@ export class Profile {
   missing: (id: string) => number = () => 0;
   private avatar: Avatar | null = null;
   private tab = 'ride';
+  private unlocked = store('om.titine') === '1' || this.look.body === TITINE;
   private turn = 0.45; private spin = 0; private tilt = 0.05; private zoom = 1; private held = false; private t = 0;
   private aim = { y: 0.94, r: 4.7 };
 
@@ -44,7 +45,11 @@ export class Profile {
     this.scene.add(key, key.target, ground);
     const name = $<HTMLInputElement>('look-name');
     name.value = store('om.name');
-    name.onchange = () => { name.value = cleanName(name.value); store('om.name', name.value); this.onName(name.value); };
+    name.oninput = () => {
+      if (name.value.toLowerCase() !== 'titine' || !Avatar.hasTitine) return;
+      name.value = store('om.name'); this.unlock();
+    };
+    name.onchange = () => { if (name.value === store('om.name')) return; name.value = cleanName(name.value); store('om.name', name.value); this.onName(name.value); };
     name.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') name.blur(); };
     $('look-done').onclick = $('look-close').onclick = () => { this.onClick(); this.onClose(); };
     $('look-random').onclick = () => { this.onClick(); this.shuffle(); };
@@ -56,7 +61,14 @@ export class Profile {
     this.bindView();
   }
 
+  unlock() {
+    this.unlocked = true; store('om.titine', '1');
+    document.querySelector<HTMLButtonElement>('#look-tabs [data-tab=body]')!.click();
+    $('look-body').querySelector<HTMLButtonElement>(`[data-k=body${TITINE}]`)?.focus();
+  }
+
   open() {
+    this.unlocked ||= this.look.body === TITINE;
     if (!this.avatar) { this.avatar = new Avatar(this.look); this.scene.add(this.avatar.root); }
     $<HTMLInputElement>('look-name').value = store('om.name');
     this.held = false; this.zoom = 1; this.build();
@@ -66,7 +78,7 @@ export class Profile {
   wear() { this.look = decode(savedLook()); this.avatar?.dress(this.look); this.onLook(this.look); }
 
   /** Enfile une tenue gagnée. */
-  put(set: Look) { this.apply(set); }
+  put(set: Look) { this.apply(this.look.body === TITINE ? { body: 1, ...set } : set); }
 
   /** Tourner le skieur en glissant, rapprocher à la molette ou à deux doigts. */
   private bindView() {
@@ -103,9 +115,18 @@ export class Profile {
   private frame(into: HTMLElement, button: (key: string, on: boolean, cls: string, run: () => void) => HTMLButtonElement) {
     const { look } = this, b = buildOf(look), card = el('div', 'frame');
     for (const slot of [SECTIONS.find(s => s.id === 'body')!.slots[0], SECTIONS.find(s => s.id === 'build')!.slots[0]]) {
+      if (slot.id === 'build' && look.body === TITINE) continue;
       const row = el('div', 'look-row'), set = el('div', 'look-chips');
       row.setAttribute('role', 'group'); row.setAttribute('aria-label', slot.label);
-      slot.options!.forEach((v, i) => { const c = button(slot.id + i, i === look[slot.id], '', () => this.apply({ [slot.id]: i })); c.textContent = v; set.append(c); });
+      slot.options!.forEach((v, i) => {
+        const special = slot.id === 'body' && i === TITINE;
+        if (special && (!this.unlocked || !Avatar.hasTitine)) return;
+        const c = button(slot.id + i, i === look[slot.id], '', () => {
+          if (special) { this.zoom = 1; this.turn = .38; this.held = false; this.apply(TITINE_LOOK); }
+          else this.apply({ [slot.id]: i });
+        });
+        c.textContent = v; set.append(c);
+      });
       row.append(el('span', '', slot.label), set); into.append(row);
     }
     const marks = el('div', 'traits'), size = `${b.height.toFixed(2).replace('.', ',')} m · ${b.weight} kg`;
@@ -121,6 +142,7 @@ export class Profile {
       const b = el('button', cls) as HTMLButtonElement; b.type = 'button'; b.dataset.k = key; b.setAttribute('aria-pressed', String(on));
       b.onclick = () => { this.onClick(); run(); }; return b;
     };
+    const special = this.look.body === TITINE;
     // les skis ne se règlent que si on en porte ; un engin prend leurs couleurs
     document.querySelector<HTMLElement>('#look-tabs [data-tab=skis]')!.hidden = !!this.look.ride;
     if (this.tab === 'ride') {
@@ -138,7 +160,7 @@ export class Profile {
       const list = el('div', 'look-styles');
       const won = PRIZES.flatMap(p => p.set ? [{ name: p.name, note: this.missing(p.id) ? `Grade ${gradeName(p)}, encore ${this.missing(p.id)} succès` : p.note, set: p.set, left: this.missing(p.id) }] : []);
       [...STYLES.map(s => ({ ...s, left: 0 })), ...won.sort((a, b) => a.left - b.left)].forEach((s, i) => {
-        const on = Object.entries(s.set).every(([k, v]) => this.look[k] === v), b = button('s' + i, on, 'look-style', () => this.apply(s.set)); (b as HTMLButtonElement).disabled = s.left > 0;
+        const on = !special && Object.entries(s.set).every(([k, v]) => this.look[k] === v), b = button('s' + i, on, 'look-style', () => this.put(s.set)); (b as HTMLButtonElement).disabled = s.left > 0;
         const dots = el('i');
         for (const k of ['top1', 'bottom1', 'hat1', 'ski1']) { const d = el('u'); d.style.background = PALETTE[s.set[k] ?? 0]; dots.append(d); }
         b.append(el('b', '', s.name), el('small', '', s.note), dots); list.append(b);
@@ -146,6 +168,7 @@ export class Profile {
       body.append(list, el('p', 'hint', 'Un style habille tout le skieur ; chaque pièce se change ensuite dans les autres onglets.'));
     } else for (const slot of slots) {
       if (slot.id === 'body') continue;
+      if (special && ['beard', 'top', 'topMotif', 'top3', 'bottom', 'bottomMotif', 'bottom2', 'neck', 'neck1', 'back', 'back1'].includes(slot.id)) continue;
       if (slot.id === 'boots' && this.look.ride) continue;
       const need = NEEDS[slot.id]; if (need && this.look[need[0]] === need[1]) continue;
       const row = el('div', 'look-row'), set = el('div', slot.kind === 'choice' ? 'look-chips' : 'look-dots'), now = this.look[slot.id];

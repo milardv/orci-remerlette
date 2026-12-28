@@ -5,6 +5,7 @@ Repère du jeu : x vers la gauche du skieur, y en haut, z devant. Les bras sont 
 import json
 import pathlib
 import struct
+import sys
 
 import bmesh
 import bpy
@@ -1034,9 +1035,20 @@ def write(path):
     print('total', len(data) // 1024, 'Ko')
 
 
-write(root / 'public/data/skier.glb')
+model = 'skier'
+if '--titine' in sys.argv:
+    sys.path.insert(0, str(root / 'tools'))
+    import titine
+    model = 'titine'
+    kit = [p for p in PARTS if p['name'] in ('HeadFemme', 'HairQueue', 'HatBandeau', 'EyesSoleil',
+                                             'Gloves', 'Socks', 'BootsModerne', 'SkisPiste', 'Poles')]
+    PARTS.clear()
+    titine.make(BODY['femme'].copy(), CORPS['femme_t'], BONES, INDEX, fold, pack_weights, part, ss, normals)
+write(root / f'public/data/{model}.glb')
 
-# même contenu dans un fichier Blender, pour inspection
+# Le jeu réutilise le matériel de skier.glb. Dans Blender, garder une silhouette complète.
+if model == 'titine':
+    PARTS.extend(kit)
 armature = bpy.data.armatures.new('Freeride')
 rig = bpy.data.objects.new('Freeride', armature)
 bpy.context.collection.objects.link(rig)
@@ -1052,6 +1064,8 @@ for (name, material), g in merged().items():
     mesh.from_pydata([(a, -c, b) for a, b, c in g['v'].tolist()], [], g['t'].tolist())
     mesh.polygons.foreach_set('use_smooth', [True] * len(mesh.polygons))
     mesh.materials.append(bpy.data.materials.get(material) or bpy.data.materials.new(material))
+    if model == 'titine':
+        titine.preview(mesh, material, g)
     obj = bpy.data.objects.new(f'{name} {material}', mesh)
     bpy.context.collection.objects.link(obj); obj.parent = rig
     for i, b in enumerate(BONES):
@@ -1061,4 +1075,16 @@ for (name, material), g in merged().items():
                 group = obj.vertex_groups.get(b[0]) or obj.vertex_groups.new(name=b[0])
                 for v in on: group.add([int(v)], float(g['w'][v, k]), 'ADD')
     obj.modifiers.new('Articulation', 'ARMATURE').object = rig
-bpy.ops.wm.save_as_mainfile(filepath=str(root / 'tools/skier.blend'), compress=True)
+if model == 'titine':
+    for side, label in SIDES:
+        arm = rig.pose.bones['Shoulder' + label]
+        arm.rotation_mode = 'XYZ'
+        arm.rotation_euler.z = -side * .39
+    for area in bpy.context.screen.areas:
+        if area.type == 'VIEW_3D':
+            view = area.spaces.active
+            view.shading.color_type = 'VERTEX'
+            view.overlay.show_overlays = False
+            view.region_3d.view_distance = 3.2
+            view.region_3d.view_location = (0, 0, .92)
+bpy.ops.wm.save_as_mainfile(filepath=str(root / f'tools/{model}.blend'), compress=True)
