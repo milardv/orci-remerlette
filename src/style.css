@@ -1483,3 +1483,50 @@ details.sky-box .sky-set { padding: 0 var(--s4) var(--s2); }
 .touch #menu:has(.menu-panel:not(.hidden)) #me { display: none; }
 .touch .live { max-height: calc(100% - 82px); margin-top: 56px; }
 .touch .account-card b { font-size: 28px; }
+
+/* ------------------------------------------------------------ accueil du profil */
+#hello { z-index: 12; padding: var(--s4); background: rgba(8, 14, 22, 0.45); }
+body:has(> #hello:not(.hidden)) > #menu { visibility: hidden; }
+.hello-box { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); width: min(860px, 100%); max-height: 100%; overflow: hidden; border-radius: 14px; background: #101c2a; box-shadow: var(--shadow); }
+.hello-box section { min-width: 0; padding: var(--s6); overflow-y: auto; }
+#hello-who { --tone: #9fb0c2; background: #18283a; }
+#hello-who[data-tone=ok] { --tone: #4cd964; } #hello-who[data-tone=warn] { --tone: #ffb224; }
+#hello-who .crest { display: block; width: 92px; margin: 0 0 var(--s4) -6px; }
+.hello-state { display: flex; align-items: center; gap: 8px; color: var(--tone); font-size: 14px; font-weight: 600; }
+.hello-state::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--tone); }
+#hello-who h2 { margin: 6px 0 0; font: 800 52px/0.95 var(--display); overflow-wrap: anywhere; }
+#hello-who p { margin: var(--s3) 0 0; color: var(--text-2); line-height: 1.45; }
+#hello-who dl { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3) var(--s4); margin: var(--s5) 0 0; }
+#hello-who dd { margin: 0; font: 700 24px/1.1 var(--display); } #hello-who dt { color: var(--text-2); font-size: 13px; }
+#hello-act { display: flex; flex-direction: column; gap: var(--s4); }
+#hello-act.at-go { justify-content: center; }
+#hello-act h3 { margin: 0; font: 800 34px/1 var(--display); }
+#hello-act .go { width: 100%; min-height: 52px; font-size: 23px; } #hello-act .go:disabled { opacity: 0.6; }
+#hello-act :is(button, input):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.hello-tabs { display: flex; gap: var(--s5); border-bottom: 1px solid var(--line); }
+.hello-tabs button { padding: 0 0 10px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--text-2); font: 700 19px var(--display); cursor: pointer; }
+.hello-tabs .on { border-color: var(--accent); color: var(--text); }
+#hello form { display: flex; flex-direction: column; gap: var(--s3); }
+#hello form label { color: var(--text-2); font-size: 14px; }
+#hello form label input[type=text] { display: block; box-sizing: border-box; width: 100%; margin-top: 6px; padding: var(--s3) var(--s4); border: 1px solid rgba(255, 255, 255, 0.28); border-radius: 8px; background: rgba(255, 255, 255, 0.06); color: var(--text); font: 500 17px var(--body); }
+#hello .hello-join { display: flex; gap: 10px; align-items: flex-start; color: var(--text); line-height: 1.4; } #hello .hello-join[hidden] { display: none; }
+.hello-join input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.hello-error, .hello-note { margin: 0; line-height: 1.45; } .hello-error { color: #ffc35c; } .hello-note { color: #7fe592; }
+#hello .link { padding: 4px 0; color: var(--text); font-size: 15px; font-weight: 500; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.hello-links { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); }
+.hello-here { display: grid; gap: var(--s2); } .hello-here h4 { margin: 0; color: var(--text-2); font: 600 14px var(--body); }
+.hello-here button { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s4); padding: 10px var(--s4); border: 0; border-radius: 8px; background: rgba(255, 255, 255, 0.1); color: var(--text); cursor: pointer; }
+.hello-here button:hover { background: rgba(255, 255, 255, 0.18); }
+.hello-here b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 700 20px var(--display); } .hello-here small { flex: none; color: var(--text-2); font-size: 13px; }
+@media (max-height: 520px) {
+  #hello { padding: var(--s2) max(var(--s4), env(safe-area-inset-left)); }
+  .hello-box { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .hello-box section { padding: var(--s4) var(--s5); }
+  #hello-who .crest { width: 56px; margin-bottom: var(--s2); } #hello-who h2 { font-size: 36px; } #hello-who p { margin-top: var(--s2); font-size: 14px; }
+  #hello-who dl { gap: var(--s2) var(--s3); margin-top: var(--s3); } #hello-who dd { font-size: 20px; }
+  #hello-act { gap: var(--s3); } #hello-act h3 { font-size: 26px; } #hello form { gap: 10px; }
+  #hello form label input[type=text] { margin-top: 3px; padding: 9px var(--s3); } #hello-act .go { min-height: 46px; }
+  #hello form { display: grid; grid-template-columns: 1fr 1fr; align-items: end; } #hello form > :not(label:not(.hello-join)) { grid-column: 1 / -1; }
+  .touch .hello-tabs button { min-height: 38px; } .touch #hello .link { min-height: 38px; }
+  .touch .hello-here button { min-height: 44px; }
+}

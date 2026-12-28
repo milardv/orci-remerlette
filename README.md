@@ -137,6 +137,10 @@ Chaque grade offre une récompense (`src/player/prizes.ts`) : tenues à motif r�
 
 Le menu et « Progrès et persos » disent sur quel compte on joue et où vont ses progrès (`src/ui/account.ts`) : connecté et sauvegardé en ligne, hors ligne, code refusé, ou sur cet appareil seulement.
 
+À l'arrivée (`src/ui/hello.ts`, à rouvrir par la pastille du menu), le jeu montre le profil en cours et propose de continuer, d'en reprendre un par son nom et son code, ou de créer un compte. Les progrès faits sans compte le rejoignent.
+
+Rien ne s'écrase (`src/player/career.ts`) : deux versions d'un skieur sont toujours réunies en gardant le meilleur de chacune, entre appareils comme entre onglets, et une copie de la dernière sauvegarde lisible reste dans `om.persos.copie`.
+
 ### Retrouver un perso par son nom sur n'importe quel appareil
 
 GitHub Pages ne garde rien : un petit service (`serveur/`, Cloudflare Workers) conserve les persos. Il se met à jour avec `npx wrangler deploy -c serveur/wrangler.toml` ; son adresse est dans `.env.production`. Sans adresse, comme avec `npm run dev`, le jeu n'en parle pas. Le service ne conserve qu'un hachage salé du code secret, bloque un nom une heure après dix codes faux, limite les appels par adresse IP et réunit les progrès de deux appareils. `node serveur/essai.mjs` contrôle ses règles, `node serveur/essai.mjs 5191` le fait tourner en local.

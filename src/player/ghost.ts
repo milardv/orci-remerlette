@@ -20,6 +20,11 @@ export async function loadTape(key: string): Promise<Tape | null> {
 }
 export function saveTape(key: string, tape: Tape) { kept.set(key, tape); box('readwrite', s => s.put(tape, key)).catch(() => { /* gardé jusqu'à la fermeture */ }); }
 
+/** Un skieur en rejoint un autre : ses fantômes le suivent, le plus rapide reste. */
+export async function moveTapes(from: string, to: string, runs: string[]) {
+  for (const run of runs) { const mine = await loadTape(`${from}/${run}`), old = mine && await loadTape(`${to}/${run}`); if (mine && (!old || mine.time < old.time)) saveTape(`${to}/${run}`, mine); }
+}
+
 /** Enregistre la descente en cours. */
 export class Recorder {
   private parts: Uint8Array[] = []; private due = 0;

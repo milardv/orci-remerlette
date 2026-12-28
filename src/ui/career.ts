@@ -4,7 +4,7 @@ import { GRADES, GROUPS, gradeOf, type Feat } from '../player/feats';
 import { seal, unseal, type Card, type Career, type News, type Save, type Stats } from '../player/career';
 import { cleanName } from '../net/party';
 import * as cloud from '../net/cloud';
-import { account, badge } from './account';
+import { account, badge, connect, mine, orphan } from './account';
 import { PRIZES, gradeName, needOf, type Prize } from '../player/prizes';
 import { crest, hueOf, medal } from './medals';
 import { climb, figureMap, freshSince, legend, POSES, ROTATIONS } from './tree';
@@ -290,7 +290,7 @@ export class CareerBoard {
     const say = el('p', 'career-note', this.note); say.setAttribute('role', 'status');
 
     const find = el('form', 'career-form') as HTMLFormElement, name = el('input') as HTMLInputElement, code = el('input') as HTMLInputElement, go = el('button', 'go', 'Reprendre') as HTMLButtonElement, add = el('button', 'link', 'Créer un nouveau perso') as HTMLButtonElement;
-    name.maxLength = 16; name.placeholder = 'Nom du perso'; name.setAttribute('aria-label', 'Nom du perso'); code.maxLength = 24; code.placeholder = 'Code secret'; code.setAttribute('aria-label', 'Code secret'); code.autocomplete = name.autocomplete = 'off'; name.spellcheck = code.spellcheck = false;
+    name.maxLength = 16; name.placeholder = 'Nom du perso'; name.setAttribute('aria-label', 'Nom du perso'); code.maxLength = 24; code.placeholder = 'Code secret'; code.setAttribute('aria-label', 'Code secret'); code.autocomplete = name.autocomplete = 'off'; code.autocapitalize = 'none'; name.spellcheck = code.spellcheck = false;
     for (const i of [name, code]) i.onkeydown = e => e.stopPropagation();
     add.type = 'button'; go.type = 'submit'; find.append(name); if (cloud.ready) find.append(code); find.append(go, add);
     find.onsubmit = async e => {
@@ -299,8 +299,9 @@ export class CareerBoard {
       if (here && !code.value) { career.swap(here); this.tell(`${here.name} est de retour.`); return; }
       if (!cloud.ready) { this.tell(`Aucun perso nommé « ${wanted} » dans ce navigateur. S'il est sur un autre appareil, ouvre ici son lien de sauvegarde.`); return; }
       if (!code.value) { this.tell('Ce perso n\'est pas dans ce navigateur : ajoute son code secret pour le chercher en ligne.'); return; }
-      go.disabled = true; const r = await cloud.load(wanted, code.value.trim()); go.disabled = false;
-      if ('error' in r) this.tell(r.error); else { cloud.mark(r.save, 200); career.adopt({ ...r.save, code: code.value.trim() }); this.tell(`Connecté : ${r.save.name} est de retour.`); }
+      const lone = orphan(career, wanted);
+      go.disabled = true; const r = await connect(career, wanted, code.value, lone && mine(lone, wanted) ? lone : null); go.disabled = false;
+      this.tell(r.error || r.text!);
     };
     add.onclick = () => {
       this.onClick(); const n = cleanName(name.value);

@@ -87,6 +87,7 @@ import * as cloud from './net/cloud';
 import { Director } from './player/director';
 import { alias, FIGURES, STYLES, turnOf } from './player/figures';
 import { CareerBoard } from './ui/career';
+import { Hello } from './ui/hello';
 import { Commands, keys, type Command, type Reminder } from './ui/commands';
 import { settings, saveSettings, onSettings, resetBindings, keyLabel, ACTIONS, type Action } from './settings';
 
@@ -348,7 +349,7 @@ class Game {
     }
     this.bindPrompt();
     installable($<HTMLButtonElement>('install'), $('install-how'));
-    this.updates = new Updates([$<HTMLButtonElement>('update'), $<HTMLButtonElement>('pause-update')], () => this.state === 'menu' && this.crew.party.shown === 'off', () => this.career.save(true));
+    this.updates = new Updates([$<HTMLButtonElement>('update'), $<HTMLButtonElement>('pause-update')], () => this.state === 'menu' && !this.hello.shown && this.crew.party.shown === 'off', () => this.career.save(true));
     this.buildStarts();
     this.bindUI();
     $('loading').classList.add('hidden');
@@ -356,6 +357,7 @@ class Game {
     this.scene.add(this.marmots.group); void this.renderer.compileAsync(this.trial.hoops.group, this.camera, this.scene); this.marmots.load(group => this.renderer.compileAsync(group, this.camera, this.scene)).catch(e => console.warn('Marmottes indisponibles', e));
     this.setState('menu'); this.victims.warm(true); requestAnimationFrame(() => requestAnimationFrame(() => this.victims.warm(false)));
     if (this.crew.asked) this.setState('party');
+    else if (!/^#perso=/.test(location.hash)) this.hello.open();
     this.arrive(); addEventListener('hashchange', () => this.arrive());
     let last = 0, ticks = 0, from = 0;
     this.renderer.setAnimationLoop(now => {
@@ -392,9 +394,20 @@ class Game {
     career.onSwap = () => { this.profile.wear(); this.profile.onName(career.me.name === 'Skieur' ? '' : career.me.name); this.tricks.reset(); this.cloudAt = 0; this.dyeBack(); this.buildStarts(); this.story.descents.clear(); this.redraw(); board.linked(); if (cloud.ready && career.me.code) void cloud.keep(career.me); };
     party.card = () => packCard(career.card); crew.onCards = () => board.refresh(); crew.onStats = () => this.openCareer('stats');
     this.tricks.kit = career.me.kit;
-    if (cloud.ready && career.me.code) void cloud.sync(career.me).then(s => { if (s && s.id === career.me.id) career.adopt(s); else void cloud.keep(career.me); });
-    cloud.onState(() => board.linked()); board.linked(); setInterval(() => { if (this.state === 'menu') board.linked(); }, 30e3); addEventListener('online', () => { if (cloud.ready && career.me.code) void cloud.keep(career.me); });
+    const hello = this.hello = new Hello(career), told = () => { board.linked(); hello.refresh(); }; hello.onClick = () => this.audio.play('click', 0.4); hello.onClose = () => this.updates?.settle();
+    cloud.onState(told); told(); void this.link(true); setInterval(() => { if (this.state === 'menu') told(); }, 30e3); addEventListener('online', () => void this.link());
+    // on quitte le jeu : ce qui n'est pas encore en ligne part tout de suite
+    document.addEventListener('visibilitychange', () => { const { me } = career, s = cloud.state(me); if (document.hidden && cloud.ready && me.code && s.link !== 'refused' && me.seen > s.at) void cloud.keep(me); });
     if (!TOUCH) this.commands = new Commands(() => this.actions(), a => { this.input.touch(a, true); this.input.touch(a, false); });
+  }
+  private hello!: Hello;
+  /** Reprend ce qui a été gagné ailleurs, puis enregistre. Un code refusé n'est pas réessayé : trop d'essais bloqueraient le compte. */
+  private async link(start = false) {
+    const { career } = this, { me } = career; if (!cloud.ready || !me.code || cloud.state(me).link === 'refused') return;
+    const there = await cloud.sync(me); if (me !== career.me) return;
+    if (there && start && there.seen > career.since + 2000 && this.under === 'menu') { me.seen = Math.min(me.seen, career.since); career.adopt(there); return; }
+    if (there) career.gather(there);
+    const { link } = cloud.state(me); if (link !== 'refused' && link !== 'away') await cloud.keep(me);
   }
   // ------------------------------------------------------------ contre-la-montre
   private trial!: Trial; private ghost!: Ghost; private timed!: TrialBoard; private recorder = new Recorder(); private arming = false; private tail = 0;
@@ -662,7 +675,7 @@ class Game {
       const now = [...party.players.keys()].sort().join() + JSON.stringify(party.card()); if (now !== this.told) { this.told = now; party.shareCard(); }
     } else this.told = '';
     // compte en ligne : au plus une fois toutes les deux minutes
-    if (cloud.ready && career.me.code && this.t > this.cloudAt) { this.cloudAt = this.t + 120; void cloud.keep(career.me); }
+    if (cloud.ready && career.me.code && this.t > this.cloudAt) { this.cloudAt = this.t + 120; void this.link(); }
   }
 
   /** Rien entre la caméra et le skieur. */
@@ -960,7 +973,7 @@ class Game {
   // ------------------------------------------------------------ UI
   bindUI() {
     const panels = ['story', 'play', 'credits'];
-    $('me').onclick = () => { this.audio.play('click', 0.5); this.openCareer('heroes'); };
+    $('me').onclick = () => { this.audio.play('click', 0.5); this.hello.open(); };
     document.querySelectorAll<HTMLButtonElement>('.menu-nav button').forEach(b => b.onclick = () => {
       this.audio.init().then(() => this.audio.applyVolumes());
       this.audio.play('click', 0.5);
@@ -1285,6 +1298,7 @@ class Game {
     const inp = this.input;
 
     if (inp.hitCode('Escape')) {
+      if (this.hello.shown) this.hello.close(); else
       if (this.crew.open && !TOUCH) this.crew.hush();
       else if (this.state === 'career') this.setState(this.careerFrom);
       else if (this.state === 'play' && this.commands?.open) this.commands.toggle(false);

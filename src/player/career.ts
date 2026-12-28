@@ -5,7 +5,7 @@ import { cleanLook } from './look';
 import { cleanTale, mergeTales, openTale, packTale, type Tale } from './story';
 import { PRIZES, SERRE, SERRE_LIFTS, needOf } from './prizes';
 
-const KEY = 'om.persos', MAX = 12;
+const KEY = 'om.persos', SPARE = 'om.persos.copie', MAX = 12;
 
 /** Chiffres d'un skieur ; tous ne font que monter. Ordre fixe pour le réseau : ajouter à la fin. */
 const ZERO = {
@@ -56,6 +56,13 @@ export function merge(a: Save, b: Save): Save {
   };
 }
 
+/** Les progrès de `from` rejoignent le compte `to`, qui garde son identité et sa tenue. */
+export function blend(to: Save, from: Save): Save {
+  const { id, name, look, kit, code, seen } = to; return { ...merge(from, to), id, name, look, kit, code, seen };
+}
+/** Une carrière commencée : quelque chose à perdre. */
+export const begun = (s: Save) => s.stats.distance > 50 || s.stats.rides > 0 || Object.keys(s.story.runs).length > 0;
+
 const squeeze = async (data: BlobPart, stream: GenericTransformStream) => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(stream as unknown as ReadableWritablePair<Uint8Array, Uint8Array>)).arrayBuffer());
 /** Sauvegarde complète en une chaîne, à mettre dans un lien. */
 export async function seal(save: Save) {
@@ -85,14 +92,20 @@ export class Career {
   /** Le skieur a changé : nom, tenue et figures à reprendre. */
   onSwap: () => void = () => { };
   onKit: () => void = () => { };
+  /** Dernier progrès enregistré avant cette visite. */
+  readonly since: number;
+  private last = ''; private gone = new Set<string>(); private alien: { name?: string; look?: string } = {};
   private dirty = false; private wait = 0; private grade = 0; private known = new Set<FigureId>();
 
   constructor(readonly lifts: { name: string; label: string }[], readonly runs: string[]) {
     this.feats = feats(lifts, runs);
-    let raw: { now?: string; all?: unknown[] } = {}; try { raw = JSON.parse(store(KEY) || '{}'); } catch { /* sauvegarde abîmée : on repart de zéro */ }
+    let raw: { now?: string; all?: unknown[] } = {}; const read = (line: string) => { try { const v = JSON.parse(line || '{}'); if (Array.isArray(v?.all)) { raw = v; return true; } } catch { /* sauvegarde abîmée */ } return false; };
+    this.last = store(KEY); if (read(this.last)) store(SPARE, this.last); else read(store(SPARE));
     if (Array.isArray(raw.all)) for (const v of raw.all.slice(0, 60)) { const s = cleanSave(v); if (s) this.all.push(s); }
     if (!this.all.length) this.all.push(fresh(store('om.name'), store('om.look')));
-    this.me = this.all.find(s => s.id === raw.now) ?? this.all[0];
+    this.me = this.all.find(s => s.id === raw.now) ?? this.all[0]; this.since = this.me.seen;
+    // nom et tenue choisis dans un autre onglet : ils ne concernent pas ce skieur
+    addEventListener('storage', e => { if (e.key === 'om.name') this.alien.name = e.newValue ?? ''; if (e.key === 'om.look') this.alien.look = e.newValue ?? ''; });
     this.wear(); this.save(true);
     addEventListener('pagehide', () => this.save(true)); document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(true); });
   }
@@ -140,13 +153,30 @@ export class Career {
   private wear() {
     this.known.clear(); this.grade = 0; this.check(false); this.known = new Set(FIGURE_IDS.filter(id => this.has(id)));
     for (const slot of Object.keys(BASIC) as Slot[]) if (!this.has(this.me.kit[slot])) this.me.kit[slot] = BASIC[slot];
-    store('om.name', this.me.name === 'Skieur' ? '' : this.me.name); store('om.look', this.me.look);
+    store('om.name', this.me.name === 'Skieur' ? '' : this.me.name); store('om.look', this.me.look); this.alien = {};
   }
 
   save(now = false) {
     if (!this.dirty && !now) return;
-    this.dirty = false; this.me.seen = Date.now(); this.me.name = cleanName(store('om.name')); this.me.look = cleanLook(store('om.look'));
-    store(KEY, JSON.stringify({ now: this.me.id, all: this.all }));
+    const { me, alien } = this, n = store('om.name'), l = store('om.look'), name = n === alien.name ? me.name : cleanName(n), look = l === alien.look ? me.look : cleanLook(l);
+    // ouvrir le jeu ne rajeunit pas la sauvegarde : une plus récente, faite ailleurs, doit rester reconnaissable
+    if (this.dirty || name !== me.name || look !== me.look) me.seen = Date.now();
+    this.dirty = false; me.name = name; me.look = look; this.heed();
+    store(KEY, this.last = JSON.stringify({ now: me.id, all: this.all }));
+  }
+  /** Un autre onglet a enregistré entre-temps : on réunit au lieu d'écraser. */
+  private heed() {
+    const line = store(KEY); if (!line || line === this.last) return;
+    let all: unknown; try { all = JSON.parse(line).all; } catch { return; }
+    if (Array.isArray(all)) for (const v of all.slice(0, 60)) { const s = cleanSave(v); if (!s || this.gone.has(s.id)) continue; const mine = this.all.find(p => p.id === s.id); if (mine) this.gather(s, mine); else this.all.push(s); }
+  }
+  /** Ajoute sur place les progrès d'une autre version du même skieur, sans toucher à la partie en cours. */
+  gather(s: Save, mine = this.me) {
+    const one = merge(mine, s), { on, from } = mine.story;
+    for (const k of ['stats', 'figures', 'lifts', 'runs', 'done'] as const) Object.assign(mine[k], one[k]);
+    Object.assign(mine.story, one.story, { on, from }); mine.bestName = one.bestName; mine.born = one.born; mine.code ||= s.code;
+    if (mine === this.me) this.check(false);
+    for (const id of FIGURE_IDS) if (mine === this.me && this.has(id)) this.known.add(id);
   }
 
   find(name: string) { const s = slug(name); return this.all.find(p => slug(p.name) === s && s !== 'skieur'); }
@@ -154,18 +184,19 @@ export class Career {
   swap(to: Save) { this.save(true); this.me = to; this.wear(); this.save(true); this.onSwap(); this.onKit(); }
   get full() { return this.all.length >= MAX; }
   create(name: string) { if (this.full) return; const s = fresh(name, ''); this.all.push(s); this.swap(s); }
+  draft(name: string) { return fresh(name); }
   /** Skieur reçu d'un autre appareil. */
   adopt(s: Save) {
     this.save(true);
-    const i = this.all.findIndex(p => p.id === s.id), one = i < 0 ? s : merge(this.all[i], s);
+    this.gone.delete(s.id); const i = this.all.findIndex(p => p.id === s.id), one = i < 0 ? s : { ...merge(this.all[i], s), code: s.code || this.all[i].code };
     if (i < 0) this.all.push(one); else this.all[i] = one;
     // le skieur sans nom ni progrès qui attendait ici ne sert plus
-    for (let k = this.all.length; k--;) { const p = this.all[k]; if (p !== one && p.name === 'Skieur' && !p.stats.distance) this.all.splice(k, 1); }
+    for (let k = this.all.length; k--;) { const p = this.all[k]; if (p !== one && p.name === 'Skieur' && !begun(p)) { this.gone.add(p.id); this.all.splice(k, 1); } }
     this.me = one; this.wear(); this.save(true); this.onSwap(); this.onKit();
   }
   remove(s: Save) {
     if (this.all.length < 2) return;
-    this.all.splice(this.all.indexOf(s), 1); if (s === this.me) { this.me = this.all[0]; this.wear(); this.onSwap(); this.onKit(); } this.save(true);
+    this.gone.add(s.id); this.all.splice(this.all.indexOf(s), 1); if (s === this.me) { this.me = this.all[0]; this.wear(); this.onSwap(); this.onKit(); } this.save(true);
   }
 
   // ------------------------------------------------------------ regard des autres
