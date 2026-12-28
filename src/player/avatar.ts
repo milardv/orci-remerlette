@@ -466,6 +466,8 @@ export class Avatar {
         to(absorb * 0.8, -0.55, -0.8, 0.75, 0.85);
         to(spin * arm, ...(ahead ? [-0.15, -1.7, 1.35, 0.32] : [-0.8, -1.95, 1.3, -0.12]));
         to(whip * arm, ...(ahead ? [0.55, -0.75, 0.95, 1.05] : [-1.45, -1.95, 0.7, -0.22]));
+        // sous le masque, les bras groupés restent sous le menton
+        if (this.within) { to(spin * arm, ...(ahead ? [0.05, -1.1, 1, 0.5] : [-0.2, -1.25, 1.1, 0.1])); to(whip * arm, ...(ahead ? [0.45, -0.6, 0.9, 1] : [-0.6, -1.3, 0.8, -0.05])); }
         to(spot * arm * 0.9, -0.4, -1.0, 0.55, ahead ? 0.72 : 0.98);
         to(laid, -0.35, -0.5, 0.35, 1.62); to(croise, -0.3, -0.62, 0.2, ahead ? 1.5 : 1.15);
         to(shifty, -0.45, -0.75, 0.5, 1.2); to(tail, ...(i ? [-1.9, -2.2, 0.3, 1.0] : [0.5, 0.1, 0.8, 0.4])); to(truck, -1.1, -1.35, 0.9, 0.1);

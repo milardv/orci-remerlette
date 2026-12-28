@@ -222,6 +222,10 @@ function dyes(kind: string, l: Look): [THREE.Color, THREE.Color, THREE.Color, nu
 /** Hauteur où un couvre-chef coupe les cheveux. */
 const CUT = [1.706, 1.757, 1.784, 9, 1.772, 9, 1.757];
 
+/** Pièces que l'œil frôle sous le masque : elles se dissolvent au ras du regard au lieu d'être tranchées. */
+const BRUSHED = /^(Haut|Sac|Sangles|Dossard|Echarpe)$/;
+const MELT = 'if (length(vViewPosition) < mix(0.11, 0.23, fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584)))))) discard;';
+
 export function material(kind: string, l: Look, shade: THREE.IUniform<number>, own?: THREE.Color) {
   const m = new THREE.MeshStandardMaterial({ name: kind }), [a, b, c, motif] = dyes(kind, l);
   if (kind === 'Ecran' || kind === 'Verre') m.metalness = 0.35;
@@ -233,7 +237,7 @@ export function material(kind: string, l: Look, shade: THREE.IUniform<number>, o
     });
     sh.vertexShader = sh.vertexShader.replace('void main() {', `attribute vec4 color; varying vec3 vRest, vRestN; varying vec4 vPaint;
 void main() { vRest = position * ${UNIT}; vRestN = normal; vPaint = color;`);
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nuniform float uZip;\nvoid main() {`)
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', `${COMMON}\nuniform float uZip;\nvoid main() { ${BRUSHED.test(kind) ? MELT : ''}`)
       .replace('#include <map_fragment>', `float rough = 0.7, glow = 0.0; { ${PAINT[kind]}
         diffuseColor.rgb = c * mix(0.42, 1.0, vPaint.r) * uShade; }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;')

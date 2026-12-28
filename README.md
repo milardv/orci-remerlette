@@ -113,7 +113,7 @@ Un kilomètre de hors-piste sous le Drouvet, de 2 648 à 2 290 m (menu **Skier**
 
 `src/world/saga.ts` anime la descente : la plaque part quand on saute la corniche et l'avalanche poursuit le skieur jusqu'au pied de la cascade (elle rattrape au-dessous de 45 km/h environ), un hélicoptère de tournage attend sous le grand vide et s'écarte si l'on arrive trop lentement, le public et les fumigènes sont à l'arrivée. Trois courts plans au ralenti accompagnent les sauts ; ils se coupent avec l'option « Ralenti et caméras sur les belles figures » et n'existent pas dans la vue masque.
 
-La vue « Dans le masque » (touche C) montre la descente à travers un masque de ski (`src/ui/goggles.ts`).
+La vue « Dans le masque » (touche C) montre la descente à travers un masque de ski (`src/ui/goggles.ts`). `src/player/helm.ts` porte la tête du skieur : cou et jambes en ressort (compression, réception, apesanteur), grain de la neige sous les carres, houle de la poudreuse, vent sur le casque. En l'air le regard vise un peu après le point de chute prévu (`Skier.touch`) ; quand le corps tourne, il le tient tant que le cou le permet, puis part devant la rotation, là où le sol va reparaître. Une saisie se regarde avant de revenir à la neige. Options → Graphismes → « Secousses dans le masque » règle l'intensité (réduite d'office si le système demande moins d'animations).
 
 ## Joueurs et parties en ligne
 
@@ -198,6 +198,8 @@ Au comptoir : bière, barquette de frites ou panini (`src/world/snack.ts`), à d
 Autour du joueur, un maillage fin donne son relief à la couche de neige : bosses au bord des pistes, traces creusées par les skis et marques de chute (`src/player/tracks.ts`), conservées pendant la session. En qualité légère, ces détails restent dessinés dans l'ombrage, sans relief. La hauteur de neige est calculée deux fois, dans `LAYER_GLSL` et dans `SnowCover.surface()` : modifier les deux ensemble.
 
 ## Station et slalom
+
+Physique du saut (`src/player/skier.ts`) : l'élan se change en hauteur (1 m sur place, près de 2 m lancé), une détente gardée jusqu'à la lèvre s'ajoute au tremplin, la rotation en vol a une inertie, le corps suit la trajectoire puis se cale sur la pente de réception. Poser dans la pente ne coûte presque rien, à plat le choc freine.
 
 **Skier → Snowpark · Freestyle** : trois tremplins aménagés pour le jeu près du téléski Snowpark. Garde le cap entre les fanions pour décoller automatiquement. Plus de 300 grosses bosses (trait et fanions bleus) et environ 750 petits tas de neige sont aussi posés au bord des pistes (`src/world/kickers.ts`). Les figures marchent aussi sur tous les autres sauts.
 

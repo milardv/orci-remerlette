@@ -55,12 +55,16 @@ export class Skier {
   airLeft = 0;                 // temps de vol restant estimé (s)
   impact = 0;                  // force de la dernière réception (0..1)
   popped = 0;                  // impulsion de saut récente (animation)
+  felt = 1;                    // poids ressenti (g) : 0 en vol, davantage dans une compression
+  readonly touch = new THREE.Vector3();   // point de réception prévu
   maxSpeed = 0; distance = 0; drop = 0;
   /** Comportement de ce qu'on a sous les pieds. */
   rig: Rig = RIDES[0].rig;
   hold = 0;                    // freinage imposé, hors du tracé d'une course (1/s)
 
   private s = new THREE.Vector3(); private l = new THREE.Vector3(); 
+  private swing = 0;           // rotation du corps en vol (rad/s)
+  private was = new THREE.Vector3();
   private a = new THREE.Vector3(); private tmp = new THREE.Vector3(); private from = new THREE.Vector3();
 
   constructor(readonly env: SkiEnv) {}
@@ -69,6 +73,7 @@ export class Skier {
     this.pos.set(x, this.env.hf.height(x, z), z);
     this.stride = this.shift = 0; this.polePhase = -1;
     this.slip = this.skid = this.carveLoad = this.clearance = this.airLeft = 0; this.stepping = false;
+    this.swing = 0; this.felt = 1;
     this.airTime = this.jumpCharge = this.landed = this.popped = this.speed = this.drop = 0;
     this.vel.set(0, 0, 0); this.heading = heading; this.edge = 0; this.airborne = false; this.fallen = 0;
   }
@@ -85,7 +90,10 @@ export class Skier {
     this.landed = Math.max(0, this.landed - dt);
     this.popped = Math.max(0, this.popped - dt);
     if (this.polePhase < 0) this.stamina = Math.min(1, this.stamina + dt * (this.speed < 1 ? 0.16 : 0.1));
+    const flew = this.airborne, was = this.was.copy(this.vel);
     for (let i = 0; i < steps; i++) this.step(h, inp);
+    const felt = this.fallen > 0 ? 1 : this.airborne ? 0 : flew ? 1 + 3 * this.impact : was.sub(this.vel).dot(this.normal) / -dt / G + this.normal.y;
+    this.felt += (THREE.MathUtils.clamp(felt, 0, 3.5) - this.felt) * (1 - Math.exp(-dt * (this.airborne ? 9 : 14)));
     this.airLeft = this.airborne ? this.flightLeft() : 0;
     this.speed = this.vel.length(); if (this.fallen > 0) return;
     this.maxSpeed = Math.max(this.maxSpeed, this.speed);
@@ -101,9 +109,10 @@ export class Skier {
       x += u * h; y += v * h; z += w * h;
       let d = y - hf.height(x, z);
       if (d < 0.8) d -= this.snow(x, z);
-      if (d <= 0) return t + h * above / Math.max(1e-4, above - d);
+      if (d <= 0) { this.touch.set(x, y - d, z); return t + h * above / Math.max(1e-4, above - d); }
       above = d;
     }
+    this.touch.set(x, y, z);
     return 6;
   }
 
@@ -153,21 +162,24 @@ export class Skier {
       this.tuckAmt += ((inp.tuck ? 1 : 0) - this.tuckAmt) * Math.min(1, 5 * dt);
       v.addScaledVector(v, -0.5 * RHO * rig.drag * THREE.MathUtils.lerp(0.55, 0.26, this.tuckAmt) / MASS * sp * dt);
       // en l'air : rotation volontaire, sinon les skis se réalignent doucement sur la trajectoire
+      // la rotation a une inertie : elle se lance, puis se retient
+      let want = 0;
+      if (Math.abs(inp.steer) > 0.1) want = -inp.steer * (this.lifted ? 1.3 : 2.2);
+      else if (Math.hypot(v.x, v.z) > 2) {
+        const d = Math.atan2(v.x, v.z) - this.heading;
+        want = THREE.MathUtils.clamp(8 * Math.atan2(Math.sin(d), Math.cos(d)), -1.2, 1.2);
+      }
+      this.swing += (want - this.swing) * Math.min(1, 9 * dt);
+      this.heading += this.swing * dt;
       if (Math.abs(inp.steer) > 0.1) {
-        this.heading -= inp.steer * (this.lifted ? 1.3 : 2.2) * dt;
         // surpris par une bosse en plein virage, on garde les skis à peu près dans la trajectoire
         if (this.lifted && Math.hypot(v.x, v.z) > 2) {
           const way = Math.atan2(v.x, v.z), d = Math.atan2(Math.sin(this.heading - way), Math.cos(this.heading - way));
           this.heading = way + THREE.MathUtils.clamp(d, -0.5, 0.5);
         }
       }
-      else if (Math.hypot(v.x, v.z) > 2) {
-        let d = Math.atan2(v.x, v.z) - this.heading; d = Math.atan2(Math.sin(d), Math.cos(d));
-        this.heading += THREE.MathUtils.clamp(d, -1.2 * dt, 1.2 * dt);
-      }
       // on se regroupe en l'air, on tend les jambes avant de toucher
-      const clearance = p.y - ground;
-      const extending = this.airTime > 0.25 && clearance < 1.4 && v.y < 0;
+      const extending = this.airTime > 0.25 && v.y < 0 && (this.airLeft < 0.3 || p.y - ground < 0.8);
       const targetFlex = this.airTime < 0.15 || extending ? 0.15 : 0.55;
       this.crouch += (targetFlex - this.crouch) * (1 - Math.exp(-dt * (extending ? 14 : 7)));
       p.addScaledVector(v, dt);
@@ -187,7 +199,8 @@ export class Skier {
         this.impact = Math.min(1, impact / (9 * tol));
         if (this.airTime > 0.15) this.landed = 0.25 + this.impact * 0.3;
         if (impact > 12.5 * tol || (vh > 7 && align < 0.68 && this.airTime > 0.3)) this.crash();
-        else v.multiplyScalar(1 - Math.min(0.3, impact * 0.018 / tol));
+        // les jambes rendent presque tout dans la pente ; à plat, le choc coûte cher
+        else v.multiplyScalar(1 - Math.min(0.3, 0.004 * impact + 0.0016 * impact * impact / tol));
         this.airTime = 0;
       }
       this.clearance = p.y - g2; hf.normal(p.x, p.z, this.normal);
@@ -249,6 +262,7 @@ export class Skier {
       omega = -d * 6;
     }
     this.heading -= omega * dt;
+    this.swing = THREE.MathUtils.clamp(-omega * 0.4, -0.9, 0.9);
 
     // forces
     const a = this.a.set(0, -G, 0).addScaledVector(n, G * n.y);   // gravité tangente
@@ -257,7 +271,10 @@ export class Skier {
     // saut : on se tasse tant qu'Espace est maintenu, détente au relâchement
     let pop = 0;
     if (inp.jumpHeld) this.jumpCharge = Math.min(1, this.jumpCharge + dt / 0.75);
-    else if (this.jumpCharge > 0) { pop = (2.3 + 3.4 * this.jumpCharge) * rig.pop; this.jumpCharge = 0; }
+    else if (this.jumpCharge > 0) { 
+      // l'élan se change en hauteur : sur place on saute bas, lancé on part loin
+      pop = (1.9 + (2.5 + 1.5 * THREE.MathUtils.smoothstep(speed, 4, 16)) * this.jumpCharge) * rig.pop; this.jumpCharge = 0;
+    }
     // debout par défaut ; on fléchit en virage (charge), en dérapage, à la réception et pour sauter
     const flex = 0.08 + ae * 0.22 + this.carveLoad * 0.3 + (skidding ? 0.25 : 0) + this.landed * (1 + this.impact * 2) + this.jumpCharge * 0.6;
     this.crouch += (Math.min(1, flex) - this.crouch) * Math.min(1, 7 * dt);
@@ -322,6 +339,8 @@ export class Skier {
 
     if (!this.airborne && this.env.takeoff?.(from, p, v)) {
       p.y = Math.max(p.y, hf.height(p.x, p.z) + 0.03);
+      // jambes chargées, on se détend sur la lèvre : l'appel s'ajoute au tremplin
+      if (this.jumpCharge > 0) v.y += (0.3 + 0.8 * this.jumpCharge) * rig.pop;
       this.launch(false); this.jumpCharge = 0;
     }
     const g2 = hf.height(p.x, p.z);

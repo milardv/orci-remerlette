@@ -152,6 +152,15 @@ export class Audio {
   /** Compte à rebours, puis départ. */
   beep(go: boolean) { this.tone(0, go ? 1175 : 588, go ? 0.7 : 0.22, 0.22, 'triangle'); this.tone(0, go ? 2350 : 1176, go ? 0.5 : 0.16, 0.06); }
   step() { this.burst(0, 0.07, 'lowpass', 420, 120, 1, 0.5); this.tone(0, 92 + Math.random() * 22, 0.09, 0.14, 'triangle'); }
+  /** Réception : le choc sourd passe par les jambes. */
+  thud(force: number) { this.tone(0, 54, 0.26, 0.3 * force); this.burst(0, 0.16, 'lowpass', 260, 70, 0.8, 0.5 * force); }
+  /** Souffle dans le masque : prise d'air à l'impulsion, air chassé par le choc. */
+  breathe(gasp: boolean, force: number, after = 0) {
+    if (gasp) this.burst(after, 0.34, 'bandpass', 700, 1700, 1.4, 0.07 * force);
+    else { this.burst(after, 0.42, 'bandpass', 1300, 480, 1.1, 0.13 * force); this.burst(after, 0.2, 'lowpass', 420, 160, 1, 0.12 * force); }
+  }
+  /** Battements de cœur, le temps d'un grand vol. */
+  heart(length: number) { for (let t = 0.35; t < length - 0.2; t += 0.52) { this.tone(t, 48, 0.13, 0.2); this.tone(t + 0.15, 42, 0.11, 0.13); } }
   /** Cri d'alarme de la marmotte : un sifflet bref qui retombe, et son écho sur la montagne. */
   whistle(vol: number, pan: number) {
     const c = this.ctx; if (!c) return;

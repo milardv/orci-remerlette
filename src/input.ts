@@ -105,6 +105,12 @@ export class Input {
     this.steer += Math.max(-rate * dt, Math.min(rate * dt, target - this.steer));
   }
 
+  /** Vibration de la manette : force 0..1, durée en ms. */
+  rumble(force: number, ms: number) {
+    const motor = navigator.getGamepads?.()[0]?.vibrationActuator;
+    void motor?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: Math.min(1, force), weakMagnitude: Math.min(1, force * 0.6) }).catch(() => { });
+  }
+
   /** Bouton tactile : agit comme la touche de l'action. */
   touch(a: Action | 'Escape', on: boolean) {
     const code = a === 'Escape' ? a : this.codes(a)[0];

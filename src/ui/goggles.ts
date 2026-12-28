@@ -10,6 +10,8 @@ export interface Wear {
   sun: { x: number; y: number; k: number };
   /** Vitesse de rotation de la tête (rad/s). */
   yaw: number; pitch: number;
+  /** Enfoncement de la tête à la réception (m). */
+  drop: number;
 }
 
 /** Masque de ski porté par le joueur : cadre en mousse, écran teinté, neige qui s'y colle et buée à l'arrêt. */
@@ -42,7 +44,7 @@ export class Goggles {
 
     // la mousse épouse le visage : elle suit la tête avec un léger retard
     const k = 1 - Math.exp(-dt * 9);
-    this.sx += (clamp(w.yaw * 5, -16, 16) - this.sx) * k; this.sy += (clamp(-w.pitch * 5, -12, 12) - this.sy) * k;
+    this.sx += (clamp(w.yaw * 5, -16, 16) - this.sx) * k; this.sy += (clamp(-w.pitch * 5 - w.drop * 190, -20, 20) - this.sy) * k;
     this.frame.style.transform = `translate3d(${this.sx.toFixed(1)}px, ${this.sy.toFixed(1)}px, 0)`;
 
     // buée : elle monte à l'arrêt après l'effort, l'air la chasse dès qu'on repart

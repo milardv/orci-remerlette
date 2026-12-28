@@ -30,6 +30,7 @@ import { Drone } from './player/drone';
 import { Crowd } from './world/crowd';
 import { Slalom } from './world/slalom';
 import { Goggles } from './ui/goggles';
+import { Helm } from './player/helm';
 import { BigAir } from './world/bigair';
 import { Line } from './world/line';
 import { PassRun } from './ui/passes';
@@ -1093,6 +1094,7 @@ class Game {
       toggle('Bordures de piste lumineuses', 'pisteHelpers');
       slider('Champ de vision', 'fov', 50, 90, 1, v => `${v}°`);
       slider('Effets de vitesse', 'speedFx', 0, 1.5, 0.05, pct);
+      slider('Secousses dans le masque', 'headFx', 0, 1.5, 0.05, pct);
       toggle('Ralenti pendant les chutes', 'slowFall');
       toggle('Ralenti et caméras sur les belles figures', 'slowTrick');
       toggle('Ivresse après une bière', 'tipsy');
@@ -1489,6 +1491,25 @@ class Game {
     this.fx.updateAir(dt, this.camera.position, this.v2.set(0, 0, 0), 0);
   }
 
+  /** Impulsion et réception ressenties : tête, caméra, souffle, vibrations. */
+  private feel(wasFlying: boolean) {
+    const { skier: sk, helm, audio } = this, inside = this.camMode === 1;
+    if (sk.airborne && !wasFlying) {
+      const high = THREE.MathUtils.smoothstep(sk.airLeft, 0.35, 1.5);
+      helm.leap(sk.lifted ? 0.3 * high : high);
+      if (inside && sk.airLeft > 0.7) audio.breathe(true, high);
+      if (inside && sk.airLeft > 1.3) audio.heart(sk.airLeft);
+    } else if (!sk.airborne && wasFlying && sk.fallen <= 0 && this.flown > 0.15) {
+      const hit = sk.impact * THREE.MathUtils.smoothstep(this.flown, 0.1, 0.5);
+      helm.land(hit);
+      if (hit < 0.3) return;
+      const hard = THREE.MathUtils.smoothstep(hit, 0.3, 1);
+      this.shock = Math.max(this.shock, 0.38 * hard); audio.thud(hard);
+      if (inside && this.flown > 0.6) audio.breathe(false, 0.4 + 0.6 * hard, 0.06);
+      navigator.vibrate?.(Math.round(12 + 45 * hard)); this.input.rumble(0.25 + 0.75 * hard, 90 + 160 * hard);
+    }
+  }
+
   private freestyle(dt: number, wasFlying: boolean) {
     const sk = this.skier, tr = this.tricks, inPark = this.park.contains(sk.pos.x, sk.pos.z) || this.bigair.contains(sk.pos.x, sk.pos.z) || this.line.contains(sk.pos.x, sk.pos.z);
     // les gestes gardent leur rythme pendant un ralenti
@@ -1499,6 +1520,7 @@ class Game {
     if (tr.started) this.audio.play(tr.started === 'grab' ? 'ski-grab' : 'swing', tr.started === 'grab' ? 0.8 : 0.5, 0.95 + Math.random() * 0.2);
     if (wasFlying && !sk.airborne) { this.jumpReadout = 3; if (sk.fallen <= 0) { career.most('air', Math.round(this.flown * 10) / 10); career.most('height', Math.round(sk.drop * 10) / 10); } }
     if (wasFlying && !sk.airborne && this.flown > 0.3) this.goggles.splash(sk.fallen > 0 ? 1 : (0.15 + 0.85 * sk.powder) * sk.impact);
+    this.feel(wasFlying);
     if (sk.airborne) this.flown = sk.airTime;
     if (landing) {
       if (!landing.ok) career.add('botched'); else if (landing.shaky) career.add('shaky');
@@ -1627,13 +1649,14 @@ class Game {
       this.lift += sk.shift; sk.shift = 0;
       this.lift += (lift - this.lift) * (1 - Math.exp(-dt * 16));
       this.avatar.root.position.y += this.lift;
-      // en vol, les skis se calent progressivement sur la pente de réception
+      // en vol, le corps suit la trajectoire, puis se cale sur la pente de réception
       let n = sk.normal;
       if (sk.airborne) {
-        const hAbove = sk.pos.y - this.L.near.height(sk.pos.x + sk.vel.x * 0.25, sk.pos.z + sk.vel.z * 0.25);
-        const gn = this.L.near.normal(sk.pos.x + sk.vel.x * 0.25, sk.pos.z + sk.vel.z * 0.25, this.v1);
-        n = gn.lerp(UP, THREE.MathUtils.clamp(hAbove / 3, 0, 1) * 0.7).normalize();
-      }
+        const flat = Math.hypot(sk.vel.x, sk.vel.z), climb = Math.atan2(sk.vel.y, Math.max(flat, 4)) * 0.45, k = flat > 2 ? Math.sin(climb) / flat : 0;
+        const meet = this.L.near.normal(sk.touch.x, sk.touch.z, this.v1).lerp(this.v2.set(-sk.vel.x * k, Math.cos(climb), -sk.vel.z * k), THREE.MathUtils.smoothstep(sk.airLeft, 0.12, 0.65));
+        n = this.perch.lerp(meet, 1 - Math.exp(-dt * 7)).normalize(); this.perched = 0.25;
+      } else if (this.perched > 0) { this.perched -= dt; n = this.perch.lerp(sk.normal, 1 - Math.exp(-dt * 26)).normalize(); }
+      else this.perch.copy(n);
       const f = sk.forward(this.v2);
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
       const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(f.x, f.z));
@@ -1682,7 +1705,7 @@ class Game {
     if (!shot) return;
     this.kept = cam.fov; cam.position.copy(director.eye); cam.up.set(0, 1, 0); cam.lookAt(director.aim); cam.fov = director.fov; cam.updateProjectionMatrix();
   }
-  private flown = 0;
+  private flown = 0; private perch = new THREE.Vector3(0, 1, 0); private perched = 0;
 
   /** Contact avec un autre skieur : on se repousse, et plus on arrive vite plus on risque de tomber. */
   private contacts(dt: number) {
@@ -2247,12 +2270,17 @@ class Game {
   }
   private view = 2.3;
 
+  private helm = new Helm(); private aloft = 0; private aim = new THREE.Vector3();
   private bearing = new Bearing(); private swivel = new THREE.Quaternion();
   updateCamera(dt: number) {
     if (this.kept) { this.camera.fov = this.kept; this.kept = 0; }
     const sk = this.skier, cam = this.camera, hf = this.L.near, inp = this.input;
     const speed = this.mode === 'ski' ? sk.speed : 0;
     const fx = settings.speedFx, fall = this.fall, helmetOn = this.camMode === 1 && !fall.active;
+    const shakes = settings.headFx, onSnow = this.mode === 'ski' && !fall.active;
+    if (onSnow) this.helm.update(dt, sk, shakes); else this.helm.reset();
+    // en vol, la caméra extérieure recule et descend : la hauteur se voit
+    this.aloft += ((onSnow && sk.airborne ? THREE.MathUtils.smoothstep(sk.clearance, 0.9, 4.5) : 0) - this.aloft) * (1 - Math.exp(-dt * (sk.airborne ? 4 : 3)));
     this.shock *= Math.exp(-dt * 5); this.orbit += ((fall.limp ? 1 : 0) - this.orbit) * (1 - Math.exp(-dt * (fall.limp ? 3.2 : 2)));
     // orbite libre autour du skieur (souris, stick droit), recentrage progressif quand on lâche
     this.camYaw += inp.orbitX;
@@ -2301,6 +2329,7 @@ class Game {
     this.porch = porch > this.porch ? porch : this.porch + (porch - this.porch) * (1 - Math.exp(-dt * 4));
     if (this.porch > 0.01) { back = THREE.MathUtils.lerp(back, 3.6, this.porch); up = THREE.MathUtils.lerp(up, 0.75, this.porch); }
     back = THREE.MathUtils.lerp(back, 4.7, this.orbit); up = THREE.MathUtils.lerp(up, 1.2, this.orbit); look = THREE.MathUtils.lerp(look, 0.75, this.orbit);
+    if (this.aloft > 0.01) { back += 1.2 * this.aloft; up -= 0.9 * this.aloft; look -= 0.25 * this.aloft; }
     if (this.camMode === 2) { back *= 2.4; up *= 2.6; }
     const dist = Math.hypot(back, up) * THREE.MathUtils.lerp(settings.camDistance, Math.min(1, settings.camDistance), this.bore);
     const pitch = THREE.MathUtils.clamp(Math.atan2(up, back) + this.camPitch + tilt * (tilt > 0 ? 0.85 : 0.4), -0.2, 1.4);
@@ -2309,12 +2338,22 @@ class Game {
       this.avatar.eyePose(this.camPos, cam.quaternion);
       // l'œil passe au-dessus du nez de l'engin, et devant les bras qui tiennent un guidon ou un manche
       const kind = this.mode === 'ski' ? this.avatar.mount?.ride.id : undefined, prone = kind === 'airboard';
-      if (prone) this.camPos.y += 0.13; else if (kind === 'snowscoot' || kind === 'yooner') { this.camPos.y += 0.16; this.camPos.addScaledVector(this.skier.forward(), 0.2); }
+      const body = this.avatar.root.quaternion;
+      if (onSnow) {
+        // l'œil pivote autour du cou, avec le regard et non avec le casque
+        this.camPos.sub(this.v2.set(0, -0.006, 0.128).applyQuaternion(cam.quaternion));
+        this.lookout(dt, body);
+        // tête tournée loin de l'axe, l'œil s'avance et passe au-dessus de l'épaule : la veste reste derrière lui
+        const { reach, across } = this.helm;
+        this.camPos.add(this.v2.set(0, -0.006, 0.128 + 0.2 * reach * (1 - 0.6 * across)).applyQuaternion(cam.quaternion)).add(this.v2.set(0, this.helm.height(shakes) + 0.3 * across, 0.16 * across).applyQuaternion(body));
+      }
+      if (prone) this.camPos.add(this.v2.set(0, 0.13, 0).applyQuaternion(body)); else if (kind === 'snowscoot' || kind === 'yooner') this.camPos.add(this.v2.set(0, 0.16, 0.2).applyQuaternion(body));
       cam.rotateY(Math.PI + this.camYaw);
       // la tête reste tournée vers la vallée pendant que les skis virent
       if (follows) { const ahead = this.v2.set(0, 0, -1).applyQuaternion(cam.quaternion); cam.quaternion.premultiply(this.swivel.setFromAxisAngle(UP, THREE.MathUtils.clamp(this.bearing.from(Math.atan2(ahead.x, ahead.z) - this.camYaw), -1.3, 1.3) * 0.85 * (1 - this.air) * THREE.MathUtils.smoothstep(speed, 2, 6))); }
       // à l'arrêt on regarde ses spatules, en vitesse on lève les yeux
-      cam.rotateX(-this.camPitch - (prone ? -0.04 : this.mode === 'ski' ? 0.4 - 0.2 * THREE.MathUtils.smoothstep(this.skier.speed, 2, 9) : 0));
+      cam.rotateX(-this.camPitch - (prone ? -0.04 : this.mode === 'ski' ? 0.4 - 0.2 * THREE.MathUtils.smoothstep(this.skier.speed, 2, 9) : 0) * (1 - this.helm.free));
+      if (onSnow) { cam.rotateX(-this.helm.pitch(shakes)); cam.rotateY(this.helm.yaw); cam.rotateZ(this.helm.roll); }
       this.camLook.copy(p).addScaledVector(UP, look).addScaledVector(dir, 3);
     } else {
       // ne pas traverser les bâtiments : rapprocher la caméra du joueur
@@ -2341,7 +2380,7 @@ class Game {
     if (this.mode === 'ski' && this.camMode !== 1) {
       this.snowPhase += speed * dt * 2.4;
       const vibration = sk.airborne ? 0 : (sv * sv * (0.014 + sk.powder * 0.01) + sk.skid * 0.018) * fx;
-      cam.position.y += vibration * (Math.sin(this.snowPhase) + 0.4 * Math.sin(this.snowPhase * 1.73)) - sk.landed * 0.12;
+      cam.position.y += vibration * (Math.sin(this.snowPhase) + 0.4 * Math.sin(this.snowPhase * 1.73)) - sk.landed * 0.06 + this.helm.y * 2.4;
     }
     if (this.shock > 0.01) { const s = this.shock * 0.16 * fx; cam.position.x += Math.sin(this.t * 71) * s; cam.position.y += Math.sin(this.t * 83 + 1) * s; }
     if (!helmetOn) cam.lookAt(this.camLook);
@@ -2350,10 +2389,22 @@ class Game {
     this.camRoll += (roll - this.camRoll) * Math.min(1, dt * 4);
     if (!helmetOn) cam.rotateZ(-this.camRoll);
     const helmet = helmetOn && this.mode === 'ski';
-    const fov = settings.fov + (helmet ? 20 : 0) + (helmet ? 12 : 24) * Math.min(1, speed / 28) ** 1.2 * fx * (1 - this.orbit) - 9 * this.orbit;
+    const fov = settings.fov + (helmet ? 20 : 0) + (helmet ? 12 : 24) * Math.min(1, speed / 28) ** 1.2 * fx * (1 - this.orbit) - 9 * this.orbit + (helmet ? 5 * this.helm.free * fx : 7 * this.aloft * fx);
     cam.fov += (fov - cam.fov) * Math.min(1, dt * 3);
     cam.near = helmetOn ? 0.07 : 0.3; cam.updateProjectionMatrix();
     this.wear(dt, helmetOn);
+  }
+
+  /** Regard sous le masque : en vol il quitte l'axe du casque et cherche l'endroit où l'on va poser. */
+  private lookout(dt: number, body: THREE.Quaternion) {
+    const { skier: sk, tricks: { weight: w, spin, side }, camera: cam } = this, flat = Math.hypot(sk.vel.x, sk.vel.z), far = (7 + 0.5 * sk.speed) / Math.max(flat, 1);
+    // on vise un peu après le point de chute, jamais ses pieds
+    this.aim.copy(sk.touch).sub(this.camPos); this.aim.x += sk.vel.x * far; this.aim.z += sk.vel.z * far; this.aim.y -= 0.12 * far * flat;
+    if (flat < 1) this.aim.addScaledVector(sk.forward(this.v2), 6);
+    const flying = sk.airborne && (spin !== null || (sk.airTime > 0.1 && sk.airTime + sk.airLeft > 0.45));
+    // une saisie se regarde, puis les yeux reviennent à la neige
+    const grip = spin ? 0 : Math.max(w.grab, w.tail, w.truck, w.croise) * THREE.MathUtils.smoothstep(sk.airLeft, 0.35, 0.6);
+    this.helm.gaze(dt, body, this.aim.normalize(), cam.quaternion, flying, 0.8 * grip, w.tail > 0.3 ? -side : side);
   }
 
   private goggles = new Goggles($('goggles')); private glanced = new THREE.Vector3(); private glance = new THREE.Vector3();
@@ -2367,7 +2418,7 @@ class Game {
       const reach = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), z = Math.max(0.2, -s.z);
       sun.x = THREE.MathUtils.clamp(s.x / z / reach / this.camera.aspect, -1.2, 1.2); sun.y = THREE.MathUtils.clamp(s.y / z / reach, -1.2, 1.2); sun.k = THREE.MathUtils.smoothstep(facing, 0.35, 0.9) * this.climate.glare;
     }
-    this.goggles.update(dt, { on, speed: ski ? sk.speed : 0, powder: ski ? sk.powder : 0, skid: ski ? sk.skid : 0, airborne: sk.airborne, sun, yaw, pitch }, PALETTE[this.avatar.look.eyes1] ?? '#ff7a1a');
+    this.goggles.update(dt, { on, speed: ski ? sk.speed : 0, powder: ski ? sk.powder : 0, skid: ski ? sk.skid : 0, airborne: sk.airborne, sun, yaw, pitch, drop: ski ? this.helm.y * settings.headFx : 0 }, PALETTE[this.avatar.look.eyes1] ?? '#ff7a1a');
   }
 
   updateHUD(dt: number) {
@@ -2451,7 +2502,9 @@ class Game {
     const v = playing ? this.mode === 'drone' ? this.drone.velocity.length() : sk.speed : 0;
     const vn = Math.min(1, v / 25);
     a.set('menu', this.state === 'menu' ? settings.music * 0.7 : 0, 1, 0.6);
-    a.set('wind', playing ? (this.mode === 'lift' ? 0.18 : 0.03 + vn * vn * 0.9) + 0.6 * this.weather.gust + (this.weather.warn ? 0.18 : 0) + (this.visit.inside ? 0 : 0.02 * Math.min(16, Math.max(0, this.climate.sky.wind - 3))) : 0, 0.8 + vn * 0.5 + 0.35 * this.weather.gust);
+    // en l'air la neige se tait : il ne reste que le vent, plus aigu
+    const up = playing && this.mode === 'ski' && sk.airborne ? THREE.MathUtils.smoothstep(sk.airTime, 0.1, 0.5) : 0;
+    a.set('wind', playing ? (this.mode === 'lift' ? 0.18 : 0.03 + vn * vn * 0.9 + up * (0.1 + 0.35 * vn)) + 0.6 * this.weather.gust + (this.weather.warn ? 0.18 : 0) + (this.visit.inside ? 0 : 0.02 * Math.min(16, Math.max(0, this.climate.sky.wind - 3))) : 0, 0.8 + vn * 0.5 + 0.22 * up + 0.35 * this.weather.gust);
     // neige sous les skis : mêmes grandeurs que la pose du corps, sans lissage audible
     const firm = 1 - sk.powder, load = sk.carveLoad, skid = Math.max(sk.skid, sk.slick * 0.5, this.mode === 'ski' ? this.form.wedge * 0.45 : 0), quick = 0.018;
     a.set('ski-glide', skiing ? Math.min(0.55, v / 14) * firm * (1 - 0.55 * load) * (1 - 0.8 * skid) : 0, 0.8 + vn * 0.5, quick, 2500 + 12000 * vn);
