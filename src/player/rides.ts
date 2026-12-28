@@ -16,6 +16,7 @@ export interface Rig {
   float: number;               // poudreuse : ce qu'elle retient
   pop: number; soft: number;   // détente, tolérance à la réception
   push: number;                // élan donné au pied ou à la main
+  kick?: boolean;              // un seul pied pousse : une impulsion par cycle, puis on glisse
   mass: number; tire: number;  // poids avec le matériel (kg), essoufflement
   prints: number[]; wide: number;   // traces : écarts à l'axe, demi-largeur ajoutée (m)
 }
@@ -30,7 +31,7 @@ const SKI: Rig = { poles: true, sidecut: 15, edge: 1, roll: 1, hold: 1, pivot: 1
 export const RIDES: Ride[] = [
   { id: 'ski', name: 'Skis', note: 'Deux skis, deux bâtons. Le plus polyvalent.', model: '', rig: SKI, marks: [4, 3, 3, 3], the: 'les skis', on: 'Chausser les skis', off: 'Déchausser les skis', low: 0, figures: {} },
   { id: 'snowboard', name: 'Snowboard', note: 'De profil, sur une carre ou l\'autre. Flotte dans la poudreuse.', model: 'Snowboard', marks: [3, 3, 4, 5], the: 'le snowboard', on: 'Chausser le snowboard', off: 'Déchausser le snowboard', low: 0,
-    rig: { ...SKI, poles: false, sidecut: 9, roll: 0.78, drag: 1.02, glide: 0.002, float: 0.42, pop: 1.14, soft: 1.1, push: 0.85, prints: [0], wide: 0.085 }, figures: { grab: 'Indy', eagle: 'Nose grab', daffy: 'Tail grab', superman: 'Method' } },
+    rig: { ...SKI, poles: false, sidecut: 9, roll: 0.78, drag: 1.02, glide: 0.002, float: 0.42, pop: 1.14, soft: 1.1, push: 0.85, kick: true, prints: [0], wide: 0.085 }, figures: { grab: 'Indy', eagle: 'Nose grab', daffy: 'Tail grab', superman: 'Method' } },
   { id: 'snowscoot', name: 'Snowscoot', note: 'Un BMX sur deux planches. Vif, taillé pour sauter.', model: 'Snowscoot', marks: [3, 4, 5, 3], the: 'le snowscoot', on: 'Monter sur le snowscoot', off: 'Descendre du snowscoot', low: 0,
     rig: { ...SKI, poles: false, sidecut: 7.5, roll: 1.12, pivot: 1.35, drag: 1.0, glide: 0.004, float: 0.8, pop: 1.3, soft: 1.3, push: 1.1, prints: [0], wide: 0.075 }, figures: { grab: 'No hand', eagle: 'No foot', daffy: 'Can-can', superman: 'Superman seat' } },
   { id: 'yooner', name: 'Yooner', note: 'Un paret moderne, assis à vingt centimètres de la neige.', model: 'Yooner', marks: [3, 5, 1, 1], the: 'le yooner', on: 'S\'asseoir sur le yooner', off: 'Se lever du yooner', low: 0.5,
@@ -90,6 +91,10 @@ export class Mount {
   private last = 0; private skate = 0; private steer = 0; private kept: THREE.Quaternion[] = []; private spots: THREE.Vector3[] = [];
   private q = new THREE.Quaternion(); private r = new THREE.Quaternion(); private e = new THREE.Euler(); private m = new THREE.Matrix4(); private n = new THREE.Matrix4();
   private a = new THREE.Vector3(); private b = new THREE.Vector3(); private c = new THREE.Vector3(); private u = new THREE.Vector3(); private w = new THREE.Vector3(); private hip = new THREE.Vector3();
+  /** Pied arrière déchaussé : dans sa fixation, en l'air, planté dans la neige, ou posé sur la planche. */
+  private free = { at: 'bound' as 'bound' | 'swing' | 'snow' | 'pad', to: 'pad' as 'bound' | 'snow' | 'pad', u: 0, long: 0.3, idle: 0, beat: -1, held: 0, arc: 0.1, p: new THREE.Vector3(), yaw: 0, pitch: 0, from: new THREE.Vector3(), yaw0: 0, pitch0: 0, world: new THREE.Vector3(), was: new THREE.Vector3(), speed: 0, body: 0 };
+  /** Vrai à l'instant où le pied se pose dans la neige ou la quitte, et l'endroit. */
+  trod = false; readonly tread = new THREE.Vector3();
   private feet = [0, 1].map(() => ({ p: new THREE.Vector3(), q: new THREE.Quaternion(), knee: new THREE.Vector3(), free: 0 }));
 
   constructor(private avatar: Avatar, look: Look, shade: THREE.IUniform<number>, fitted: () => void) {
@@ -152,6 +157,41 @@ export class Mount {
     if (k <= 0.001) return; const f = this.feet[i]; f.free = Math.max(f.free, k); f.p.lerp(this.a.set(x, y, z), k); f.q.slerp(this.q.setFromEuler(this.e.set(pitch, yaw, 0, 'YXZ')), k);
   }
 
+  /** Fait avancer le pied libre ; `beat` : phase de poussée, le pied se pose à 0 ; négatif si on ne pousse pas. */
+  private kick(dt: number, beat: number) {
+    const f = this.free, { root } = this.avatar, bank = this.bank;
+    root.updateWorldMatrix(true, false); this.trod = false;
+    const here = this.a.setFromMatrixPosition(root.matrixWorld); if (dt > 0) f.speed += (Math.min(12, here.distanceTo(f.was) / dt) - f.speed) * Math.min(1, dt * 12); f.was.copy(here);
+    const on = beat >= 0 && f.speed < 5.2, rate = f.beat >= 0 && beat >= 0 && dt > 0 ? ((beat - f.beat + 1) % 1) / dt : 1, left = Math.max(dt, (1 - beat) / clamp(rate, 0.5, 2.5)), struck = on && f.beat > 0.5 && beat < 0.5; f.beat = beat;
+    f.idle = on ? 0 : f.idle + dt; f.body += ((on ? 1 : f.at === 'bound' ? 0 : 0.45) - f.body) * (1 - Math.exp(-dt * (on ? 8 : 4)));
+    const go = (to: typeof f.to, long: number, arc: number) => { f.at = 'swing'; f.to = to; f.u = 0; f.long = long; f.arc = arc; f.from.copy(f.p); f.yaw0 = f.yaw; f.pitch0 = f.pitch; };
+    if (f.at === 'bound') { f.p.set(0.055, 0, -0.26); f.yaw = -(Math.PI / 2 + 0.10); f.pitch = 0; if (on) go('snow', left, 0.07); }
+    else if (f.at === 'pad') { f.p.set(0.05, 0.02, -0.055); f.yaw = -1.5; f.pitch = 0; if (on) go('snow', left, 0.07); else if (f.idle > 1.3 || f.speed > 5) go('bound', 0.3, 0.06); }
+    if (f.at === 'snow') {
+      // planté : il reste où il est, c'est la planche qui avance
+      f.held += dt; root.worldToLocal(f.p.copy(f.world)).sub(bank.position).applyQuaternion(this.q.copy(bank.quaternion).invert());
+      const roll = clamp((-0.12 - f.p.z) / 0.5, 0, 1);
+      f.pitch = 0.85 * roll * roll * (3 - 2 * roll); f.p.y = -0.012 + 0.17 * Math.sin(f.pitch); f.yaw = -0.30 - 0.12 * roll;
+      if (f.p.z < -0.60 || f.p.z > 0.5 || f.p.x > -0.17 || f.p.x < -0.55 || f.held > 0.62 || !on && f.held > 0.2) {
+        this.trod = f.p.z < -0.3; this.tread.copy(f.world);
+        if (on) go('snow', left, 0.085); else go('pad', 0.42, 0.10);
+      }
+    } else if (f.at === 'swing') {
+      if (on && f.to !== 'snow') go('snow', left, 0.07); else if (!on && f.to === 'snow') go('pad', 0.38, 0.06);
+      if (f.to === 'snow') f.u += (1 - f.u) * Math.min(1, dt / left); else f.u = Math.min(1, f.u + dt / f.long);
+      const u = f.u, e = u * u * (3 - 2 * u), [x, y, z, yaw] = f.to === 'snow' ? [-0.255, -0.012, 0.17, -0.30] : f.to === 'pad' ? [0.05, 0.02, -0.055, -1.5] : [0.055, 0, -0.26, -(Math.PI / 2 + 0.10)];
+      f.p.set(lerp(f.from.x, x, e), lerp(f.from.y, y, e) + f.arc * Math.sin(Math.PI * Math.sqrt(u)), lerp(f.from.z, z, e));
+      // au-dessus de la planche ou de la fixation, il passe par le haut
+      if (f.to !== 'snow' || f.from.x > -0.1) f.p.y += 0.05 * Math.sin(Math.PI * u);
+      f.yaw = lerp(f.yaw0, yaw, e); f.pitch = lerp(f.pitch0, 0, Math.min(1, u * 1.6)) - (f.to === 'snow' ? 0.22 * Math.sin(Math.PI * clamp((u - 0.45) / 0.55, 0, 1)) : 0);
+      if (f.to === 'snow' ? struck || u > 0.995 : u >= 1) {
+        f.at = f.to; f.held = 0;
+        if (f.at === 'snow') { f.p.set(x, y, z); f.world.copy(f.p).applyQuaternion(bank.quaternion).add(bank.position); root.localToWorld(f.world); this.trod = true; this.tread.copy(f.world); }
+      }
+    }
+    return f;
+  }
+
   /** En route : sur la neige, en l'air ou tiré par une perche. */
   pose(p: Pose) {
     const { avatar, ride, bank, pelvis, torso, head } = this, dt = clamp(p.t - this.last, 0, 0.1); this.last = p.t;
@@ -170,19 +210,30 @@ export class Mount {
     if (ride.id === 'snowboard') {
       // la planche penche plus que le corps ; à droite sur les orteils, à gauche assis sur les talons
       edge = clamp(lean * 0.86 + cross * 0.75, -1, 1); body = clamp(lean * 0.72 + cross, -1.05, 1.05) - edge;
-      const toe = clamp(lean / 0.75, 0, 1), heel = clamp(-lean / 0.75, 0, 1), H = lerp(0.93, 0.56, c) - 0.05 * heel - 0.03 * toe, PSI = -1.22;
+      const toe = clamp(lean / 0.75, 0, 1), heel = clamp(-lean / 0.75, 0, 1), PSI = -1.22;
+      // à petite vitesse, le pied arrière pousse sur la neige ; plus vite, on pompe avec les jambes
+      const beat = air > 0.3 ? -1 : p.step !== undefined && p.step >= 0 ? p.step : poling ? (p.polePhase! + 0.7) % 1 : -1, foot = this.kick(dt, beat), go = foot.body * (1 - air), far = foot.at === 'bound' ? 0 : clamp((foot.p.z + 0.22) / 0.4, -1, 1) * go;
+      const pump = poling && foot.speed >= 5 ? Math.sin(beat * Math.PI * 2) * (1 - air) : 0, press = foot.at === 'snow' ? go : 0;
+      const H = lerp(0.93, 0.56, clamp(c + 0.16 * Math.max(0, pump), 0, 1)) - 0.05 * heel - 0.03 * toe - go * (0.075 + 0.035 * far);
       hip.set(0.035 + 0.13 * heel - 0.05 * toe + 0.05 * c, H, -0.02 - 0.05 * tuck + 0.10 * spread * 0 + 0.4 * along);
       for (const i of [0, 1]) this.foot(i, 0.055, -0.004, i ? 0.26 : -0.26, i ? -(Math.PI / 2 - 0.30) : -(Math.PI / 2 + 0.10), 0, -1, 0.25, i ? 0.42 : -0.30);
-      // un pied déchaussé pousse sur la neige, côté orteils
-      this.footTo(0, skate, -0.30, 0.05 + 0.07 * Math.max(0, stride), 0.02 + 0.32 * stride, -0.35, 0.25 * Math.max(0, -stride)); hip.y -= 0.03 * skate;
-      pelvis.quaternion.setFromEuler(this.e.set(0, PSI + 0.55 * skate, 0));
-      const pitch = 0.20 + 0.42 * c + 0.30 * heel - 0.10 * toe + 0.35 * tuck + 0.45 * Math.max(grab, kick, open) - 0.35 * fly - 0.3 * laid - 0.25 * toss, turn = 0.42 + 0.25 * twist + 0.16 * lean + way * whip * 0.5 + lead * 0.4;
+      const psi = PSI + 0.78 * go;
+      if (foot.at !== 'bound') {
+        // le poids passe sur la jambe avant, le bassin se tourne vers la pente
+        const f = this.feet[0]; f.p.copy(foot.p); f.q.setFromEuler(this.e.set(foot.pitch, foot.yaw, 0, 'YXZ')); f.knee.set(lerp(-1, -0.18, go), 0.25, lerp(-0.3, 1, go)); f.free = 0.35;
+        this.feet[1].knee.set(lerp(-1, -0.62, go), 0.25, lerp(0.42, 0.85, go));
+      }
+      hip.x += go * (-0.03 - 0.035 * press); hip.z += go * (0.17 - 0.05 * far);
+      pelvis.quaternion.setFromEuler(this.e.set(0.10 * go, psi - 0.10 * far, 0, 'YXZ'));
+      const pitch = 0.20 + go * (0.10 - 0.07 * far) + 0.42 * c + 0.30 * heel - 0.10 * toe + 0.35 * tuck + 0.45 * Math.max(grab, kick, open) - 0.35 * fly - 0.3 * laid - 0.25 * toss, turn = 0.42 - 0.12 * go + 0.18 * far + 0.25 * twist + 0.16 * lean + way * whip * 0.5 + lead * 0.4;
       torso.quaternion.setFromEuler(this.e.set(pitch, turn, -0.10 * (open - kick), 'YXZ'));
-      head.quaternion.setFromEuler(this.e.set(-0.35 * pitch + (p.nod ?? 0) - 0.05, clamp(-PSI - 0.55 * skate - turn + gaze * 0.6 + lead * 0.6, -1.25, 1.25), 0.12 * heel, 'YXZ'));
+      head.quaternion.setFromEuler(this.e.set(-0.35 * pitch + (p.nod ?? 0) - 0.05 - go * (0.20 - 0.045 * far), clamp(-psi + 0.10 * far - turn + gaze * 0.6 + lead * 0.6, -1.25, 1.25), 0.12 * heel, 'YXZ'));
       const sway = 0.05 * Math.sin(t * 2.3), up = H + 0.22;
       hands[1].set(-0.16 + 0.10 * heel + sway, up + 0.05 * toe + 0.35 * air + 0.5 * toss - 0.3 * load - 0.1 * tuck, 0.52 - 0.12 * tuck + 0.10 * air); hands[0].set(-0.14 + 0.24 * heel - 0.06 * toe, up - 0.12 + 0.30 * air + 0.45 * toss - 0.35 * load, -0.50 + 0.22 * tuck - 0.06 * air);
       if (gather > 0) { hands[1].lerp(this.a.set(-0.30, H + 0.05, 0.20), gather * 0.8); hands[0].lerp(this.a.set(-0.30, H + 0.02, -0.16), gather * 0.8); }
-      if (skate > 0) { hands[1].lerp(this.a.set(0.25, H + 0.05, 0.30 + 0.2 * stride), skate * 0.7); hands[0].lerp(this.a.set(-0.42, H + 0.02, 0.10 - 0.25 * stride), skate * 0.7); }
+      // bras fléchis, à l'opposé des jambes
+      if (go > 0) { hands[1].lerp(this.a.set(0.30, H + 0.10 + 0.05 * Math.abs(far), 0.34 + 0.20 * far), go * 0.9); hands[0].lerp(this.a.set(-0.40, H + 0.08 + 0.05 * Math.abs(far), 0.24 - 0.24 * far), go * 0.9); }
+      if (pump) { hands[1].y -= 0.10 * pump; hands[0].y -= 0.10 * pump; }
       // vue au travers du masque : les bras ne passent pas devant les yeux
       if (this.near) { const low = Math.max(air, toss); hands[1].lerp(this.a.set(-0.42, H - 0.12, 0.30), low); }
       // saisies : entre les pieds, spatule, talon, puis planche ramenée dans le dos

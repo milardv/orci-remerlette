@@ -137,8 +137,8 @@ export class Form {
     }
     if (sk.stepping && ground) {
       // un ski part vers l'avant à chaque demi-tour de la phase, le bâton opposé se plante
-      const beat = sk.stepAngle / Math.PI - 0.5, next = Math.floor(beat) + 1, eta = (next - beat) * Math.PI / sk.cadence;
-      const right = next % 2 === 0;
+      const { kick } = sk.rig, half = kick ? Math.PI * 2 : Math.PI, beat = sk.stepAngle / half - (kick ? 0 : 0.5), next = Math.floor(beat) + 1, eta = (next - beat) * half / sk.cadence;
+      const right = kick || next % 2 === 0;
       if (this.stepped !== next && soon(eta)) { this.stepped = next; this.cue('step', 0.55, right ? 0.3 : -0.3, eta - lead); }
       const s = this.sticks[right ? 0 : 1];
       if (this.poles && s.state === 'idle' && eta < 0.24) this.throw(right ? 0 : 1, eta, 0.4, 0.45, -0.55);

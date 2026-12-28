@@ -146,7 +146,7 @@ export class Skier {
   }
 
   private step(dt: number, inp: SkiInput) {
-    const hf = this.env.hf, p = this.pos, v = this.vel, { rig } = this;
+    const hf = this.env.hf, p = this.pos, v = this.vel, { rig, stepping } = this;
     this.stepping = false;
     if (this.fallen > 0) {
       // le corps roule tout seul (Fall)
@@ -298,10 +298,17 @@ export class Skier {
     if (walking) {
       this.polePhase = -1;
       const pace = (3.4 - 3.3 * Math.max(0, s.y)) * (1 - 0.22 * this.powder) * rig.push;
-      this.cadence = 5 + Math.min(3, speed);
+      // un pied qui pousse prend plus son temps que deux skis qui alternent
+      this.cadence = rig.kick ? 4.9 + 0.5 * Math.min(3, speed) : 5 + Math.min(3, speed);
+      if (rig.kick && !stepping) this.stepAngle = 0.76 * Math.PI * 2;
       this.stepAngle += dt * this.cadence;
       this.stride = Math.sin(this.stepAngle);
-      const drive = (pace - vs) * 3 + 0.55 * Math.cos(this.stepAngle * 2);
+      let drive = (pace - vs) * 3 + 0.55 * Math.cos(this.stepAngle * 2);
+      if (rig.kick) {
+        // l'élan vient pendant l'appui, puis on glisse ; dans une montée, il faut tenir la pente
+        const beat = this.stepAngle / (Math.PI * 2) % 1, bite = beat < 0.36 ? Math.sin(Math.PI * beat / 0.36) : 0;
+        drive = THREE.MathUtils.lerp((pace + 0.05 - vs) * 6.5 * bite, drive, THREE.MathUtils.smoothstep(s.y, 0.03, 0.12));
+      }
       a.addScaledVector(s, THREE.MathUtils.clamp(drive - a.dot(s), 0, 9.5));
     } else this.stride *= Math.exp(-12 * dt);
     if (this.polePhase >= 0 || canPole) {

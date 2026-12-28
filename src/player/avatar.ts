@@ -37,6 +37,7 @@ export interface Pose {
   lead?: number;       // avance du regard sur le corps (rad), > 0 vers la gauche
   nod?: number;        // tête relevée (< 0) ou menton rentré (> 0) (rad)
   stride?: number;
+  step?: number;       // cycle des pas glissés 0..1, négatif au repos
   sit?: number;
   pilot?: boolean;
   gait?: number;       // marche : phase du pas (rad)
