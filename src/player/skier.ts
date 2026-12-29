@@ -46,6 +46,8 @@ export class Skier {
   tuckAmt = 0;                 // 0 debout .. 1 position œuf
   polePhase = -1;              // cycle de poussée sur les bâtons (0..1), -1 au repos
   slope = 0;                   // inclinaison de la pente (rad)
+  /** Courage donné par la bière, 0..1 : on saute plus fort et on se fatigue moins. */
+  nerve = 0;
   jumpCharge = 0;              // 0..1 tant qu'Espace est maintenu
   stamina = 1;                 // énergie pour pousser sur les bâtons
   stride = 0;
@@ -274,7 +276,7 @@ export class Skier {
     if (inp.jumpHeld) this.jumpCharge = Math.min(1, this.jumpCharge + dt / 0.75);
     else if (this.jumpCharge > 0) { 
       // l'élan se change en hauteur : sur place on saute bas, lancé on part loin
-      pop = (1.9 + (2.5 + 1.5 * THREE.MathUtils.smoothstep(speed, 4, 16)) * this.jumpCharge) * rig.pop; this.jumpCharge = 0;
+      pop = (1.9 + (2.5 + 1.5 * THREE.MathUtils.smoothstep(speed, 4, 16)) * this.jumpCharge) * rig.pop * (1 + 0.2 * this.nerve); this.jumpCharge = 0;
     }
     // debout par défaut ; on fléchit en virage (charge), en dérapage, à la réception et pour sauter
     const flex = 0.08 + ae * 0.22 + this.carveLoad * 0.3 + (skidding ? 0.25 : 0) + this.landed * (1 + this.impact * 2) + this.jumpCharge * 0.6;
@@ -348,7 +350,7 @@ export class Skier {
     if (!this.airborne && this.env.takeoff?.(from, p, v)) {
       p.y = Math.max(p.y, hf.height(p.x, p.z) + 0.03);
       // jambes chargées, on se détend sur la lèvre : l'appel s'ajoute au tremplin
-      if (this.jumpCharge > 0) v.y += (0.3 + 0.8 * this.jumpCharge) * rig.pop;
+      if (this.jumpCharge > 0) v.y += (0.3 + 0.8 * this.jumpCharge) * rig.pop * (1 + 0.2 * this.nerve);
       this.launch(false); this.jumpCharge = 0;
     }
     const g2 = hf.height(p.x, p.z);

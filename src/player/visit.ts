@@ -4,7 +4,8 @@ import type { Input } from '../input';
 import type { Avatar } from './avatar';
 import { rideOf } from './rides';
 import type { Action } from '../settings';
-import type { Tipsy } from './tipsy';
+import { buildOf } from './build';
+import { ENOUGH, type Tipsy } from './tipsy';
 import { Gear, type Rest, type Slope } from './gear';
 import { BITES, FRIES, Snack } from '../world/snack';
 import { toLocal, toWorld, worldHeading, type Chalet } from '../world/chalet';
@@ -27,12 +28,20 @@ export interface Ground extends Slope {
 export interface Prompt { title: string; sub: string; key?: Action; alt?: Choice | Choice[]; }
 interface Choice { key: Action; title: string; }
 
+/** Chope pleine au bout du bras droit levé, pour la figure ivre. */
+export function raiseMug(mug: THREE.Object3D, avatar: Avatar, k: number) {
+  mug.visible = k > 0.12; if (!mug.visible) return;
+  const [liquid, foam] = mug.children; liquid.visible = foam.visible = true; liquid.scale.set(1, 0.12, 1); liquid.position.y = 0.03; foam.position.y = 0.15; foam.scale.set(1, 1.2, 1);
+  avatar.root.getWorldQuaternion(mug.quaternion); avatar.grip(0).decompose(mug.position, turned, size); mug.position.sub(size.set(-0.052, 0.07, 0.012).applyQuaternion(mug.quaternion));
+}
+const turned = new THREE.Quaternion(), size = new THREE.Vector3();
+
 /** Le joueur à pied : marche, skis sur l'épaule, restaurant de Rocherousse, bière en terrasse. */
 export class Visit {
   readonly pos = new THREE.Vector3();
   heading = 0;
   prompt: Prompt | null = null;
-  message: { title: string; sub: string } | null = null;
+  message: { title: string; sub: string; drunk?: boolean } | null = null;
   /** Le joueur vient de rechausser. */
   leaving = false;
   /** Reste à boire ou à manger, 0..1, et de quoi il s'agit. */
@@ -118,7 +127,7 @@ export class Visit {
         if (this.item === 'beer') this.audio.gulp(); else { this.audio.crunch(); this.chew = 1.5; } this.level = Math.max(0, this.level - 1 / total);
         if (this.level < 0.02) {
           this.level = 0;
-          this.message = this.item === 'beer' ? { title: 'Santé !', sub: 'Verre vide' } : { title: 'Un délice', sub: this.item === 'fries' ? 'Barquette vide, il ne reste que le sel' : 'Plus une miette' };
+          this.message = this.item === 'beer' ? this.young ? { title: 'Bien frais !', sub: 'Jus de pomme terminé' } : { title: 'Santé !', sub: 'Verre vide', drunk: true } : { title: 'Un délice', sub: this.item === 'fries' ? 'Barquette vide, il ne reste que le sel' : 'Plus une miette' };
         }
       }
       if (this.sip >= 1) this.sip = -1;
@@ -217,8 +226,9 @@ export class Visit {
       return;
     }
     if (this.level <= 0 && this.sip < 0 && this.distance(...chalet.plan.bar) < 1.7) {
-      this.prompt = { title: 'Bière', sub: '', alt: [{ key: 'jump', title: 'Frites' }, { key: 'skis', title: 'Panini' }] };
+      this.prompt = { title: this.young ? 'Jus de pomme' : this.tipsy.glasses ? 'Une autre bière' : 'Bière', sub: this.tipsy.glasses ? `${this.tipsy.glasses} verre${this.tipsy.glasses > 1 ? 's' : ''} sur ${ENOUGH}` : '', alt: [{ key: 'jump', title: 'Frites' }, { key: 'skis', title: 'Panini' }] };
       const want: Order | null = act ? 'beer' : inp.hit('jump') ? 'fries' : inp.hit('skis') ? 'panini' : null;
+      if (want === 'beer' && this.tipsy.glasses >= ENOUGH) { this.message = { title: 'Le serveur dit non', sub: 'Cinq verres, ça suffit. Des frites plutôt ?' }; return; }
       if (want) { this.item = want; this.order = this.shown = 0; this.heading = worldHeading(-Math.PI / 2); this.speed = 0; this.audio.clink(); }
       return;
     }
@@ -295,7 +305,7 @@ export class Visit {
     if (this.order > POUR + 1) {
       this.order = -1; this.level = 1;
       this.message = { title: 'Et voilà !', sub: 'À boire en terrasse, au soleil' };
-    } else this.prompt = { title: '', sub: 'Le serveur tire ta bière…' };
+    } else this.prompt = { title: '', sub: this.young ? 'Le serveur sert ton jus de pomme…' : 'Le serveur tire ta bière…' };
   }
 
   /** Pose le verre ou l'assiette dans la main, puis plie le bras pour que le geste finisse aux lèvres. */
@@ -360,16 +370,18 @@ export class Visit {
     }
   }
 
+  /** Un enfant est servi sans alcool. */
+  private get young() { return buildOf(this.avatar.look).child > 0; }
   private lift() { if (this.sip < 0) return 0; const { at } = BITE[this.item]; return smoothstep(this.sip, 0, at - 0.12) * (1 - smoothstep(this.sip, at + 0.14, 0.97)); }
 
   private pose() {
     const root = this.avatar.root;
     root.position.copy(this.pos); root.position.y -= 0.045;
     root.quaternion.setFromAxisAngle(UP, this.heading);
-    const { tipsy } = this; if (tipsy.k && this.low < 1) { root.rotateZ(tipsy.roll * (1 - this.low)); root.rotateX(tipsy.pitch * (1 - this.low)); }
+    const { tipsy } = this; if (tipsy.k && this.low < 1) { root.rotateZ(tipsy.roll * (1 - this.low)); root.rotateX(tipsy.pitch * (1 - this.low)); root.rotateY(0.5 * tipsy.joy * Math.sin(tipsy.t * 9) * (1 - this.low)); }
     this.avatar.pose({
       mode: this.seat && this.seat.stage !== 'go' ? 'lounge' : 'walk', settle: this.low, stoop: this.stoop, gait: this.gait, pace: clamp(Math.abs(this.speed) / 2.1, 0, 1.25),
-      hold: this.holding, sip: this.item === 'beer' ? this.lift() * (0.7 + 0.9 * (1 - this.level)) : 0, nod: tipsy.nod * (1 - this.lift()) + (this.chew > 0 ? 0.03 * Math.sin(this.chew * 17) * Math.min(1, this.chew * 2) : 0), crouch: 0, lean: 0, tuck: 0, pole: 0, t: this.time,
+      hold: this.holding, sip: this.item === 'beer' ? this.lift() * (0.7 + 0.9 * (1 - this.level)) : 0, nod: tipsy.nod * (1 - this.lift()) + (this.chew > 0 ? 0.03 * Math.sin(this.chew * 17) * Math.min(1, this.chew * 2) : 0), crouch: 0, lean: 0, tuck: 0, pole: 0, t: this.time, joy: this.sip < 0 && this.order < 0 ? tipsy.joy : 0,
     });
     this.gear.carry(this.gait);
   }

@@ -5,9 +5,9 @@ const FILES = ['wind', 'chairlift', 'pylon', 'draglift', 'resort', 'alpine', 'cl
   'ski-glide', 'ski-carve', 'ski-scrape', 'ski-powder', 'ski-chatter', 'bite-1', 'bite-2', 'bite-3', 'pole-1', 'pole-2', 'pole-3',
   'ski-stop', 'land-soft', 'land-hard', 'ski-pop', 'ski-step-1', 'ski-step-2', 'swing',
   'ski-drop', 'ski-in', 'ski-out', 'ski-lift', 'ski-plant', 'boot-snow', 'ski-grab', 'cheer', 'tow-grab', 'tow-release', 'bar-down', 'bar-up',
-  'fall-hit-1', 'fall-hit-2', 'fall-hit-3', 'fall-ski', 'fall-slide', 'fall-deep', 'fall-oof', 'radio'];
+  'fall-hit-1', 'fall-hit-2', 'fall-hit-3', 'fall-ski', 'fall-slide', 'fall-deep', 'fall-oof', 'radio', 'joy-1', 'joy-2', 'joy-3'];
 /** Bruits répétés : plusieurs prises, jamais la même deux fois de suite. */
-const TAKES: Record<string, string[]> = { bite: ['bite-1', 'bite-2', 'bite-3'], pole: ['pole-1', 'pole-2', 'pole-3'], step: ['ski-step-1', 'ski-step-2'], slam: ['fall-hit-1', 'fall-hit-2'] };
+const TAKES: Record<string, string[]> = { bite: ['bite-1', 'bite-2', 'bite-3'], pole: ['pole-1', 'pole-2', 'pole-3'], step: ['ski-step-1', 'ski-step-2'], slam: ['fall-hit-1', 'fall-hit-2'], joy: ['joy-1', 'joy-2', 'joy-3'] };
 const SKIS = ['ski-glide', 'ski-carve', 'ski-scrape', 'ski-powder', 'ski-chatter'];
 type Bus = 'sfx' | 'ambience' | 'music' | 'fall';
 const BUS_OF: Record<string, Bus> = { 'fall-hit-1': 'fall', 'fall-hit-2': 'fall', 'fall-hit-3': 'fall', 'fall-ski': 'fall', 'fall-deep': 'fall', 'fall-oof': 'fall', resort: 'ambience', alpine: 'ambience', menu: 'music' };

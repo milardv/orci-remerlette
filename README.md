@@ -82,13 +82,17 @@ Cerceaux : `src/world/hoops.ts` ; chrono : `src/player/trial.ts` ; fantôme : `s
 
 ## Secours en motoneige
 
-**Secours en motoneige** au menu, ou une étiquette rouge du plan 3D. On part du front de neige ou d'un chalet de pisteurs (Drouvet 2, Estaris, Muande), en balade libre ou de service : la radio propose alors des interventions, avec le nom de la piste et le numéro de la balise, à accepter ou non.
+**Secours en motoneige** au menu, ou une étiquette rouge du plan 3D. On part du front de neige ou du Snowpark ou d'un chalet de pisteurs (Drouvet 2, Estaris, Muande), en balade libre ou de service : la radio propose alors des interventions, avec le nom de la piste et le numéro de la balise, à accepter ou non.
 
 Commandes : haut/bas pour accélérer et freiner (puis reculer), gauche/droite pour tourner, Espace pour l'avertisseur, E pour agir sur place, F pour demander une intervention, T pour reprendre les skis, R pour revenir à la base, 1 à 3 pour répondre.
 
 Déroulé : rejoindre la personne (la flèche suit les pistes, `src/world/paths.ts`), s'arrêter au-dessus d'elle pour la protéger, choisir le bon matériel puis l'évacuation (traîneau, place arrière, hélicoptère), et la confier en douceur au poste le plus proche : front de neige ou gare de télémix. Huit cas, trois étoiles : bons gestes, arrivée rapide, transport en douceur (ou zone protégée pour l'hélicoptère).
 
 Vitesses de pointe à plat sur neige damée : environ 125 km/h seule, 100 avec le traîneau vide, 85 avec un blessé. Le bruit du moteur (trois cylindres quatre temps) est calculé dans `src/audio.ts`.
+
+Sauts : la machine quitte la neige avec son élan et retombe selon la gravité. En l'air, les gaz lèvent le nez et le frein le fait plonger, par réaction de la chenille. Les suspensions avalent la réception ; trop fort, de travers, nez planté ou hors de la selle, le pilote est éjecté. Un blessé à bord souffre à chaque réception.
+
+Figures (`src/player/stunts.ts`), sans traîneau, Espace tenu en vol avec une direction : No-hander, Superman, Tsunami, Whip, Can-can, Backflip. Départ conseillé : Snowpark.
 
 Conduite dans `src/player/sled.ts`, missions dans `src/player/rescue.ts`, affichage dans `src/ui/rescue.ts`. Le modèle suit une motoneige utilitaire à chenille large, sans marque : `blender -b --factory-startup --python-exit-code 1 -P tools/motoneige.py`. C'est un jeu, pas une formation aux premiers secours.
 
@@ -204,7 +208,7 @@ Accès : **Skier → Restaurant de Rocherousse**, la carte 3D, ou à skis. À l'
 
 L'extérieur (pignons, cheminée, terrasse, transats) suit des photos publiques du restaurant. L'intérieur est une interprétation, faute de photo. `blender -b --factory-startup --python-exit-code 1 -P tools/rocherousse.py` remplace `tools/rocherousse.blend` et `public/data/rocherousse.glb`. `src/world/chalet.ts` affiche le chalet et aplanit le terrain, `src/player/visit.ts` gère le joueur à pied.
 
-Au comptoir : bière, barquette de frites ou panini (`src/world/snack.ts`), à déguster debout ou dans un transat (sac posé à côté, assis, puis allongé) ; la caméra passe devant pendant la bouchée. Une bière finie rend ivre trois minutes (`src/player/tipsy.ts`) : vue double, réflexes lents, cap qui flotte et embardées à contrer sous peine de chute. Réglage « Ivresse après une bière ».
+Au comptoir : bière, barquette de frites ou panini (`src/world/snack.ts`), à déguster debout ou dans un transat (sac posé à côté, assis, puis allongé) ; la caméra passe devant pendant la bouchée. Une bière finie rend ivre trois minutes (`src/player/tipsy.ts`) : la vue reste nette, le perso est joyeux (bras au ciel, rires), courageux (sauts plus hauts) et mal équilibré (corps qui tangue, cap qui flotte, embardées à contrer). Chaque verre, jusqu'à cinq, relance les trois minutes et renforce les effets. Pendant ce temps, la diagonale lance la **Tournée générale**, faisable seulement ivre ; un panneau propose son tuto dès le verre fini, et elle rapporte davantage à chaque verre. Un enfant est servi en jus de pomme. L'ivresse se coupe dans les options.
 
 ## Rochers, arbres et nuages
 

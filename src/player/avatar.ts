@@ -52,6 +52,9 @@ export interface Pose {
   rest?: number;       // assis : 0..1 skis posés sur le repose-pieds
   dodge?: number;      // assis : 0..1 jambes repliées sous le siège
   sip?: number;        // 0..1 main portée à la bouche
+  cheers?: number;     // 0..1 chope levée au bout du bras droit
+  joy?: number;        // 0..1 bras lancés au ciel, de joie
+  reel?: number;       // 0..1 bras écartés, équilibre incertain
   gaze?: number;       // regard par rapport aux skis (rad), > 0 vers la gauche
   wedge?: number;      // 0..1 chasse-neige
   spread?: number;     // 0..1 appui large en dérapage
@@ -339,6 +342,12 @@ export class Avatar {
     el.quaternion.slerp(this.q0.setFromAxisAngle(X, -flex), weight);
   }
 
+  /** Tend un bras vers le ciel ; `out` : écart sur le côté, `ahead` : vers l'avant (m). */
+  private raise(i: number, k: number, out: number, ahead: number) {
+    this.torso.updateWorldMatrix(true, false); const s = this.arms[i].sh.position;
+    this.reach(i, this.torso.localToWorld(this.d.set(s.x + (i ? out : -out), s.y + 0.5, s.z + ahead)), k);
+  }
+
   /** Repère du monde d'un gant (0 droite, 1 gauche). */
   grip(i: number) { return this.frame(this.arms[i].pole); }
   /** Repère du monde d'une chaussure (0 droite, 1 gauche). */
@@ -379,6 +388,9 @@ export class Avatar {
   /** Attitude du moment ; un engin a les siennes. */
   pose(p: Pose) {
     this.articulate(p);
+    // le bâton pend à la dragonne pendant que la main tient la chope
+    if (p.cheers) { this.raise(0, p.cheers, 0.02, 0); const { rotation: r } = this.arms[0].pole; r.x = THREE.MathUtils.lerp(r.x, 2.75, p.cheers); }
+    if (p.joy) { const wave = 0.16 * Math.sin(p.t * 11); if (!p.hold) this.raise(0, p.joy, 0.22 + wave, 0.06); this.raise(1, p.joy, 0.22 - wave, 0.06); }
     this.motion?.update(p, this.pelvis, this.torso);
   }
 
@@ -493,6 +505,7 @@ export class Avatar {
       if (ski) {
         // vu du masque, les gants restent hauts et devant, dans le bas de l'image
         if (this.within) to((1 - tuck) * 0.9, -0.82, -1.78, 0.62, 0.62);
+        to(p.reel ?? 0, -0.3, -0.62 - 0.3 * Math.sin(p.t * 2.1 + i * 2), 0.55, 1.2 + 0.35 * Math.sin(p.t * 1.7 + i * 2.6));
         to(load, 0.62, -0.12, 1.2, 0.34); to(toss, -1.5, -2.05, 0.35, 0.5);
         to(absorb * 0.8, -0.55, -0.8, 0.75, 0.85);
         to(spin * arm, ...(ahead ? [-0.15, -1.7, 1.35, 0.32] : [-0.8, -1.95, 1.3, -0.12]));

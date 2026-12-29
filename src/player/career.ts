@@ -10,7 +10,7 @@ const KEY = 'om.persos', SPARE = 'om.persos.copie', MAX = 12;
 /** Chiffres d'un skieur ; tous ne font que monter. Ordre fixe pour le réseau : ajouter à la fin. */
 const ZERO = {
   time: 0, distance: 0, drop: 0, speed: 0, air: 0, height: 0, tricks: 0, combo: 0, best: 0, points: 0, falls: 0, botched: 0, shaky: 0, trees: 0, crashes: 0, tumble: 0,
-  rides: 0, perfect: 0, lost: 0, powder: 0, beers: 0, flights: 0, mates: 0, shared: 0, races: 0, wins: 0, passes: 0, lines: 0, rescues: 0, clean: 0,
+  rides: 0, perfect: 0, lost: 0, powder: 0, beers: 0, flights: 0, mates: 0, shared: 0, races: 0, wins: 0, passes: 0, lines: 0, rescues: 0, clean: 0, stunts: 0, loops: 0,
 };
 export type Stats = typeof ZERO;
 export const STAT_KEYS = Object.keys(ZERO) as (keyof Stats)[];
@@ -38,7 +38,7 @@ export const slug = (name: string) => cleanName(name).normalize('NFD').replace(/
 export function cleanSave(v: unknown): Save | null {
   if (!v || typeof v !== 'object') return null;
   const s = v as Record<string, unknown>, kit = { ...BASIC }, given = (s.kit ?? {}) as Record<string, unknown>, figures = tally(s.figures);
-  for (const slot of Object.keys(BASIC) as Slot[]) { const id = String(given[slot]) as FigureId; if (FIGURES[id]?.slot === slot) kit[slot] = id; }
+  for (const slot of Object.keys(BASIC) as Slot[]) { const id = String(given[slot]) as FigureId; if (FIGURES[id]?.slot === slot && !FIGURES[id].drunk) kit[slot] = id; }
   return {
     id: /^[0-9a-f]{12}$/.test(String(s.id)) ? String(s.id) : newId(), name: cleanName(s.name), look: cleanLook(s.look), born: num(s.born, 1e13) || Date.now(), seen: num(s.seen, 1e13), stats: statsOf(s.stats), bestName: text(s.bestName, 80),
     figures, lifts: tally(s.lifts), runs: tally(s.runs), done: tally(s.done), kit, story: cleanTale(s.story), code: text(s.code, 24),
@@ -121,7 +121,7 @@ export class Career {
 
   has(id: FigureId) { const { how } = FIGURES[id]; return !how || how.value(this.me) >= how.goal || !!this.me.figures[id]; }
   /** Met une figure sur sa direction. */
-  equip(id: FigureId) { if (!this.has(id)) return; this.me.kit[FIGURES[id].slot] = id; this.dirty = true; this.onKit(); }
+  equip(id: FigureId) { if (!this.has(id) || FIGURES[id].drunk) return; this.me.kit[FIGURES[id].slot] = id; this.dirty = true; this.onKit(); }
   /** Succès qui manquent pour une récompense, 0 si elle est gagnée. */
   missing(id: string) {
     const p = PRIZES.find(p => p.id === id)!; if (p === SERRE && SERRE_LIFTS.some(l => this.me.lifts[l])) return 0;
@@ -142,7 +142,7 @@ export class Career {
     for (const id of FIGURE_IDS) if (!this.known.has(id) && this.has(id)) {
       this.known.add(id); if (!tell) continue;
       const then = nextOf(id).filter(n => !this.has(n)).map(n => FIGURES[n].name);
-      this.equip(id); this.onNews({ title: FIGURES[id].name, sub: then.length ? `Nouvelle figure. Elle mène à : ${then.join(', ')}` : 'Nouvelle figure, prête à servir', kind: 'figure' });
+      this.equip(id); this.onNews({ title: FIGURES[id].name, sub: then.length ? `Nouvelle figure. Elle mène à : ${then.join(', ')}` : FIGURES[id].drunk ? 'Figure ivre réussie. Elle revient à chaque bière' : 'Nouvelle figure, prête à servir', kind: 'figure' });
     }
     const grade = gradeOf(this.done); if (tell && grade > this.grade) this.onNews({ title: '', sub: '', kind: 'grade' });
     this.grade = grade;

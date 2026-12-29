@@ -2,6 +2,9 @@ import { FIGURE_IDS, FIGURES } from './figures';
 import type { Save, Stats } from './career';
 import { downIn, starsIn, stepIn, STEPS, tiersIn, TOTAL } from './story';
 
+/** Le répertoire complet se fait sans boire. */
+const SOBER = FIGURE_IDS.filter(id => !FIGURES[id].drunk);
+
 export interface Feat { id: string; group: string; title: string; note: string; goal: number; value: (s: Save) => number; unit?: string; /** Succès qui se suivent, du plus facile au plus dur. */ line?: string; }
 
 const stat = (id: string, group: string, key: keyof Stats, goal: number, title: string, note: string, unit = '', line: string = key): Feat => ({ id, group, title, note, goal, unit, line, value: s => s.stats[key] });
@@ -55,7 +58,7 @@ export function feats(lifts: { name: string; label: string }[], runs: string[]):
     stat('gl7', 'Figures', 'lines', 1, 'D\'une traite', 'Enchaîne les huit passages de la Grande Ligne', '', 'ligne'),
     stat('gl20', 'Figures', 'lines', 5, 'Chez soi dans la face', 'Enchaîne la Grande Ligne cinq fois', '', 'ligne'),
     ...FIGURE_IDS.filter(id => FIGURES[id].fun).map((id): Feat => ({ id: 'x-' + id, group: 'Figures', title: FIGURES[id].name, note: `${FIGURES[id].note}. À réussir une fois`, goal: 1, value: s => s.figures[id] ?? 0 })),
-    { id: 'tout', group: 'Figures', title: 'Répertoire complet', note: 'Réussis chaque figure au moins une fois', goal: FIGURE_IDS.length, value: s => FIGURE_IDS.filter(id => s.figures[id]).length },
+    { id: 'tout', group: 'Figures', title: 'Répertoire complet', note: 'Réussis chaque figure au moins une fois', goal: SOBER.length, value: s => SOBER.filter(id => s.figures[id]).length },
 
     stat('g1', 'Gamelles', 'falls', 1, 'Premier gadin', 'Tombe une fois'),
     stat('g25', 'Gamelles', 'falls', 25, 'Abonné à la neige', 'Tombe 25 fois'),
@@ -88,6 +91,9 @@ export function feats(lifts: { name: string; label: string }[], runs: string[]):
     stat('se10', 'Secours', 'rescues', 10, 'Pisteur-secouriste', 'Secours 10 personnes en motoneige'),
     stat('se30', 'Secours', 'rescues', 30, 'Ange gardien du domaine', 'Secours 30 personnes en motoneige'),
     stat('sc5', 'Secours', 'clean', 5, 'Sang-froid', 'Réussis 5 interventions sans faute'),
+    stat('mo1', 'Secours', 'stunts', 1, 'Permis moto, option vol', 'Réussis une figure en motoneige'),
+    stat('mo30', 'Secours', 'stunts', 30, 'Freestyle à chenille', 'Réussis 30 figures en motoneige'),
+    stat('mob', 'Secours', 'loops', 1, 'Trois cents kilos à l\'envers', 'Réussis un backflip en motoneige'),
 
     stat('y1', 'Avec des potes', 'mates', 1, 'On est deux', 'Skie avec un pote'),
     stat('y4', 'Avec des potes', 'mates', 4, 'La bande', 'Skie à cinq'),

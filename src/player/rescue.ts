@@ -5,6 +5,8 @@ import type { Paths } from '../world/paths';
 import type { Neighbour } from '../world/crowd';
 import { Avatar } from './avatar';
 import { DEFAULT, type Look } from './look';
+import { Stunts } from './stunts';
+import type { Input } from '../input';
 import { Sled, SledModel, sledParts, type Drive, type Ground } from './sled';
 
 const { clamp, damp, smoothstep } = THREE.MathUtils, UP = THREE.Object3D.DEFAULT_UP, rnd = (a: number, b: number) => a + Math.random() * (b - a), any = <T>(l: readonly T[]) => l[Math.floor(Math.random() * l.length)];
@@ -99,7 +101,7 @@ export class Rescue {
   stop() { this.clean(); this.group.visible = false; }
 
   private clean() {
-    this.phase = 'free'; this.mission = null; this.panel = this.report = null; this.comfort = 1; this.seat = false; this.hoist = this.gone = 0; if (!this.sled) return;
+    this.thrown = false; this.stunts.reset(); this.phase = 'free'; this.mission = null; this.panel = this.report = null; this.comfort = 1; this.seat = false; this.hoist = this.gone = 0; if (!this.sled) return;
     this.sled.loaded = false; this.cross.visible = this.litter.visible = this.beam.visible = this.ring.visible = this.cable.visible = this.hurt!.root.visible = this.pal!.root.visible = false; if (this.heli) this.heli.group.visible = false;
   }
 
@@ -206,10 +208,21 @@ export class Rescue {
   }
 
   // ------------------------------------------------------------ boucle
+  readonly stunts = new Stunts();
+  /** Pilote éjecté : il roule dans la neige, la machine l'attend. */
+  thrown = false;
+  /** Seul sur la machine : figures et chutes possibles. */
+  get solo() { return !this.sled!.towing && !this.seat; }
+  /** Commandes de conduite, ou de figure en vol. */
+  steer(dt: number, inp: Input) { const s = this.sled!; s.solo = this.solo; return this.stunts.update(dt, s, inp, this.solo && this.driving && !this.thrown); }
+  /** Remet la machine sur sa chenille, le pilote en selle. */
+  remount() { const s = this.sled!; this.thrown = false; this.stunts.reset(); s.place(s.pos.x, s.pos.z, s.heading); this.onBlink(); }
+
   update(dt: number, d: Drive, rider: Avatar) {
     const s = this.sled!, m = this.mission; if (dt <= 0) return; this.warned -= dt;
     const free = this.driving; s.update(dt, free ? d : { gas: 0, brake: true, steer: 0 }); this.traffic(dt);
-    if (free) s.ride(rider, dt);
+    if (s.spill) this.thrown = true;
+    if (free && !this.thrown) s.ride(rider, dt, this.stunts.holds, this.stunts.side);
     if (this.phase === 'free') { if (this.calls && (this.wait -= dt) <= 0) this.ring1(); }
     else if (this.phase === 'call') { this.timer -= dt; this.panel!.left = this.timer / 24; if (this.timer <= 0) this.refuse(true); }
     else if (this.phase === 'go') { this.clock += dt; m!.time = this.clock; this.listen(dt); const far = Math.hypot(s.pos.x - m!.at.x, s.pos.z - m!.at.z); this.ready = far < REACH && Math.abs(s.speed) < 1.2; }
@@ -236,7 +249,7 @@ export class Rescue {
   /** Confort du transport : secousses, vitesse et virages secs l'entament. */
   private careful(dt: number) {
     const s = this.sled!, lie = s.loaded ? 1 : 0.6; let loss = Math.max(0, Math.abs(s.speed) - (s.loaded ? GENTLE : GENTLE * 1.5)) * 0.007 + Math.max(0, s.across - 4.2) * 0.03 + Math.max(0, s.jolt - 5.5) * 0.02; loss *= lie * dt;
-    if (s.bump > 0.35) loss += (s.bump - 0.35) * 0.24 * dt * lie; if (s.hit > 1.5) loss += 0.05 * s.hit * lie;
+    if (s.bump > 0.35) loss += (s.bump - 0.35) * 0.24 * dt * lie; if (s.hit > 1.5) loss += 0.05 * s.hit * lie; if (s.slam > 2) loss += 0.035 * (s.slam - 2) * lie;
     this.comfort = clamp(this.comfort - loss, 0, 1);
     if (loss / dt > 0.05 && this.warned <= 0) { this.warned = 7; this.onSay('Doucement', s.loaded ? 'Chaque secousse fait mal au blessé' : 'Ton passager a du mal à tenir'); }
   }

@@ -12,7 +12,7 @@ export const SOURCES: Record<string, [string, string, string]> = {
   ligne: ['Grande Ligne', 'Le hors-piste du Drouvet', 'runs'], rates: ['Réceptions', 'Les ratées comptent aussi', 'crossed'], resto: ['Restaurant', 'Une table à Rocherousse', 'beer'],
   sapins: ['Sapins', 'De très près', 'tree'], reseau: ['Remontées', 'Fais le tour du domaine', 'cabin'],
 };
-interface Figure { slot: Slot; name: string; short?: string; points: number; note: string; how?: Unlock; fun?: boolean; }
+interface Figure { slot: Slot; name: string; short?: string; points: number; note: string; how?: Unlock; fun?: boolean; /** Ne se tente qu'ivre, à la place de la figure choisie. */ drunk?: boolean; }
 /** `whole` : la tête passe en bas une seule fois, rien ne se pose avant la fin. */
 interface Turn extends Figure { slot: SpinSlot; time: number; turns: number; whole?: boolean; part?: (n: number) => string; }
 interface Hold extends Figure { slot: StyleSlot; }
@@ -37,6 +37,7 @@ export const SPINS = {
   dcork: { slot: 'cork', name: 'Double cork 1080', short: 'Double cork', time: 1.5, turns: 3, points: 2000, note: 'Trois tours, tête en bas deux fois', how: after('rodeo', 3, 'Réussis 3 rodéos 720'), part: n => `Cork ${n * 360}` },
   dspin: { slot: 'cork', name: 'D-spin 720', short: 'D-spin', time: 1.3, turns: 2, points: 1700, whole: true, note: 'Lancé par-dessus l\'épaule, deux vrilles dans un salto', how: { text: 'Descends la Grande Ligne d\'une traite', from: 'lincoln', goal: 1, value: s => s.stats.lines } },
   toupie: { slot: 'cork', name: 'Toupie bourrée', short: 'Toupie', time: 1.3, turns: 3, points: 1600, fun: true, note: 'L\'axe ne sait plus où il habite', how: { text: 'Finis 2 bières au restaurant', from: 'resto', goal: 2, value: s => s.stats.beers }, part: () => 'Toupie fatiguée' },
+  tournee: { slot: 'cork', name: 'Tournée générale', short: 'Tournée', time: 1.1, turns: 3, points: 3000, fun: true, drunk: true, note: 'Trois tours de guingois, chope levée. Seulement ivre', how: { text: 'Finis une bière, puis lance-la dans les 3 minutes', from: 'resto', goal: 1, value: s => s.figures.tournee ?? 0 }, part: () => 'Tournée renversée' },
 } satisfies Record<string, Turn>;
 
 /** Figures tenues : elles rapportent tant que la pose dure, seules ou pendant une rotation. */
@@ -68,6 +69,8 @@ export const LEVELS = ['Facile', 'Moyen', 'Difficile', 'Expert'];
 /** Figures qui découlent d'une figure ou d'un endroit. */
 export const nextOf = (from: string) => FIGURE_IDS.filter(id => FIGURES[id].how?.from === from);
 export const levelOf = (id: FigureId) => id in SPINS ? [1, 1.25, 1.45].filter(s => SPINS[id as Spin].time >= s).length : 0;
+/** Figure réservée à l'ivresse. */
+export const DRUNK: Spin = 'tournee';
 export const isSpin = (id: FigureId): id is Spin => id in SPINS;
 
 /** Figure choisie pour chaque direction. */

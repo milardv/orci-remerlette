@@ -19,6 +19,7 @@ const BODY: Record<FigureId, string> = {
   dcork: 'Trois tours en biais dans le même élan ; la tête passe deux fois en bas.',
   dspin: 'Lancé par-dessus l\'épaule, le corps vrille deux fois pendant un seul salto.',
   toupie: 'Penché, le corps tourne trois fois autour d\'un axe qui chavire.',
+  tournee: 'Chope levée, le corps part en vrille autour d\'un axe qui titube : il accélère, hésite, puis repart, trois tours en tout. Elle ne marche qu\'ivre : finis une bière au restaurant de Rocherousse, tu as trois minutes. Chaque verre de plus la fait rapporter davantage, et te fait tituber davantage.',
   grab: 'Genoux remontés, une main attrape le ski opposé devant la chaussure.',
   sieste: 'Allongé sur le dos, mains derrière la tête, skis au repos.',
   tail: 'Les talons remontent, la main arrière les attrape, l\'autre pointe le ciel.',

@@ -28,6 +28,8 @@ export interface Landing { ok: boolean; shaky?: boolean; title: string; sub: str
 
 export class Tricks {
   points = 0;
+  /** Ce que vaut la figure ivre selon les verres bus. */
+  stakeUp = 1;
   /** Figure attribuée à chaque direction. */
   kit: Kit = BASIC;
   spin: Spin | null = null;
@@ -53,19 +55,21 @@ export class Tricks {
     this.whip = this.lead = this.nod = this.laid = 0;
   }
 
+  private worth(id: Spin) { const t = turnOf(id); return Math.round(t.points * (t.drunk ? this.stakeUp : 1)); }
   /** Part de la figure en cours, pour regrouper le corps au milieu de la rotation. */
   get gather() { return smoothstep(this.rotation, 0.06, 0.32) * (1 - smoothstep(this.rotation, 0.6, 0.9)); }
   get active() { return this.spin !== null || this.weight.superman > 0.02 || this.weight.crawl > 0.02 || this.weight.sieste > 0.02; }
   /** Ce que rapporterait le saut si tout passe. */
   get stake() {
-    const now = [...this.combo.map(c => c.points), ...(this.spin ? [turnOf(this.spin).points] : []), ...(this.style ? [STYLES[this.style].points] : [])];
+    const now = [...this.combo.map(c => c.points), ...(this.spin ? [this.worth(this.spin)] : []), ...(this.style ? [STYLES[this.style].points] : [])];
     return now.reduce((a, b) => a + b, 0) * now.length;
   }
   /** Attitude du corps : regroupé, en étoile ou allongé selon la rotation. */
   get posture() {
-    const w = { ...this.weight, spin: 0, flip: 0, side: this.side, whip: this.whip, spot: this.spot, lead: this.lead, nod: this.nod, laid: this.laid }, g = this.gather, { spin } = this; if (!spin) return w;
+    const w = { ...this.weight, spin: 0, flip: 0, side: this.side, whip: this.whip, spot: this.spot, lead: this.lead, nod: this.nod, laid: this.laid, cheers: 0 }, g = this.gather, { spin } = this; if (!spin) return w;
     if (spin === 'helico' || spin === 'crepe') w.eagle = Math.max(w.eagle, Math.min(1, g * 1.6));
     else if (spin === 'broche') w.superman = Math.max(w.superman, Math.min(1, g * 1.6));
+    else if (spin === 'tournee') { const r = this.rotation; w.cheers = smoothstep(r, 0.02, 0.14) * (1 - smoothstep(r, 0.84, 0.98)); w.daffy = Math.max(w.daffy, 0.4 * g); w.spin = 0.2 * g; w.nod += 0.3 * g * Math.sin(r * 26); }
     else if (spin === 'laid') w.flip = 0.12 * g;
     else if (spin === 'cork3') { w.spin = 0.45 * g; w.croise = Math.max(w.croise, 0.85 * g * (1 - Math.max(...STYLE_IDS.map(id => this.weight[id])))); }
     else if (spin === 'dspin' || spin === 'lincoln') { w.flip = 0.6 * g; w.spin = 0.55 * g; }
@@ -115,7 +119,7 @@ export class Tricks {
       else if (asked && !this.spin) { if (gesture.spin) this.side = gesture.side; this.begin(asked, sk); this.rotation = 0; }
       else if (asked && this.rotation > 0.2) this.queued = asked;
       if (this.spin) {
-        const id = this.spin, { name, points } = turnOf(id), { grab: _, ...open } = this.weight;
+        const id = this.spin, { name } = turnOf(id), points = this.worth(id), { grab: _, ...open } = this.weight;
         // corps ouvert, on tourne moins vite
         this.rotation += dt / this.time * (1 - 0.3 * Math.max(...Object.values(open))); this.since = 0;
         if (this.rotation >= 1) {
@@ -154,7 +158,7 @@ export class Tricks {
       const off = s.whole ? s.turns - done : Math.min(part, 1 - part);
       if (off > FAIL) missed = greedy ? 'Trop gourmand : une figure de moins passait' : 'La rotation n\'était pas finie';
       else if (off > SHAKY) shaky = 'Rotation finie de justesse';
-      if (missed) { /* rien de compté */ } else if (Math.round(done) === s.turns) this.combo.push({ id: this.spin, name: s.name, points: s.points });
+      if (missed) { /* rien de compté */ } else if (Math.round(done) === s.turns) this.combo.push({ id: this.spin, name: s.name, points: this.worth(this.spin) });
       else if (Math.round(done) > 0) { const n = Math.round(done); this.combo.push({ name: s.part?.(n) ?? `${s.name} écourté`, points: Math.round(s.points * n / s.turns / 10) * 10 }); }
     }
     const pose = Math.max(...Object.values(this.weight));
@@ -200,6 +204,8 @@ export class Tricks {
       else if (spin === 'helico') { root.rotateY(side * angle); root.rotateX(1.5 * tilt); }
       else if (spin === 'broche') { root.rotateX(1.45 * tilt); root.rotateY(angle); }
       else if (spin === 'toupie') { root.rotateOnAxis(this.axis.set(Math.cos(angle * 0.4), 0, Math.sin(angle * 0.4)), 0.75 * tilt); root.rotateY(angle); }
+      // l'axe tourne à rebours et penche de plus en plus ; la vrille hésite deux fois avant de repartir
+      else if (spin === 'tournee') { const a = -side * f * TAU, reel = angle + 0.85 * Math.sin(2 * f * TAU); root.rotateOnAxis(this.axis.set(Math.cos(a), 0, Math.sin(a)), (0.55 + 0.5 * f) * tilt); root.rotateY(side * reel); }
       else root.rotateX(turnOf(spin).slot === 'flip' ? -angle : angle);
     }
     root.rotateX(1.2 * flat - 1.4 * back);

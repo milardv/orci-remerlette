@@ -108,6 +108,8 @@ export class CareerBoard {
     box.dataset.tone = a.tone; box.replaceChildren(head, who, el('p', '', on ? `${a.sub.split(', ')[1].replace(/^s/, 'S')}. Ton nom et ton code secret ont été vérifiés.` : a.tone === 'local' ? me.name === 'Skieur' ? 'Donne-lui un nom puis un code secret : tu retrouveras tes progrès sur tous tes appareils.' : 'Choisis un code secret plus bas : tu retrouveras tes progrès sur tous tes appareils.' : a.tone === 'warn' && a.sub.startsWith('Non') ? 'Ce nom est pris en ligne avec un autre code. Reprends-le avec le bon code, ou change de nom. Tes progrès restent sur cet appareil.' : `${a.sub}.`)); return box;
   }
 
+  /** Ouvre la fiche d'une figure. */
+  lesson(id: FigureId) { this.shownFigure = id; this.open('figures'); }
   open(tab: Tab = this.tab) { this.note = ''; this.picked = null; this.places = {}; this.show(tab); }
   /** Nouveaux chiffres d'un pote pendant qu'on regarde. */
   refresh() { if (this.tab === 'stats' && !$('career').classList.contains('hidden')) this.show('stats'); }
@@ -255,7 +257,7 @@ export class CareerBoard {
     words.append(head);
     if (!open) words.append(el('p', 'lesson-lock', `À débloquer : ${f.how!.text.charAt(0).toLowerCase()}${f.how!.text.slice(1)} (${Math.min(f.how!.goal, Math.floor(f.how!.value(this.career.me)))} / ${f.how!.goal})`));
     words.append(el('p', 'lesson-body', body), list);
-    const tip = el('p', 'lesson-tip'); tip.append(...rich(TOUCH ? 'Deux figures dans le même saut doublent les points, trois les triplent.' : `Touche directe : {${f.slot}}${STYLE_SLOTS.includes(f.slot as typeof STYLE_SLOTS[number]) ? ', à tenir en l\'air' : ', en l\'air'}. Deux figures dans le même saut doublent les points, trois les triplent.`)); words.append(tip);
+    const tip = el('p', 'lesson-tip'); tip.append(...rich(TOUCH ? 'Deux figures dans le même saut doublent les points, trois les triplent.' : `Touche directe${f.drunk ? ', ivre seulement' : ''} : {${f.slot}}${STYLE_SLOTS.includes(f.slot as typeof STYLE_SLOTS[number]) ? ', à tenir en l\'air' : ', en l\'air'}. Deux figures dans le même saut doublent les points, trois les triplent.`)); words.append(tip);
     sheet.replaceChildren(stage, words);
     // la fiche entre dans la page juste après : on dessine alors à ses vraies dimensions
     queueMicrotask(() => { const k = Math.min(2, devicePixelRatio); if (canvas.clientWidth) { canvas.width = canvas.clientWidth * k; canvas.height = canvas.clientHeight * k; } });

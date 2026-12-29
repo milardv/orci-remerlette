@@ -6,7 +6,9 @@ import type { Input } from '../input';
 import type { Phase } from '../player/lessons';
 import { encode, type Look } from '../player/look';
 import type { Skier } from '../player/skier';
+import { buildOf } from '../player/build';
 import { Tricks } from '../player/tricks';
+import { raiseMug } from '../player/visit';
 
 const { smoothstep: ss } = THREE.MathUtils;
 const LOAD = 1, LAND = 1, SLOW = 0.55;
@@ -24,6 +26,9 @@ export class Demo {
   /** Remplissage de la jauge, 0..1. */
   charge = 0;
   onPhase: (p: Phase) => void = () => { };
+  /** Chope de la figure ivre. */
+  static mug: THREE.Object3D | null = null;
+  private mug: THREE.Object3D | null = null;
   private avatar: Avatar | null = null; private worn = ''; private snow: THREE.Texture; private ground: THREE.Mesh;
   private tricks = new Tricks(); private id: FigureId = 'front';
   private t = 0; private clock = 0; private air = 0; private spun = false; private flat = 0;
@@ -78,6 +83,8 @@ export class Demo {
     root.position.set(0, high, 0); root.quaternion.identity(); tricks.apply(root);
     const absorb = sk.landed;
     a.pose({ mode: 'ski', t: this.clock, crouch: 0.16 + 0.6 * this.charge + 0.75 * absorb, lean: 0, tuck: 0, pole: 0, load: this.charge, toss: sk.airborne ? 1 - ss(up, 0.14, 0.34) : 0, air: this.flat, absorb, ...tricks.posture });
+    if (Demo.mug && !this.mug) { this.mug = Demo.mug.clone(); this.scene.add(this.mug); }
+    if (this.mug) raiseMug(this.mug, a, buildOf(a.look).child ? 0 : tricks.posture.cheers);
     this.snow.offset.y += raw * (flying ? SLOW : 1) * 1.6;
   }
 
