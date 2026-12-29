@@ -2,7 +2,7 @@ import type { Input } from '../input';
 import { settings, onSettings, type Action } from '../settings';
 
 export const TOUCH = matchMedia('(pointer: coarse)').matches;
-export type PadMode = 'ski' | 'air' | 'wait' | 'chair' | 'tow' | 'drone' | 'walk' | 'sled' | 'outing';
+export type PadMode = 'ski' | 'air' | 'wait' | 'chair' | 'tow' | 'drone' | 'walk' | 'sled' | 'outing' | 'wing';
 
 const svg = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const ICON: Record<string, string> = {
@@ -44,13 +44,16 @@ const BUTTONS: Spec[] = [
   { action: 'jump', icon: 'horn', label: 'Klaxon', modes: ['sled'], x: 158, y: 146 },
   { action: 'forward', icon: 'fast', label: 'Élan', modes: ['outing'], x: 72, y: 76, size: 96 },
   { action: 'brake', icon: 'brake', label: 'Frein', modes: ['outing'], x: 172, y: 58, size: 76 },
+  { action: 'jump', icon: 'up', label: 'Monter', modes: ['wing'], x: 72, y: 76, size: 100 },
+  { action: 'brake', icon: 'brake', label: 'Frein', modes: ['wing'], x: 174, y: 58, size: 76 },
+  { action: 'tuck', icon: 'tuck', label: 'Piquer', modes: ['wing'], x: 138, y: 150, size: 74 },
   { action: 'jump', icon: 'beer', label: 'Boire', modes: ['walk'], x: 72, y: 76, size: 90 },
 ];
 const TOOLS: Omit<Spec, 'x' | 'y'>[] = [
-  { action: 'chat', icon: 'chat', label: 'Discuter', modes: ['ski', 'air', 'wait', 'chair', 'tow', 'drone', 'walk', 'sled', 'outing'] },
+  { action: 'chat', icon: 'chat', label: 'Discuter', modes: ['ski', 'air', 'wait', 'chair', 'tow', 'drone', 'walk', 'sled', 'outing', 'wing'] },
   { action: 'drone', icon: 'drone', label: 'Drone', modes: ['ski'] },
-  { action: 'camera', icon: 'camera', label: 'Caméra', modes: ['ski', 'air', 'wait', 'chair', 'tow', 'drone', 'walk', 'sled', 'outing'] },
-  { action: 'Escape', icon: 'pause', label: 'Pause', modes: ['ski', 'air', 'wait', 'chair', 'tow', 'drone', 'walk', 'sled', 'outing'] },
+  { action: 'camera', icon: 'camera', label: 'Caméra', modes: ['ski', 'air', 'wait', 'chair', 'tow', 'drone', 'walk', 'sled', 'outing', 'wing'] },
+  { action: 'Escape', icon: 'pause', label: 'Pause', modes: ['ski', 'air', 'wait', 'chair', 'tow', 'drone', 'walk', 'sled', 'outing', 'wing'] },
 ];
 
 /** Commandes au pouce : manche flottant à gauche, boutons selon la situation à droite, regard en glissant. */

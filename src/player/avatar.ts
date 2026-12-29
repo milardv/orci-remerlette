@@ -4,7 +4,7 @@ import { TITINE, type Look } from './look';
 import { TitineMotion } from './titine';
 import { buildOf, shoulders, type Build } from './build';
 import { material, pieces, reshape } from './wardrobe';
-import { Mount } from './rides';
+import { Mount, mounted } from './rides';
 
 export interface Pose {
   crouch: number;      // 0 debout .. 1 recroquevillé
@@ -63,6 +63,8 @@ export interface Pose {
   shake?: number;      // tremblement des skis (m)
   cross?: number;      // dévers à rattraper pour rester d'aplomb (rad), > 0 vers la droite
   along?: number;      // idem dans l'axe des skis, > 0 vers l'avant
+  /** Mains aux poignées d'une voile : prise, traction de la droite et de la gauche. */
+  handles?: { k: number; right: number; left: number };
   mode: 'ski' | 'chair' | 'drag' | 'walk' | 'lounge';
   t: number;
 }
@@ -166,7 +168,7 @@ export class Avatar {
     if (look.body === TITINE) this.motion ??= new TitineMotion(this.skeleton, Avatar.parts.get('Titine')![0].skeleton);
     else if (this.motion) { this.motion.dispose(); this.motion = undefined; }
     this.look = look; this.fit(buildOf(look));
-    const wear = pieces(look.ride ? { ...look, boots: 2 } : look), made = new Map<string, THREE.Material>();
+    const wear = pieces(mounted(look) ? { ...look, boots: 2 } : look), made = new Map<string, THREE.Material>();
     const fill = (group: THREE.Group, names: string[]) => {
       for (const o of group.children) ((o.userData.seen ?? (o as THREE.Mesh).material) as THREE.Material).dispose();
       group.clear();
@@ -180,8 +182,8 @@ export class Avatar {
       }
     };
     fill(this.suit, wear.suit); fill(this.pack, wear.pack); fill(this.boots, wear.boots); this.mount?.dispose(); this.mount = null;
-    if (look.ride) { this.mount = new Mount(this, look, this.dark, () => { for (const l of this.lent) this.fillLoose(l); this.onFit(); }); this.mount.engine.visible = this.skis.visible; }
-    fill(this.skis, look.ride ? [] : wear.skis); fill(this.poles, look.ride ? [] : wear.poles);
+    if (mounted(look)) { this.mount = new Mount(this, look, this.dark, () => { for (const l of this.lent) this.fillLoose(l); this.onFit(); }); this.mount.engine.visible = this.skis.visible; }
+    fill(this.skis, mounted(look) ? [] : wear.skis); fill(this.poles, mounted(look) ? [] : wear.poles);
     this.tips.length = 0; if (this.within) this.hollow();
     for (const l of this.lent) this.fillLoose(l);
   }
@@ -342,6 +344,15 @@ export class Avatar {
     el.quaternion.slerp(this.q0.setFromAxisAngle(X, -flex), weight);
   }
 
+  /** Bras levés vers les commandes ; tirer les ramène aux hanches. */
+  private steer({ k, right, left }: NonNullable<Pose['handles']>) {
+    if (k > 0.5) this.poles.visible = false;
+    this.torso.updateWorldMatrix(true, false);
+    for (const i of [0, 1]) { const s = this.arms[i].sh.position, side = i ? 1 : -1, pull = i ? left : right; this.reach(i, this.torso.localToWorld(this.d.set(s.x + side * (0.1 + 0.06 * pull), s.y + 0.27 - 0.56 * pull, s.z + (this.within ? 0.4 : 0.22) - 0.08 * pull)), k, this.elbow.set(side * 0.9, -0.5, -0.25)); }
+  }
+  /** Attache d'une voile à l'épaule, dans le monde. */
+  strap(i: number, out: THREE.Vector3) { const s = this.arms[i].sh.position; this.torso.updateWorldMatrix(true, false); return this.torso.localToWorld(out.set(s.x * 0.85, s.y - 0.02, s.z + 0.07)); }
+
   /** Tend un bras vers le ciel ; `out` : écart sur le côté, `ahead` : vers l'avant (m). */
   private raise(i: number, k: number, out: number, ahead: number) {
     this.torso.updateWorldMatrix(true, false); const s = this.arms[i].sh.position;
@@ -387,7 +398,7 @@ export class Avatar {
 
   /** Attitude du moment ; un engin a les siennes. */
   pose(p: Pose) {
-    this.articulate(p);
+    this.articulate(p); if (p.handles && p.handles.k > 0) this.steer(p.handles);
     // le bâton pend à la dragonne pendant que la main tient la chope
     if (p.cheers) { this.raise(0, p.cheers, 0.02, 0); const { rotation: r } = this.arms[0].pole; r.x = THREE.MathUtils.lerp(r.x, 2.75, p.cheers); }
     if (p.joy) { const wave = 0.16 * Math.sin(p.t * 11); if (!p.hold) this.raise(0, p.joy, 0.22 + wave, 0.06); this.raise(1, p.joy, 0.22 - wave, 0.06); }

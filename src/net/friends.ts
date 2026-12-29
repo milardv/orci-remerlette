@@ -4,6 +4,8 @@ import type { SnowTracks } from '../player/tracks';
 import { Avatar } from '../player/avatar';
 import { decode } from '../player/look';
 import { buildOf, rigOf } from '../player/build';
+import { Canopy } from '../player/canopy';
+import { rideOf } from '../player/rides';
 import { SledModel, sledParts } from '../player/sled';
 import type { Player } from './party';
 
@@ -137,7 +139,7 @@ export class Friend {
   get mass() { return buildOf(this.avatar.look).mass; }
 
   /** Nouvelle tenue reçue. */
-  dress() { this.avatar.dress(decode(this.player.look), this.player.look ? undefined : new THREE.Color(COLORS[this.player.color])); }
+  dress() { this.avatar.dress(decode(this.player.look), this.player.look ? undefined : new THREE.Color(COLORS[this.player.color])); this.canopy?.dress(this.avatar.look); }
 
   receive(d: DataView) {
     const snap = unpack(d); if (!snap) return;
@@ -194,8 +196,10 @@ export class Friend {
     root.visible = this.present && !far;
     this.gear.visible = root.visible && !!(c.flags & LOOSE);
     this.patrol(root.visible && c.activity === 7);
-    if (!root.visible) return;
+    if (!root.visible) { this.soar(false); return; }
     wear(avatar, this.pieces, a, b, k, this.gear.visible, shift, !!(c.flags & RIDE) && !(c.flags & (HOOK | WAITING)));
+    // skis aux pieds sans bâtons : sa voile est dépliée
+    this.soar(!!rideOf(avatar.look).sail && !!(c.flags & SKIS) && !(c.flags & (POLES | RIDE | LOOSE)) && (c.activity === 0 || c.activity === 4));
     // ses skis marquent aussi la neige
     if (c.flags & SKIS && (this.activity === 0 || hook) && this.pos.distanceToSquared(focus) < 45 ** 2) {
       const step = this.pos.distanceTo(this.mark);
@@ -208,6 +212,19 @@ export class Friend {
     }
   }
 
+  private canopy: Canopy | null = null; private hung = new THREE.Vector3(0, 1, 0); private filled = 0; private clock = 0;
+  /** Sa voile de speed riding : elle se gonfle en montant de derrière lui. */
+  private soar(on: boolean) {
+    const now = performance.now() / 1000, dt = Math.min(0.1, now - this.clock); this.clock = now;
+    if (!on) { if (this.canopy) { this.canopy.group.visible = false; this.filled = 0; } return; }
+    const { avatar } = this, root = avatar.root; if (!this.canopy) { this.canopy = new Canopy(avatar.look); root.parent?.add(this.canopy.group); }
+    const fly = this.activity === 4, ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(root.quaternion), up = new THREE.Vector3(0, 1, 0);
+    this.filled = THREE.MathUtils.clamp(this.filled + dt * 1.15, 0, 1);
+    if (fly) up.applyQuaternion(root.quaternion); else { const back = THREE.MathUtils.lerp(0.62, 0.2, THREE.MathUtils.smoothstep(this.filled, 0.1, 0.8)); up.multiplyScalar(Math.cos(back)).addScaledVector(ahead, -Math.sin(back)); }
+    this.hung.lerp(up, 1 - Math.exp(-dt * 7)); if (this.hung.lengthSq() < 0.05) this.hung.copy(up); this.hung.normalize(); root.updateMatrixWorld(true);
+    this.canopy.group.visible = true; this.canopy.update(now, { straps: [0, 1].map(i => avatar.strap(i, new THREE.Vector3())), hands: [0, 1].map(i => new THREE.Vector3().setFromMatrixPosition(avatar.grip(i))), up: this.hung, forward: ahead, fill: this.filled, left: 0, right: 0 }, fly ? undefined : () => root.position.y);
+  }
+
   /** Sa motoneige de secours, posée sous lui. */
   private patrol(on: boolean) {
     if (on && !this.sled && !this.asked) { this.asked = true; sledParts().then(p => { this.sled = new SledModel(p); this.avatar.root.parent?.add(this.sled.group); }).catch(() => { this.asked = false; }); }
@@ -216,7 +233,7 @@ export class Friend {
   }
 
   dispose() {
-    this.sled?.group.removeFromParent();
+    this.sled?.group.removeFromParent(); this.canopy?.dispose();
     this.avatar.root.removeFromParent(); this.gear.removeFromParent();
     this.avatar.dispose();
   }

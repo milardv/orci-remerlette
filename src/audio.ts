@@ -63,6 +63,10 @@ export class Audio {
       // chenille : neige brassée, souffle doux sans sifflement
       let a = 0, b = 0, low = 0, swell = 0; for (let i = 0; i < d.length; i++) { const n = Math.random() * 2 - 1; a += (n - a) * 0.11; b += (a - b) * 0.11; low += (b - low) * 0.012; swell += (Math.random() * 2 - 1 - swell) * 3 / rate; d[i] = (b - low) * (1.5 + 14 * swell); }
     });
+    this.make('canopy', 5, (d, rate) => {
+      // tissu tendu : souffle dans les suspentes et bord de fuite qui claque doucement
+      let a = 0, b = 0, low = 0, snap = 0, next = 0; for (let i = 0; i < d.length; i++) { const n = Math.random() * 2 - 1; a += (n - a) * 0.16; b += (a - b) * 0.16; low += (b - low) * 0.02; if (i >= next) { snap = 0.5 + Math.random() * 0.5; next = i + rate * (0.035 + Math.random() * 0.05); } snap *= 1 - 60 / rate; d[i] = (b - low) * (1.1 + 1.9 * snap); }
+    });
     this.make('rotor', 0.96, (d, rate) => {
       // douze passages de pale par boucle : claquement sourd et souffle
       let soft = 0;

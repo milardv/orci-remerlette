@@ -136,11 +136,13 @@ Les navigateurs se parlent directement (WebRTC, `src/net/`), sans serveur de jeu
 
 **Gabarit** (« Mon skieur », Silhouette) : homme, femme ou enfant, de mince à obèse. `src/player/build.ts` en tire la forme du corps et la physique : poids, prise au vent, détente, réception, enfoncement dans la poudreuse, vivacité, endurance, et le choc quand on se percute. L'homme moyen garde les réglages d'origine.
 
-**Engins** (premier onglet de « Mon skieur ») : skis, snowboard, snowscoot, yooner ou airboard. Chacun a sa glisse, ses attitudes, ses poses en l'air, sa façon de prendre un télésiège, d'être porté à pied et de tomber ; amis et fantôme le montrent aussi. Réglages et attitudes : `src/player/rides.ts` ; un nouvel engin s'ajoute à la fin de la liste. Les modèles (`public/data/engins.glb`, chargés au premier choix) viennent de :
+**Engins** (premier onglet de « Mon skieur ») : skis, snowboard, snowscoot, yooner, airboard ou speed riding. Chacun a sa glisse, ses attitudes, ses poses en l'air, sa façon de prendre un télésiège, d'être porté à pied et de tomber ; amis et fantôme le montrent aussi. Réglages et attitudes : `src/player/rides.ts` ; un nouvel engin s'ajoute à la fin de la liste. Les modèles (`public/data/engins.glb`, chargés au premier choix) viennent de :
 
 ```bash
 blender -b --python-exit-code 1 --python tools/engins.py
 ```
+
+**Speed riding** : des skis et une petite voile. Elle se gonfle en prenant de la vitesse ; à partir d'environ 35 km/h, tenir Espace (Monter au doigt) tire les deux poignées et fait décoller. En vol, ← → inclinent la voile, ↑ ou Maj piquent, ↓ fait descendre, Espace tenu juste avant la neige adoucit la réception, et deux appuis rapides du même côté lancent un tonneau (7 m de hauteur au moins). La voile reste au sac pendant un chrono, une course, une activité et dans la Grande Ligne ; ses vols ont leurs propres succès et ne comptent pas dans les classements de sauts. Physique : `src/player/wing.ts` (portance, finesse, brise de pente) ; tissu et suspentes : `src/player/canopy.ts`.
 
 **Messages** : Y (ou la bulle en haut de l'écran sur téléphone, ou « Discussion » sous la mini-carte et dans le menu pause) ouvre la discussion : tout l'historique, ce que chacun est en train d'écrire, arrivées et départs. Elle reste ouverte après un envoi ; cliquer sur la neige rend les commandes sans la fermer, Échap la ferme. Fermée, une pastille compte les messages non lus. Celui qui relaie la partie transmet les 48 derniers messages aux nouveaux venus (`src/ui/crew.ts`, `src/net/party.ts`). Une bulle au-dessus du skieur montre aux autres ce qui s'écrit, lettre après lettre, puis reste quelques secondes ; des phrases toutes prêtes évitent de taper en skiant.
 

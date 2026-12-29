@@ -21,10 +21,11 @@ export interface Rig {
   prints: number[]; wide: number;   // traces : écarts à l'axe, demi-largeur ajoutée (m)
 }
 export interface Ride {
-  id: 'ski' | 'snowboard' | 'snowscoot' | 'yooner' | 'airboard'; name: string; note: string; model: string; rig: Rig;
+  id: 'ski' | 'snowboard' | 'snowscoot' | 'yooner' | 'airboard' | 'speedriding'; name: string; note: string; model: string; rig: Rig;
   /** Vitesse, maniabilité, sauts, poudreuse : 1 à 5, pour l'écran de choix. */
   marks: [number, number, number, number];
   the: string; on: string; off: string; low: number;   // ce que la caméra perd en hauteur (m)
+  sail?: boolean;              // des skis et une voile, à la place des bâtons quand elle est dépliée
   figures: Partial<Record<StyleSlot, string>>;
 }
 const SKI: Rig = { poles: true, sidecut: 15, edge: 1, roll: 1, hold: 1, pivot: 1, brake: 1, drag: 1, glide: 0, float: 1, pop: 1, soft: 1, push: 1, mass: 82, tire: 1, prints: [-0.12, 0.12], wide: 0 };
@@ -38,8 +39,11 @@ export const RIDES: Ride[] = [
     rig: { ...SKI, poles: false, sidecut: 5.5, roll: 1.3, hold: 0.94, pivot: 1.7, brake: 1.12, drag: 0.8, glide: 0.013, float: 1.7, pop: 0.72, soft: 1.12, push: 0.8, prints: [0], wide: 0.012 }, figures: { grab: 'Main au patin', eagle: 'Grand écart', daffy: 'Pédalo', superman: 'La planche' } },
   { id: 'airboard', name: 'Airboard', note: 'À plat ventre, la tête en avant, sur coussin d\'air.', model: 'Airboard', marks: [5, 2, 2, 4], the: 'l\'airboard', on: 'S\'allonger sur l\'airboard', off: 'Se relever de l\'airboard', low: 0.85,
     rig: { ...SKI, poles: false, sidecut: 13, edge: 0.92, roll: 0.86, hold: 0.86, pivot: 0.9, brake: 0.82, drag: 0.62, glide: 0.009, float: 0.5, pop: 0.8, soft: 1.55, push: 0.75, prints: [0], wide: 0.2 }, figures: { grab: 'Sans les mains', eagle: 'Étoile de mer', daffy: 'Battements', superman: 'Bras tendus' } },
+  { id: 'speedriding', name: 'Speed riding', note: 'Des skis et une petite voile : tire sur les poignées et tu décolles.', model: '', rig: SKI, marks: [4, 3, 5, 4], the: 'les skis', on: 'Chausser les skis', off: 'Déchausser les skis', low: 0, sail: true, figures: {} },
 ];
 export const rideOf = (l: Look) => RIDES[l.ride ?? 0] ?? RIDES[0];
+/** Un engin prend la place des skis ; le speed riding les garde aux pieds. */
+export const mounted = (l: Look) => !!rideOf(l).model;
 
 // ------------------------------------------------------------ modèles
 let models: Map<string, THREE.Object3D> | null = null, loading: Promise<void> | null = null;

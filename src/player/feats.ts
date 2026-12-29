@@ -9,7 +9,7 @@ export interface Feat { id: string; group: string; title: string; note: string; 
 
 const stat = (id: string, group: string, key: keyof Stats, goal: number, title: string, note: string, unit = '', line: string = key): Feat => ({ id, group, title, note, goal, unit, line, value: s => s.stats[key] });
 
-export const GROUPS = ['Histoire', 'Chrono', 'Vitesse', 'Figures', 'Gamelles', 'Domaine', 'Secours', 'Avec des potes', 'Remontées', 'Pistes'];
+export const GROUPS = ['Histoire', 'Chrono', 'Vitesse', 'Figures', 'Speed riding', 'Gamelles', 'Domaine', 'Secours', 'Avec des potes', 'Remontées', 'Pistes'];
 
 /** Tous les succès du jeu : ceux écrits ici, puis un par remontée et un par piste. */
 export function feats(lifts: { name: string; label: string }[], runs: string[]): Feat[] {
@@ -59,6 +59,12 @@ export function feats(lifts: { name: string; label: string }[], runs: string[]):
     stat('gl20', 'Figures', 'lines', 5, 'Chez soi dans la face', 'Enchaîne la Grande Ligne cinq fois', '', 'ligne'),
     ...FIGURE_IDS.filter(id => FIGURES[id].fun).map((id): Feat => ({ id: 'x-' + id, group: 'Figures', title: FIGURES[id].name, note: `${FIGURES[id].note}. À réussir une fois`, goal: 1, value: s => s.figures[id] ?? 0 })),
     { id: 'tout', group: 'Figures', title: 'Répertoire complet', note: 'Réussis chaque figure au moins une fois', goal: SOBER.length, value: s => SOBER.filter(id => s.figures[id]).length },
+
+    stat('sr5', 'Speed riding', 'soar', 5, 'Les skis qui pendent', 'Vole 5 s sous la voile', 's'),
+    stat('sr20', 'Speed riding', 'soar', 20, 'Entre neige et ciel', 'Vole 20 s d\'affilée', 's'),
+    stat('sr60', 'Speed riding', 'soar', 60, 'Voisin des choucas', 'Vole une minute d\'affilée', 's'),
+    stat('sb1', 'Speed riding', 'rolls', 1, 'La voile sous les pieds', 'Réussis un tonneau'),
+    stat('sb20', 'Speed riding', 'rolls', 20, 'Machine à laver', 'Réussis 20 tonneaux'),
 
     stat('g1', 'Gamelles', 'falls', 1, 'Premier gadin', 'Tombe une fois'),
     stat('g25', 'Gamelles', 'falls', 25, 'Abonné à la neige', 'Tombe 25 fois'),

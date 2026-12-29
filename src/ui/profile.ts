@@ -3,7 +3,8 @@ import { Avatar } from '../player/avatar';
 import { COLOR_NAMES, DEFAULT, HAIRS, PALETTE, SECTIONS, SKINS, STYLES, TITINE, TITINE_LOOK, cleanLook, decode, encode, type Look } from '../player/look';
 import { PRIZES, RARE, gradeName } from '../player/prizes';
 import { cleanName } from '../net/party';
-import { RIDES } from '../player/rides';
+import { mounted, RIDES, rideOf } from '../player/rides';
+import { Canopy } from '../player/canopy';
 import { buildOf, traits } from '../player/build';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -167,7 +168,7 @@ export class Profile {
     };
     const special = this.look.body === TITINE;
     // les skis ne se règlent que si on en porte ; un engin prend leurs couleurs
-    document.querySelector<HTMLElement>('#look-tabs [data-tab=skis]')!.hidden = !!this.look.ride;
+    document.querySelector<HTMLElement>('#look-tabs [data-tab=skis]')!.hidden = mounted(this.look);
     if (this.tab === 'ride') {
       const list = el('div', 'engins');
       RIDES.forEach((r, i) => {
@@ -177,7 +178,7 @@ export class Profile {
       });
       body.append(list);
     }
-    const slots = this.tab === 'ride' ? this.look.ride ? SECTIONS.find(s => s.id === 'skis')!.slots.filter(s => s.kind === 'color') : [] : SECTIONS.find(s => s.id === this.tab)?.slots ?? [];
+    const slots = this.tab === 'ride' ? mounted(this.look) || rideOf(this.look).sail ? SECTIONS.find(s => s.id === 'skis')!.slots.filter(s => s.kind === 'color') : [] : SECTIONS.find(s => s.id === this.tab)?.slots ?? [];
     if (this.tab === 'body') this.frame(body, button);
     if (this.tab === 'styles') {
       const list = el('div', 'look-styles');
@@ -192,7 +193,7 @@ export class Profile {
     } else for (const slot of slots) {
       if (slot.id === 'body') continue;
       if (special && ['beard', 'top', 'topMotif', 'top3', 'bottom', 'bottomMotif', 'bottom2', 'neck', 'neck1', 'back', 'back1'].includes(slot.id)) continue;
-      if (slot.id === 'boots' && this.look.ride) continue;
+      if (slot.id === 'boots' && mounted(this.look)) continue;
       const need = NEEDS[slot.id]; if (need && this.look[need[0]] === need[1]) continue;
       const row = el('div', 'look-row'), set = el('div', slot.kind === 'choice' ? 'look-chips' : 'look-dots'), now = this.look[slot.id];
       const values = slot.options ?? (slot.kind === 'skin' ? SKINS : slot.kind === 'hair' ? HAIRS : PALETTE);
@@ -212,17 +213,28 @@ export class Profile {
     if (focus) body.querySelector<HTMLElement>(`[data-k="${focus}"]`)?.focus({ preventScroll: true });
   }
 
+  private canopy: Canopy | null = null;
+  /** Voile gonflée au-dessus du skieur, dans l'onglet des engins. */
+  private fly(on: boolean, carve: number) {
+    const a = this.avatar!, fog = this.scene.fog as THREE.Fog; fog.near = on ? 26 : 9; fog.far = on ? 48 : 26; if (!on) { if (this.canopy) this.canopy.group.visible = false; return; }
+    if (!this.canopy) { this.canopy = new Canopy(this.look); this.scene.add(this.canopy.group); }
+    const c = this.canopy; c.dress(this.look); c.group.visible = true; a.root.updateMatrixWorld(true);
+    const spots = [0, 1].map(i => a.strap(i, new THREE.Vector3())), hands = [0, 1].map(i => new THREE.Vector3().setFromMatrixPosition(a.grip(i)));
+    c.update(this.t, { straps: spots, hands, up: new THREE.Vector3(-0.5 * carve, 1, -0.06).normalize(), forward: new THREE.Vector3(0, 0, 1), fill: 1, right: Math.max(0, carve), left: Math.max(0, -carve) });
+  }
+
   update(dt: number, width: number, height: number) {
     const a = this.avatar!, cam = this.camera, ease = 1 - Math.exp(-dt * 6), box = $('look-view').getBoundingClientRect();
     this.t += dt;
     if (!this.held) this.turn += dt * 0.28;
     const breath = 0.5 + 0.5 * Math.sin(this.t * 1.5);
     a.root.visible = true;
-    const shift = this.look.body === TITINE && !this.look.ride && !this.held ? Math.sin(this.t * 2.35) : 0;
-    const carve = this.look.ride && this.tab === 'ride' ? 0.42 * Math.sin(this.t * 1.25) : 0.27 * shift;
-    const crouch = this.look.ride ? 0.2 + Math.abs(carve) * 0.5 : 0.07 + 0.14 * shift * shift;
-    a.pose({ mode: 'ski', crouch: crouch + 0.012 * breath, lean: carve, tuck: 0, pole: 0, t: this.t });
-    const [y, r] = this.look.ride === 4 && (this.tab === 'ride' || this.tab === 'styles') ? [0.3, 5] : FRAMES[this.tab], tall = Math.max(1, 0.72 * box.height / Math.max(1, box.width) * (r > 4 ? 1.35 : 1));
+    const shift = this.look.body === TITINE && !mounted(this.look) && !this.held ? Math.sin(this.t * 2.35) : 0;
+    const sail = this.tab === 'ride' && !!rideOf(this.look).sail, carve = this.look.ride && this.tab === 'ride' ? 0.42 * Math.sin(this.t * 1.25) : 0.27 * shift;
+    const crouch = mounted(this.look) || sail ? 0.2 + Math.abs(carve) * 0.5 : 0.07 + 0.14 * shift * shift;
+    a.pose({ mode: 'ski', crouch: crouch + 0.012 * breath, lean: carve, tuck: 0, pole: 0, t: this.t, handles: sail ? { k: 1, right: Math.max(0, carve), left: Math.max(0, -carve) } : undefined });
+    this.fly(sail, carve);
+    const [y, r] = this.look.ride === 4 && (this.tab === 'ride' || this.tab === 'styles') ? [0.3, 5] : sail ? [3.65, 19] : FRAMES[this.tab], tall = Math.max(1, 0.72 * box.height / Math.max(1, box.width) * (r > 4 ? 1.35 : 1));
     this.aim.y += (y * a.tall - this.aim.y) * ease; this.aim.r += (r * this.zoom * tall - this.aim.r) * ease;
     const { r: d } = this.aim;
     cam.aspect = width / height;

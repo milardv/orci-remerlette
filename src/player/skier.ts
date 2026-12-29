@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { HeightField } from '../world/data';
 import { RIDES, type Rig } from './rides';
+import { Wing } from './wing';
 
 export type Cause = 'hard' | 'cross' | 'hit' | null;
 /** `aim` : direction demandée, avant lissage. */
@@ -69,6 +70,8 @@ export class Skier {
   far = 0; private off = { x: 0, z: 0 };
   /** Comportement de ce qu'on a sous les pieds. */
   rig: Rig = RIDES[0].rig;
+  /** Voile du speed riding ; rangée, elle ne change rien. */
+  readonly wing = new Wing();
   hold = 0;                    // freinage imposé, hors du tracé d'une course (1/s)
 
   private s = new THREE.Vector3(); private l = new THREE.Vector3(); 
@@ -84,7 +87,7 @@ export class Skier {
     this.slip = this.skid = this.carveLoad = this.clearance = this.airLeft = 0; this.stepping = false;
     this.swing = 0; this.felt = 1;
     this.airTime = this.jumpCharge = this.landed = this.popped = this.speed = this.drop = this.far = 0;
-    this.vel.set(0, 0, 0); this.heading = heading; this.edge = 0; this.airborne = false; this.fallen = 0;
+    this.vel.set(0, 0, 0); this.heading = heading; this.edge = 0; this.airborne = false; this.fallen = 0; this.wing.reset();
   }
 
   /** Tassement de la neige sous les skis : on flotte dans la poudreuse avec la vitesse. */
@@ -101,7 +104,7 @@ export class Skier {
     if (this.polePhase < 0) this.stamina = Math.min(1, this.stamina + dt * (this.speed < 1 ? 0.16 : 0.1));
     const flew = this.airborne, was = this.was.copy(this.vel);
     for (let i = 0; i < steps; i++) this.step(h, inp);
-    const felt = this.fallen > 0 ? 1 : this.airborne ? 0 : flew ? 1 + 3 * this.impact : was.sub(this.vel).dot(this.normal) / -dt / G + this.normal.y;
+    const felt = this.fallen > 0 ? 1 : this.airborne ? this.wing.flying ? this.wing.load : 0 : flew ? 1 + 3 * this.impact : was.sub(this.vel).dot(this.normal) / -dt / G + this.normal.y;
     this.felt += (THREE.MathUtils.clamp(felt, 0, 3.5) - this.felt) * (1 - Math.exp(-dt * (this.airborne ? 9 : 14)));
     this.airLeft = this.airborne ? this.flightLeft() : 0;
     this.speed = this.vel.length(); if (this.fallen > 0) return;
@@ -110,6 +113,7 @@ export class Skier {
 
   /** Suit la trajectoire jusqu'à la neige. */
   private flightLeft() {
+    if (this.wing.flying) return this.glideLeft();
     const { hf } = this.env, h = 0.04, k = 0.5 * RHO * this.rig.drag * THREE.MathUtils.lerp(0.55, 0.26, this.tuckAmt) / this.rig.mass;
     let { x, y, z } = this.pos, { x: u, y: v, z: w } = this.vel, above = y - hf.height(x, z);
     for (let t = 0; t < 6; t += h) {
@@ -123,6 +127,17 @@ export class Skier {
     }
     this.touch.set(x, y, z);
     return 6;
+  }
+
+  /** Sous voile, la trajectoire est presque droite. */
+  private glideLeft() {
+    const { hf } = this.env, { x, y, z } = this.pos, { x: u, y: v, z: w } = this.vel;
+    for (let t = 0.1, above = y - hf.height(x, z); t < 3; t += 0.1) {
+      const X = x + u * t, Z = z + w * t, d = y + v * t - this.top(X, Z);
+      if (d <= 0) { const back = 0.1 * -d / Math.max(1e-4, above - d); this.touch.set(X - u * back, y + v * (t - back), Z - w * back); return t - back; }
+      above = d;
+    }
+    this.touch.set(x + u * 3, y + v * 3, z + w * 3); return 3;
   }
 
   /** Le sol se dérobe-t-il plus vite que la chute libre ? Plus on va vite, plus une bosse douce suffit. */
@@ -169,7 +184,7 @@ export class Skier {
   }
 
   private step(dt: number, inp: SkiInput) {
-    const hf = this.env.hf, p = this.pos, v = this.vel, { rig, stepping } = this;
+    const hf = this.env.hf, p = this.pos, v = this.vel, { rig, stepping, wing } = this;
     this.stepping = false;
     if (this.fallen > 0) {
       // le corps roule tout seul (Fall)
@@ -180,6 +195,10 @@ export class Skier {
       const ground = this.top(p.x, p.z);
       this.stride = 0;
       this.airTime += dt;
+      if (wing.flying) {
+        wing.fly(dt, inp, v, p.y - ground); this.jumpCharge = 0; this.tuckAmt += (0 - this.tuckAmt) * Math.min(1, 5 * dt);
+        if (Math.hypot(v.x, v.z) > 1.5) { const d = Math.atan2(v.x, v.z) - this.heading; this.heading += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-7 * dt)); }
+      } else {
       if (this.jumpCharge > 0 && !inp.jumpHeld) {
         const late = this.lifted && this.airTime < COYOTE, pop = this.spring();
         if (late) { v.y += pop; this.lifted = false; this.popped = 0.3; }
@@ -205,11 +224,12 @@ export class Skier {
           this.heading = way + THREE.MathUtils.clamp(d, -0.5, 0.5);
         }
       }
+      }
       // on se regroupe en l'air, on tend les jambes avant de toucher
       const extending = this.airTime > 0.25 && v.y < 0 && (this.airLeft < 0.3 || p.y - ground < 0.8);
-      const targetFlex = this.airTime < 0.15 || extending ? 0.15 : 0.55;
+      const targetFlex = this.airTime < 0.15 || extending ? 0.15 : wing.flying ? 0.34 : 0.55;
       this.crouch += (targetFlex - this.crouch) * (1 - Math.exp(-dt * (extending ? 14 : 7)));
-      p.addScaledVector(v, dt);
+      p.addScaledVector(v, dt); if (wing.flying) this.bound();
       this.bump(this.env.aloft?.(p, 0.35) ?? null); if (this.fallen > 0) return;
       const base = hf.height(p.x, p.z), g2 = base + this.snow(p.x, p.z);
       if (p.y <= g2) {
@@ -226,7 +246,9 @@ export class Skier {
         const tol = (1 + 0.4 * (1 - this.env.groomed(p.x, p.z))) * (this.env.soft?.(p.x, p.z) ?? 1) * rig.soft;
         this.impact = Math.min(1, impact / (9 * tol));
         if (this.airTime > 0.15) this.landed = 0.25 + this.impact * 0.3;
-        if (impact > 12.5 * tol || (vh > 7 && align < 0.68 && this.airTime > 0.3)) this.crash(impact > 12.5 * tol ? 'hard' : 'cross');
+        // la voile sous les pieds, on ne se pose pas
+        if (wing.roll > 0.08 && wing.roll < 0.88) this.crash('hard');
+        else if (impact > 12.5 * tol || (vh > 7 && align < 0.68 && this.airTime > 0.3)) this.crash(impact > 12.5 * tol ? 'hard' : 'cross');
         // les jambes rendent presque tout dans la pente ; à plat, le choc coûte cher
         else v.multiplyScalar(1 - Math.min(0.3, 0.004 * impact + 0.0016 * impact * impact / tol));
         this.airTime = 0;
@@ -243,7 +265,9 @@ export class Skier {
     const f = this.forward(this.tmp);
     const s = this.s.copy(f).addScaledVector(n, -f.dot(n)).normalize();
     const l = this.l.crossVectors(n, s).normalize();        // vers la gauche des skis
-    const N = G * n.y;                                       // réaction normale par kg
+    const a = this.a.set(0, -G, 0).addScaledVector(n, G * n.y);   // gravité tangente
+    const borne = wing.flying ? wing.tow(dt, inp, v, a) : 0;
+    const N = Math.max(0.12 * G, G * n.y - borne);           // réaction normale par kg, voile déduite
     const speed = v.length();
     this.slope = Math.acos(Math.min(1, n.y));
     const groomed = this.env.groomed(p.x, p.z);
@@ -293,12 +317,12 @@ export class Skier {
     this.swing = THREE.MathUtils.clamp(-omega * 0.4, -0.9, 0.9);
 
     // forces
-    const a = this.a.set(0, -G, 0).addScaledVector(n, G * n.y);   // gravité tangente
     const tuck = inp.tuck && !inp.brake && this.polePhase < 0;
     this.tuckAmt += ((tuck ? 1 : 0) - this.tuckAmt) * Math.min(1, 5 * dt);
     // saut : on se tasse tant qu'Espace est maintenu, détente au relâchement
     let pop = 0;
-    if (inp.jumpHeld) this.jumpCharge = Math.min(1, this.jumpCharge + dt / 0.75);
+    if (wing.flying) this.jumpCharge = 0;
+    else if (inp.jumpHeld) this.jumpCharge = Math.min(1, this.jumpCharge + dt / 0.75);
     else if (this.jumpCharge > 0) pop = this.spring();
     // debout par défaut ; on fléchit en virage (charge), en dérapage, à la réception et pour sauter
     const flex = 0.08 + ae * 0.22 + this.carveLoad * 0.3 + (skidding ? 0.25 : 0) + this.landed * (1 + this.impact * 2) + this.jumpCharge * 0.6;
@@ -318,7 +342,7 @@ export class Skier {
     if (inp.brake && speed <= 2.5) a.addScaledVector(v, -2.2 / Math.max(speed, 0.4));
     // poussée simultanée sur les bâtons : chaque poussée coûte de l'énergie ; fatigué, on pousse moins fort et moins vite
     const walking = inp.push && !inp.brake && s.y > -0.07 && s.y < 0.65 && speed < 4.5;
-    const canPole = inp.push && !inp.brake && vs < 9 && this.stamina > 0.04 && !walking;
+    const canPole = inp.push && !inp.brake && vs < 9 && this.stamina > 0.04 && !walking && !wing.fill;
     this.stepping = walking;
     if (walking) {
       this.polePhase = -1;
@@ -361,6 +385,8 @@ export class Skier {
 
     if (this.hold && speed > 4) a.addScaledVector(v, -this.hold * (1 - 4 / speed));
     v.addScaledVector(a, dt);
+    // les deux poignées tirées, la voile porte plus que le poids
+    if (borne > G * n.y && inp.jumpHeld) { v.addScaledVector(n, 2.4); this.launch(false); }
     if (pop > 0) {
       v.addScaledVector(n, pop * 0.8).y += pop * 0.2;
       this.launch(false);
@@ -385,7 +411,12 @@ export class Skier {
     // obstacles
     this.bump(this.env.obstacle(p, 0.45));
     // limites de la carte
-    const lim = hf.half - 60;
+    this.bound();
+  }
+
+  /** On ne sort pas de la carte. */
+  private bound() {
+    const { pos: p, vel: v } = this, lim = this.env.hf.half - 60;
     if (Math.abs(p.x) > lim || Math.abs(p.z) > lim) {
       p.x = THREE.MathUtils.clamp(p.x, -lim, lim); p.z = THREE.MathUtils.clamp(p.z, -lim, lim); v.multiplyScalar(0.5);
     }

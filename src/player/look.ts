@@ -27,7 +27,7 @@ export const SECTIONS: { id: string; label: string; slots: Slot[] }[] = [
   { id: 'boots', label: 'Chaussures', slots: [pick('boots', 'Modèle', ['Quatre crochets', 'Entrée arrière', 'Cuir à lacets']), tint('boots1', 'Coque'), tint('boots2', 'Boucles')] },
   { id: 'skis', label: 'Skis', slots: [
     pick('ski', 'Modèle', ['Piste', 'Freeride large', 'Longs et droits', 'Course']), pick('skiMotif', 'Décor', ['Bandes', 'Chevrons', 'Bois', 'Flammes', 'Damier', 'Éclairs', 'Léopard', 'Brasier', 'Paillettes', 'Squelette', 'Voie lactée', 'Or']), tint('ski1', 'Couleur principale'), tint('ski2', 'Deuxième couleur')] },
-  { id: 'ride', label: 'Engin', slots: [pick('ride', 'Engin', ['Skis', 'Snowboard', 'Snowscoot', 'Yooner', 'Airboard'])] },
+  { id: 'ride', label: 'Engin', slots: [pick('ride', 'Engin', ['Skis', 'Snowboard', 'Snowscoot', 'Yooner', 'Airboard', 'Speed riding'])] },
   { id: 'build', label: 'Corpulence', slots: [pick('build', 'Corpulence', ['Mince', 'Moyenne', 'Athlétique', 'Ronde', 'Obèse'])] },
 ];
 const SLOTS = SECTIONS.flatMap(s => s.slots);
