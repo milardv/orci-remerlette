@@ -666,7 +666,7 @@ body:not(.touch) .by-touch, .touch .by-mouse { display: none; }
 .look-name { display: flex; align-items: center; gap: var(--s4); padding: var(--s4) var(--s6) var(--s3); color: var(--text-2); }
 .look-name input { flex: 1; min-width: 0; padding: var(--s2) var(--s3); background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); border-radius: 4px; color: var(--text); font: 600 16px var(--body); }
 .look-tabs { padding: 0 var(--s6); gap: var(--s4); border-bottom: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; flex: none; }
-.look-tabs button { flex: none; margin-bottom: 0; }
+.look-tabs button { flex: none; margin-bottom: 0; touch-action: manipulation; }
 .look-body { flex: 1; min-height: 0; padding: var(--s3) var(--s6) var(--s5); overflow: auto; overscroll-behavior: contain; color-scheme: dark; scrollbar-width: thin; }
 .look-row { padding: var(--s3) 0; border-top: 1px solid var(--line); }
 .look-row:first-child { border-top: 0; }

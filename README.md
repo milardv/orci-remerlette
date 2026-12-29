@@ -25,7 +25,7 @@ Le skieur est modifiable dans `tools/skier.blend`. Three.js anime son squelette 
 
 Le corps (homme, femme, et l'enfant tiré du visage féminin) vient du paquet « Human Base Meshes » de la Fondation Blender, sous licence CC0 : `tools/corps.py` en extrait `tools/corps.npz`, que `tools/skier.py` met dans la pose du jeu.
 
-Dans « Mon skieur », taper `titine` puis choisir **Titine** dans **Silhouette**. Le déblocage reste sur l’appareil. Sur écran tactile, saisir le code dans « Nom sur les pistes » à la place du nom. Le jeu rétablit le nom précédent.
+Dans « Mon skieur », taper `bimbo` ou toucher cinq fois rapidement l’onglet **Silhouette**, puis choisir **Titine**. Le déblocage reste sur l’appareil. Le code fonctionne aussi dans « Nom sur les pistes » et le jeu rétablit le nom précédent.
 
 Titine utilise le maillage féminin adulte de [Human Base Meshes](https://www.blender.org/download/demo-files/#assets), retravaillé dans Blender. Pour régénérer uniquement `tools/titine.blend` et `public/data/titine.glb`, lancer `blender -b --factory-startup --python-exit-code 1 -P tools/skier.py -- --titine`. La génération requiert la photo locale `raw/titine-reference.png` (387 × 516, hors dépôt) et les poses de `tools/titine-motion.npz`. Le fichier Blender contient deux virages en boucle sur 72 images à 24 i/s. Le GLB embarque le corps, le visage et les cheveux. Le jeu y ajoute son équipement et calcule les mouvements dans `src/player/titine.ts` avec quatre points pour la poitrine, quatre pour le bassin et deux pour les cheveux. Le canal bleu des couleurs de sommets donne la distance au bord du maillot, avec 0,5 sur la couture.
 

@@ -10,6 +10,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const el = (tag: string, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const store = (key: string, value?: string) => { try { if (value === undefined) return localStorage.getItem(key) ?? ''; localStorage.setItem(key, value); } catch { /* stockage refusé */ } return ''; };
 
+export const TITINE_CODE = 'bimbo';
+
 /** Tenue enregistrée sur cet appareil, vide tant qu'aucun choix n'a été fait. */
 const firstTitine = encode({ ...TITINE_LOOK, skin: 1, hair: 2, hairColor: 4, hat: 3, hat1: 17, eyes: 1,
   top1: 17, top2: 0, bottom1: 17, boots2: 17, ski1: 17, ski2: 7 });
@@ -35,6 +37,8 @@ export class Profile {
   missing: (id: string) => number = () => 0;
   private avatar: Avatar | null = null;
   private tab = 'ride';
+  private bodyTaps = 0;
+  private lastTap = 0;
   private unlocked = store('om.titine') === '1' || this.look.body === TITINE;
   private turn = 0.45; private spin = 0; private tilt = 0.05; private zoom = 1; private held = false; private t = 0;
   private aim = { y: 0.94, r: 4.7 };
@@ -51,7 +55,7 @@ export class Profile {
     const name = $<HTMLInputElement>('look-name');
     name.value = store('om.name');
     name.oninput = () => {
-      if (name.value.toLowerCase() !== 'titine' || !Avatar.hasTitine) return;
+      if (name.value.trim().toLowerCase() !== TITINE_CODE || !Avatar.hasTitine) return;
       name.value = store('om.name'); this.unlock();
     };
     name.onchange = () => { if (name.value === store('om.name')) return; name.value = cleanName(name.value); store('om.name', name.value); this.onName(name.value); };
@@ -60,19 +64,33 @@ export class Profile {
     $('look-random').onclick = () => { this.onClick(); this.shuffle(); };
     for (const [id, label] of [['ride', 'Engin'], ['styles', 'Styles'], ...SECTIONS.filter(s => s.id !== 'ride' && s.id !== 'build').map(s => [s.id, s.label])]) {
       const b = el('button', '', label) as HTMLButtonElement; b.type = 'button'; b.dataset.tab = id;
-      b.onclick = () => { this.onClick(); this.tab = id; this.build(); $('look-body').scrollTop = 0; b.scrollIntoView({ block: 'nearest', inline: 'center' }); };
+      b.onclick = e => {
+        if (id === 'body' && !this.unlocked && Avatar.hasTitine) {
+          this.bodyTaps = e.timeStamp - this.lastTap < 800 ? this.bodyTaps + 1 : 1;
+          this.lastTap = e.timeStamp;
+          if (this.bodyTaps === 5) { this.unlock(); return; }
+        } else this.bodyTaps = 0;
+        this.selectTab(b);
+      };
       $('look-tabs').append(b);
     }
     this.bindView();
   }
 
+  private selectTab(button: HTMLButtonElement) {
+    this.onClick(); this.tab = button.dataset.tab!; this.build(); $('look-body').scrollTop = 0;
+    // Garder l'onglet sous le doigt pendant les appuis successifs.
+    button.scrollIntoView({ block: 'nearest', inline: this.tab === 'body' ? 'nearest' : 'center' });
+  }
+
   unlock() {
     this.unlocked = true; store('om.titine', '1');
-    document.querySelector<HTMLButtonElement>('#look-tabs [data-tab=body]')!.click();
+    this.selectTab(document.querySelector<HTMLButtonElement>('#look-tabs [data-tab=body]')!);
     $('look-body').querySelector<HTMLButtonElement>(`[data-k=body${TITINE}]`)?.focus();
   }
 
   open() {
+    this.bodyTaps = 0;
     this.unlocked ||= this.look.body === TITINE;
     if (!this.avatar) { this.avatar = new Avatar(this.look); this.scene.add(this.avatar.root); }
     $<HTMLInputElement>('look-name').value = store('om.name');

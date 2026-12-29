@@ -54,7 +54,7 @@ import { Gesture } from './player/gesture';
 import { Tricks } from './player/tricks';
 import { Crew } from './ui/crew';
 import { Lounge } from './ui/lounge';
-import { Profile, savedLook } from './ui/profile';
+import { Profile, savedLook, TITINE_CODE } from './ui/profile';
 import { rideOf } from './player/rides';
 import { rigOf } from './player/build';
 import { decode, encode, PALETTE, TITINE } from './player/look';
@@ -386,8 +386,8 @@ class Game {
       screen = current;
       if (!['hello', 'profile', 'career'].includes(current) || e.target instanceof HTMLInputElement ||
           e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
-      sequence = (sequence + e.key.toLowerCase()).slice(-6);
-      if (sequence !== 'titine' || !Avatar.hasTitine) return;
+      sequence = (sequence + e.key.toLowerCase()).slice(-TITINE_CODE.length);
+      if (sequence !== TITINE_CODE || !Avatar.hasTitine) return;
       sequence = '';
       if (this.hello.shown) this.hello.close();
       if (this.state !== 'profile') this.openProfile();
