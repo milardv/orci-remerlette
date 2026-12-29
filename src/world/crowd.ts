@@ -195,7 +195,10 @@ export class Crowd {
     }
   }
 
+  /** Domaine fermé au public : personne sur les pistes. */
+  asleep = false;
   update(dt: number, focus: THREE.Vector3, view: View | null = null) {
+    this.group.visible = !this.asleep; if (this.asleep) { this.around.length = 0; this.nearest = Infinity; return; }
     this.view = view; this.focus = focus;
     this.time += dt; this.dt = dt;
     this.settle(dt);

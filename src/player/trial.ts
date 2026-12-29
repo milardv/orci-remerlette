@@ -5,19 +5,24 @@ export const AWAY = 4;                        // temps toléré hors de la piste
 const SIDE = 6, SLACK = 1.2;                  // neige au bord qui compte encore comme la piste, marge autour du cerceau (m)
 
 export type Phase = 'off' | 'ready' | 'run' | 'done' | 'lost';
-export type Loss = 'hoop' | 'low' | 'away';
+/** Cerceau manqué : à côté, ou trop bas pour un cerceau suspendu. */
+export type Miss = 'hoop' | 'low';
+export const FINE = 3;                        // un cerceau manqué coûte autant qu'une porte du slalom (s)
 type Mark = { x: number; y: number; z: number };
 
-/** Contre-la-montre sur une piste : partir de la ligne, traverser tous les cerceaux, ne pas quitter la piste, couper l'arrivée. */
+/** Contre-la-montre sur une piste : partir de la ligne, traverser les cerceaux, ne pas quitter la piste, couper l'arrivée. */
 export class Trial {
   readonly hoops = new Hoops();
   phase: Phase = 'off'; name = ''; course: Course | null = null; list: Hoop[] = [];
   /** Chrono (s), cerceaux franchis, temps passé hors de la piste, avancement sur le tracé (m). */
   time = 0; next = 0; away = 0; s = 0; splits: number[] = [];
+  /** Cerceaux manqués, déjà comptés dans le temps. */
+  missed = 0;
   private last: Mark = { x: 0, y: 0, z: 0 }; private made = new Map<string, { course: Course; list: Hoop[] }>();
   onGo: () => void = () => { };
   onHoop: (index: number) => void = () => { };
-  onLost: (why: Loss) => void = () => { };
+  onMiss: (why: Miss, index: number) => void = () => { };
+  onLost: () => void = () => { };
   onDone: () => void = () => { };
 
   constructor(private runs: Run[], private ground: (x: number, z: number) => number, private free: (x: number, z: number) => boolean, private jumps: Jump[]) { }
@@ -38,7 +43,7 @@ export class Trial {
   /** En place sur la ligne ; rend le point de départ. */
   arm(name: string) {
     const it = this.get(name); if (!it) return null;
-    Object.assign(this, it, { phase: 'ready', name, time: 0, next: 0, away: 0, s: LINE - 2, splits: [] });
+    Object.assign(this, it, { phase: 'ready', name, time: 0, next: 0, away: 0, missed: 0, s: LINE - 2, splits: [] });
     const p = it.course.at(LINE - 2); this.last = { x: p.x, y: 0, z: p.z }; this.hoops.show(it.list);
     return { x: p.x, z: p.z, h: Math.atan2(p.dx, p.dz) };
   }
@@ -58,13 +63,15 @@ export class Trial {
       const wide = Math.hypot(this.last.x + (at.x - this.last.x) * k - h.x, this.last.z + (at.z - this.last.z) * k - h.z), tall = h.air ? this.last.y + (at.y - this.last.y) * k + 0.9 - h.y - h.up : 0;
       if (before < 0 && after >= 0 && Math.hypot(wide, tall) < h.r + (h.air ? 0.4 : SLACK)) {
         this.splits.push(this.time); this.hoops.pass(++this.next); this.onHoop(this.next);
-      } else if (this.s > h.s + 9 || (h.air && before < 0 && after >= 0)) { this.keep(at); this.lose(h.air && wide < h.r + 2 && tall < 0 ? 'low' : 'hoop'); return; }
+      } else if (this.s > h.s + 9 || (h.air && before < 0 && after >= 0)) {
+        this.time += FINE; this.missed++; this.splits.push(this.time); this.hoops.pass(++this.next, false); this.onMiss(h.air && wide < h.r + 2 && tall < 0 ? 'low' : 'hoop', this.next);
+      }
     }
     this.keep(at);
     this.away = off > 0 ? this.away + dt : 0;
-    if (this.away > AWAY) { this.lose('away'); return; }
+    if (this.away > AWAY) { this.lose(); return; }
     if (this.s >= c.finish && this.next === this.list.length) { this.phase = 'done'; this.hoops.hide(); this.onDone(); }
   }
   private keep(at: Mark) { this.last = { x: at.x, y: at.y, z: at.z }; }
-  private lose(why: Loss) { this.phase = 'lost'; this.hoops.hide(); this.onLost(why); }
+  private lose() { this.phase = 'lost'; this.hoops.hide(); this.onLost(); }
 }

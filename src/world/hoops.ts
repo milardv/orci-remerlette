@@ -111,8 +111,8 @@ export class Hoops {
 
   show(list: Hoop[]) { this.list = list; this.next = 0; this.burst = 1; this.group.visible = true; }
   hide() { this.group.visible = false; }
-  /** Cerceau franchi : il éclate en vert et le suivant s'allume. */
-  pass(next: number) { this.next = next; this.burst = 0; }
+  /** Cerceau franchi : il éclate en vert et le suivant s'allume. Manqué, il s'éteint. */
+  pass(next: number, made = true) { this.next = next; this.burst = made ? 0 : 1; }
 
   private put(slot: number, h: Hoop | undefined, scale: number, color: THREE.Color) {
     if (h && scale > 0) {

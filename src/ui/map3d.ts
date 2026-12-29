@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { OutingId } from '../player/outings/outing';
 import type { Friend } from '../net/friends';
 import type { Loaded, Piste } from '../world/data';
 import type { LiftRuntime } from '../world/lifts';
@@ -10,12 +11,14 @@ import { TOUCH } from './touch';
 const RELIEF = 1.3;                       // relief légèrement accentué, comme sur un plan peint
 const { clamp, lerp } = THREE.MathUtils;
 
-export type Destination = { lift: LiftRuntime } | { restaurant: true } | { jump: true } | { line: true } | { serre: true } | { base: number } | { friend: Friend } | { run: Piste } | { spot: Spot };
+export type Destination = { lift: LiftRuntime } | { restaurant: true } | { jump: true } | { line: true } | { serre: true } | { base: number } | { outing: OutingId } | { friend: Friend } | { run: Piste } | { spot: Spot };
 /** Point choisi sur la neige, et la piste qui y passe. */
 export interface Spot { x: number; z: number; run: Piste | null; }
 /** Fiche d'un point du plan, avec ses boutons, le principal d'abord. */
 export interface Guide { name: string; sub: string; more?: HTMLElement; go: [string, () => void][]; }
-interface Label { el: HTMLElement; at: THREE.Vector3; rank: number; go?: Destination; w: number; h: number; hidden: boolean; far: number; low?: boolean; drift?: [number, number]; shut?: boolean; }
+/** Écarts essayés pour une étiquette, en largeurs et hauteurs. */
+const SLOTS: [number, number][] = [[0, 0], [0, -1.1], [1, -0.4], [-1, -0.4], [1, 0.9], [-1, 0.9], [0, 1.6], [0, -2.2], [1, -1.6], [-1, -1.6], [1, 2], [-1, 2], [0, 2.7], [1.6, 0.2], [-1.6, 0.2], [0, -3.4], [1, -3], [-1, -3], [1, 3.2], [-1, 3.2], [2, 1.4], [-2, 1.4], [2, -1.6], [-2, -1.6]];
+interface Label { el: HTMLElement; at: THREE.Vector3; rank: number; go?: Destination; w: number; h: number; hidden: boolean; far: number; low?: boolean; line?: HTMLElement; slot?: number; drift?: [number, number]; shut?: boolean; }
 
 /** Carte du domaine en relief, plein écran : glisser pour se déplacer, clic droit pour tourner, molette pour zoomer. */
 export class Map3D {
@@ -134,6 +137,10 @@ export class Map3D {
   private hurt?: Label;
   /** Bases de la motoneige de secours. */
   patrol(bases: { name: string; x: number; z: number }[]) { bases.forEach((b, i) => { this.label('aid', b.name.replace('Sommet ', 'Secours '), 'Partir en motoneige', new THREE.Vector3(b.x, this.y(b.x, b.z) + 24, b.z), 2, { base: i }, 16000); this.labels[this.labels.length - 1].low = true; }); this.hurt = this.label('me aid', '', '', new THREE.Vector3(), -2, undefined, 0); }
+  /** Activités de la station, à leur place : un clic les lance. */
+  fun(all: { id: OutingId; name: string; sub: string; x: number; z: number }[]) { for (const a of all) this.label('fun', a.name, a.sub, new THREE.Vector3(a.x, this.y(a.x, a.z) + 34, a.z), 0.5, { outing: a.id }, 40000).line = this.lead(); }
+  /** Trait qui relie une étiquette écartée à son lieu. */
+  private lead() { const i = document.createElement('i'); this.labels[this.labels.length - 1].el.append(i); return i; }
   /** Intervention en cours. */
   aid(at: THREE.Vector3 | null, title: string) { const l = this.hurt; if (!l) return; l.far = at ? 60000 : 0; l.w = 0; if (at) { l.at.set(at.x, this.y(at.x, at.z) + 30, at.z); l.el.querySelector('b')!.textContent = title; } }
   private serre?: Label;
@@ -510,6 +517,14 @@ export class Map3D {
     if (this.mouse && this.tick % 3 === 0) this.point(this.mouse.x, this.mouse.y);
   }
 
+  /** Une activité reste toujours visible : si sa place est prise, l'étiquette s'écarte et un trait la relie au lieu. */
+  private around(l: Label, x: number, y: number, taken: number[][], on: boolean) {
+    l.el.classList.toggle('off', !on); if (!on) return; const w = l.w / 2 + 4, h = l.h, tries = [l.slot ?? 0, ...SLOTS.keys()]; let best = -1;
+    for (const i of tries) { const [a, b] = SLOTS[i], cx = x + a * (w + 14), cy = y + b * (h + 2), box = [cx - w, cy - h - 2, cx + w, cy]; if (box[0] < 6 || box[2] > innerWidth - 6 || box[1] < 6 || box[3] > innerHeight - 6 || taken.some(t => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) continue; best = i; taken.push(box); break; }
+    if (best < 0) { l.el.classList.add('off'); return; } l.slot = best; const [a, b] = SLOTS[best], dx = a * (w + 14), dy = b * (h + 2), away = !!best, gap = Math.hypot(dx, dy - 14);
+    l.el.style.transform = `translate(${(x + dx).toFixed(1)}px, ${(y + dy).toFixed(1)}px) translate(-50%, -100%)`; l.el.classList.toggle('away', away); if (away) { l.line!.style.height = `${gap.toFixed(1)}px`; l.line!.style.transform = `rotate(${Math.atan2(dx, 14 - dy).toFixed(3)}rad)`; }
+  }
+
   /** Place les étiquettes, masque celles cachées par le relief ou qui se chevauchent. */
   private kept: number[][] = [];
   private place(width: number, height: number) {
@@ -532,8 +547,9 @@ export class Map3D {
       const d = eye.distanceTo(l.at), p = this.v.copy(l.at); if (l.drift) { p.x += l.drift[0] * d; p.y += l.drift[1] * d; } p.project(this.camera);
       if (check) l.hidden = !this.clear(l.at, eye);
       const x = (p.x + 1) / 2 * width, y = (1 - p.y) / 2 * height, below = l === this.meLabel || !!l.low;
+      if (l.line) { this.around(l, x, y, taken, !l.shut && d < l.far && x > 0 && x < width && y > 0 && y < height && Math.abs(p.z) <= 1); continue; }
       const box = below ? [x - l.w / 2 - 4, y, x + l.w / 2 + 4, y + l.h + 4] : [x - l.w / 2 - 4, y - l.h - 4, x + l.w / 2 + 4, y];
-      const show = !l.shut && d < l.far && !(l.hidden && l.rank > 0) && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05 && Math.abs(p.z) <= 1
+      const show = !l.shut && d < l.far && !(l.hidden && l.rank >= 1) && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05 && Math.abs(p.z) <= 1
         && !taken.some(t => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1]);
       if (show) taken.push(box);
       l.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, ${below ? 0 : -100}%)`;

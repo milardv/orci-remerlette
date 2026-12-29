@@ -67,7 +67,7 @@ Paliers, temps à battre et suivi des descentes : `src/player/story.ts` ; écran
 
 Sur chacune des 60 pistes, dans les deux modes : depuis le départ de la piste, la carte 3D ou Progrès, onglet « Chronos ». R relance.
 
-- Le chrono part sur la ligne. Un cerceau manqué ou plus de 4 s hors de la piste l'arrête, la descente continue.
+- Le chrono part sur la ligne. Un cerceau manqué ajoute 3 s, comme une porte du slalom ; plus de 4 s hors de la piste arrêtent le chrono, la descente continue.
 - Les cerceaux varient de place, de taille et d'écart ; beaucoup suivent une bosse, et 19 sont suspendus : il faut décoller pour les atteindre.
 - Cinq échelons : référence, bronze, argent, or, diamant. Ils se déduisent de deux temps par piste (descente tranquille, descente à fond), mesurés par un pilote automatique qui passe tous les cerceaux : table `PACE` de `src/player/story.ts`.
 - Le fantôme rejoue le meilleur temps et chaque cerceau affiche l'écart. Il reste sur l'appareil (IndexedDB) ; les records suivent la sauvegarde.
@@ -95,6 +95,26 @@ Sauts : la machine quitte la neige avec son élan et retombe selon la gravité. 
 Figures (`src/player/stunts.ts`), sans traîneau, Espace tenu en vol avec une direction : No-hander, Superman, Tsunami, Whip, Can-can, Backflip. Départ conseillé : Snowpark.
 
 Conduite dans `src/player/sled.ts`, missions dans `src/player/rescue.ts`, affichage dans `src/ui/rescue.ts`. Le modèle suit une motoneige utilitaire à chenille large, sans marque : `blender -b --factory-startup --python-exit-code 1 -P tools/motoneige.py`. C'est un jeu, pas une formation aux premiers secours.
+
+## Activités de la station
+
+**Activités et secours** au menu, une étiquette jaune du plan 3D en mode libre, ou sur place en s'arrêtant au départ. Chaque activité se termine par un résultat et trois étoiles, gardés sur l'appareil.
+
+| Activité | Où | But |
+|---|---|---|
+| Roll'Air Câble | Du Drouvet au lac Long | Dépasser 120 km/h, rester stable, arriver doucement |
+| Snake Gliss | Mézelle, au coucher du soleil | En tête, ne perdre personne ; en queue, encaisser les coups de fouet |
+| Bouées | Plateau de Rocherousse | Tenir les virages relevés, seul, à 4 ou à 8 |
+| Chiens de traîneau | Plateau de Rocherousse | Doser le galop de huit huskies sans verser |
+| Descente aux flambeaux | Marmotte, de nuit | Garder sa place dans la file, jusqu'au feu d'artifice |
+| Dameuse | Front de neige, après la fermeture | Refaire tout le velours |
+| Pisteur d'un jour | Les Bouquetins, 8 h 15 | Cinq tâches avant l'ouverture de 9 h |
+
+Le code est dans `src/player/outings/` : `outing.ts` porte ce que toutes partagent, puis un fichier par activité. L'affichage est dans `src/ui/outings.ts`. Modèles et sons ne se chargent qu'à la première sortie : `tools/activites.py`, `tools/husky.py` (Blender) et `tools/sounds.py`.
+
+## Classements
+
+À l'arrivée d'un contre la montre et après un beau saut, le jeu montre un podium et le classement de tous les joueurs : pseudo, date et résultat. Un saut compte pour la hauteur, la longueur et les points. Le service est dans `serveur/` (`pistes.js` pour les pistes acceptées, objet durable `TABLEAU`), l'affichage dans `src/ui/ranks.ts` et `src/ui/podium.ts`. En local : `node serveur/essai.mjs 5191`, puis `VITE_PERSOS=http://localhost:5191 npm run dev`.
 
 ## Drone
 
@@ -151,6 +171,14 @@ Le menu montre chaque joueur connecté, seul ou en groupe, avec un bouton **Rejo
 ## Récompenses
 
 Chaque grade offre une récompense (`src/player/prizes.ts`) : tenues à motif réservé, station de Serre-Eyraud, neige dorée ou arc-en-ciel. L'onglet « À débloquer » les montre comme une montée, puis l'arbre des figures (`src/ui/tree.ts`) : il se construit seul à partir de `how.from` dans `figures.ts`, figure de départ ou endroit du domaine (`SOURCES`). Les branches ouvertes depuis la dernière visite s'animent (`om.arbre`). Dans l'onglet Succès, ceux qui partagent une `line` se suivent sur une même ligne.
+
+## Règles de glisse
+
+- Sur une bosse subie, une flèche dirige encore ; elle ne lance une figure que si elle a le temps de finir. Pendant un chrono, les figures se demandent avec Espace seul (`src/player/gesture.ts`).
+- Espace relâché moins de 0,18 s après un décollage subi donne quand même l'impulsion.
+- En vol, les arbres et les bâtiments arrêtent le skieur à leur hauteur (`aloft` dans `src/main.ts`).
+- Une chute dit sa cause. Dès que le corps ralentit, Espace ou ↑ relève plus vite.
+- R se tient 0,6 s loin du départ ou en pleine activité ; un appui suffit pendant un chrono.
 
 ## Persos, succès et figures
 

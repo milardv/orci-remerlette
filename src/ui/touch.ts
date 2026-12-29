@@ -2,7 +2,7 @@ import type { Input } from '../input';
 import { settings, onSettings, type Action } from '../settings';
 
 export const TOUCH = matchMedia('(pointer: coarse)').matches;
-export type PadMode = 'ski' | 'air' | 'wait' | 'chair' | 'tow' | 'drone' | 'walk' | 'sled';
+export type PadMode = 'ski' | 'air' | 'wait' | 'chair' | 'tow' | 'drone' | 'walk' | 'sled' | 'outing';
 
 const svg = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const ICON: Record<string, string> = {
@@ -42,13 +42,15 @@ const BUTTONS: Spec[] = [
   { action: 'forward', icon: 'fast', label: 'Gaz', modes: ['sled'], x: 72, y: 76, size: 100 },
   { action: 'brake', icon: 'brake', label: 'Frein', modes: ['sled'], x: 176, y: 58, size: 78 },
   { action: 'jump', icon: 'horn', label: 'Klaxon', modes: ['sled'], x: 158, y: 146 },
+  { action: 'forward', icon: 'fast', label: 'Élan', modes: ['outing'], x: 72, y: 76, size: 96 },
+  { action: 'brake', icon: 'brake', label: 'Frein', modes: ['outing'], x: 172, y: 58, size: 76 },
   { action: 'jump', icon: 'beer', label: 'Boire', modes: ['walk'], x: 72, y: 76, size: 90 },
 ];
 const TOOLS: Omit<Spec, 'x' | 'y'>[] = [
-  { action: 'chat', icon: 'chat', label: 'Discuter', modes: ['ski', 'air', 'wait', 'chair', 'tow', 'drone', 'walk', 'sled'] },
+  { action: 'chat', icon: 'chat', label: 'Discuter', modes: ['ski', 'air', 'wait', 'chair', 'tow', 'drone', 'walk', 'sled', 'outing'] },
   { action: 'drone', icon: 'drone', label: 'Drone', modes: ['ski'] },
-  { action: 'camera', icon: 'camera', label: 'Caméra', modes: ['ski', 'air', 'wait', 'chair', 'tow', 'drone', 'walk', 'sled'] },
-  { action: 'Escape', icon: 'pause', label: 'Pause', modes: ['ski', 'air', 'wait', 'chair', 'tow', 'drone', 'walk', 'sled'] },
+  { action: 'camera', icon: 'camera', label: 'Caméra', modes: ['ski', 'air', 'wait', 'chair', 'tow', 'drone', 'walk', 'sled', 'outing'] },
+  { action: 'Escape', icon: 'pause', label: 'Pause', modes: ['ski', 'air', 'wait', 'chair', 'tow', 'drone', 'walk', 'sled', 'outing'] },
 ];
 
 /** Commandes au pouce : manche flottant à gauche, boutons selon la situation à droite, regard en glissant. */
@@ -109,6 +111,8 @@ export class TouchPad {
     b.held = false; b.el.classList.remove('on'); this.input.touch(b.spec.action, false);
   }
 
+  /** Renomme les gros boutons d'un mode : avancer, puis freiner. */
+  name(mode: PadMode, [go, stop]: [string, string]) { for (const b of this.buttons) if (b.spec.modes.length === 1 && b.spec.modes[0] === mode) { const label = b.spec.action === 'forward' ? go : stop; b.el.setAttribute('aria-label', label); b.el.querySelector('small')!.textContent = label; } }
   /** Manche : sa base se pose sous le pouce et le suit s'il s'éloigne. */
   private stick() {
     const zone = document.createElement('div'), base = document.createElement('div'), knob = document.createElement('i');

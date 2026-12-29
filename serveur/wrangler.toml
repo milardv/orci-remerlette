@@ -29,3 +29,12 @@ new_sqlite_classes = ["Salle"]
 name = "LIMITE_SALLE"
 namespace_id = "2102"
 simple = { limit = 300, period = 60 }
+
+# classements des chronos, des sauts et total général
+[[durable_objects.bindings]]
+name = "TABLEAU"
+class_name = "Tableau"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Tableau"]

@@ -7,7 +7,7 @@ const FILES = ['wind', 'chairlift', 'pylon', 'draglift', 'resort', 'alpine', 'cl
   'ski-drop', 'ski-in', 'ski-out', 'ski-lift', 'ski-plant', 'boot-snow', 'ski-grab', 'cheer', 'tow-grab', 'tow-release', 'bar-down', 'bar-up',
   'fall-hit-1', 'fall-hit-2', 'fall-hit-3', 'fall-ski', 'fall-slide', 'fall-deep', 'fall-oof', 'radio', 'joy-1', 'joy-2', 'joy-3'];
 /** Bruits répétés : plusieurs prises, jamais la même deux fois de suite. */
-const TAKES: Record<string, string[]> = { bite: ['bite-1', 'bite-2', 'bite-3'], pole: ['pole-1', 'pole-2', 'pole-3'], step: ['ski-step-1', 'ski-step-2'], slam: ['fall-hit-1', 'fall-hit-2'], joy: ['joy-1', 'joy-2', 'joy-3'] };
+const TAKES: Record<string, string[]> = { bite: ['bite-1', 'bite-2', 'bite-3'], pole: ['pole-1', 'pole-2', 'pole-3'], step: ['ski-step-1', 'ski-step-2'], slam: ['fall-hit-1', 'fall-hit-2'], joy: ['joy-1', 'joy-2', 'joy-3'], bark: ['bark-1', 'bark-2'], giggle: ['giggle-1', 'giggle-2'], firework: ['firework-1', 'firework-2'] };
 const SKIS = ['ski-glide', 'ski-carve', 'ski-scrape', 'ski-powder', 'ski-chatter'];
 type Bus = 'sfx' | 'ambience' | 'music' | 'fall';
 const BUS_OF: Record<string, Bus> = { 'fall-hit-1': 'fall', 'fall-hit-2': 'fall', 'fall-hit-3': 'fall', 'fall-ski': 'fall', 'fall-deep': 'fall', 'fall-oof': 'fall', resort: 'ambience', alpine: 'ambience', menu: 'music' };
@@ -68,6 +68,14 @@ export class Audio {
       let soft = 0;
       for (let i = 0; i < d.length; i++) { const t = (i / d.length * 12) % 1, hit = Math.exp(-t * 7) * (1 - Math.exp(-t * 90)); soft += ((Math.random() * 2 - 1) - soft) * 0.12; d[i] = Math.sin(6.283 * 74 * (i / rate)) * hit * 0.5 + soft * (0.25 + 1.5 * hit); }
     });
+  }
+
+  private late: Promise<unknown> | null = null;
+  /** Sons des activités, chargés à la première sortie. */
+  more() {
+    return this.late ??= this.init().then(() => Promise.all(['zip-line', 'zip-stop', 'dogs-run', 'bark-1', 'bark-2', 'giggle-1', 'giggle-2', 'firework-1', 'firework-2', 'diesel', 'stake'].map(async f => {
+      try { const b = await this.ctx!.decodeAudioData(await (await fetch(`audio/${f}.mp3`)).arrayBuffer()); this.starts.set(f, this.attack(b)); this.buf.set(f, b); if (f === 'zip-line' || f === 'dogs-run' || f === 'diesel') this.loop(f); } catch { /* son absent */ }
+    })));
   }
 
   /** Boucle calculée, raccordée sans clic. */

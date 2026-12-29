@@ -48,8 +48,8 @@ function levels(g: THREE.BufferGeometry): Levels | null {
   // moins d'index que de sommets : morceau d'un relief aux sommets partagés, à laisser tel quel
   if (total < WORTH * 3 || pos.count > total || g.groups.length || g.drawRange.start || g.drawRange.count !== Infinity || (g as THREE.InstancedBufferGeometry).isInstancedBufferGeometry
     || ('data' in pos ? pos.data : pos).usage !== THREE.StaticDrawUsage) return null;
-  // positions du skieur en 1/8192 m
-  const unit = g.attributes.skinIndex ? 1 / 8192 : 1, n = pos.count, p = new Float32Array(n * 3), box = new THREE.Box3(), v = new THREE.Vector3();
+  // positions du skieur en 1/8192 m ; les autres modèles articulés sont en mètres
+  const unit = g.attributes.skinIndex && !(('data' in pos ? pos.data : pos).array instanceof Float32Array) ? 1 / 8192 : 1, n = pos.count, p = new Float32Array(n * 3), box = new THREE.Box3(), v = new THREE.Vector3();
   for (let i = 0; i < n; i++) { v.fromBufferAttribute(pos, i).multiplyScalar(unit).toArray(p, i * 3); box.expandByPoint(v); }
   const index: ArrayLike<number> = g.index ? g.index.array : Uint32Array.from({ length: n }, (_, i) => i), extra: number[][] = [], view: Level[] = [];
   const normal = g.attributes.normal, color = g.attributes.color, tag = new Uint32Array(n), tones = new Map<number, number>();

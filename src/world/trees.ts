@@ -223,10 +223,10 @@ export class Forest {
   }
 
   /** Arbre le plus proche dans un rayon (collisions). Renvoie [dx, dz, distance, rayonTronc] ou null. */
-  hit(x: number, z: number, r: number): { x: number; z: number; d: number; trunk: number } | null {
+  hit(x: number, z: number, r: number): { x: number; z: number; d: number; trunk: number; top: number } | null {
     const t = this.L.trees;
     const cx = Math.floor((x + 6000) / 20), cz = Math.floor((z + 6000) / 20);
-    let best: { x: number; z: number; d: number; trunk: number } | null = null;
+    let best: { x: number; z: number; d: number; trunk: number; top: number } | null = null;
     for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gz = cz - 1; gz <= cz + 1; gz++) {
       const arr = this.grid.get((gx << 16) | gz); if (!arr) continue;
       for (const i of arr) {
@@ -234,7 +234,7 @@ export class Forest {
         const trunk = KINDS[t[i * STRIDE + 4]].trunk * t[i * STRIDE + 3];
         if (!trunk) continue;
         const d = Math.hypot(tx - x, tz - z);
-        if (d < r + trunk && (!best || d < best.d)) best = { x: tx, z: tz, d, trunk };
+        if (d < r + trunk && (!best || d < best.d)) best = { x: tx, z: tz, d, trunk, top: t[i * STRIDE + 1] + 0.8 * KINDS[t[i * STRIDE + 4]].h * t[i * STRIDE + 3] };
       }
     }
     return best;

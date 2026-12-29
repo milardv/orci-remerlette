@@ -6,6 +6,7 @@ import type { Skier } from './skier';
 const { clamp, lerp, smoothstep: ss } = THREE.MathUtils;
 const UP = THREE.Object3D.DEFAULT_UP, G = 9.81, H = 1 / 240;
 const HIP = 0.98, REACH = 0.93, ARM = 0.56;
+const HURRY = 2.1;                           // pressé, on se relève plus vite
 const LIE = 0.22, RISE = 1.15;                // au sol, puis le temps de se relever (s)
 // bassin, épaules, tête (repère du bassin), puis mains et pieds ; droite avant gauche
 const TRUNK: [number, number, number][] = [[-0.13, 0, 0], [0.13, 0, 0], [-0.2, 0.46, 0], [0.2, 0.46, 0], [0, 0.7, 0.1]];
@@ -54,6 +55,10 @@ export class Fall {
   private get bound() { return this.avatar.mount?.ride.id === 'snowboard'; }
   private board = new THREE.Matrix4(); private boardQ = new THREE.Quaternion();
 
+  private hurry = false;
+  /** Le plus gros est passé : le joueur peut abréger. */
+  get ready() { return this.active && !this.hurry && (this.phase !== 'tumble' || (this.t > 0.6 && this.pace < 6)); }
+  private pace = 0;
   get active() { return this.phase !== 'none'; }
   /** Le corps n'obéit plus au skieur. */
   get limp() { return this.phase === 'tumble' || this.phase === 'lie'; }
@@ -75,7 +80,7 @@ export class Fall {
       d.v.crossVectors(spin, this.a.copy(d.p).sub(hip)).add(v); d.push = 0;
       d.v.y += Math.min(1.1, 0.4 + speed * 0.035);
     }
-    this.phase = 'tumble'; this.t = this.calm = this.rest = this.slide = 0; this.quiet = 0.12; this.released = this.clicked = false; this.from = null;
+    this.phase = 'tumble'; this.hurry = false; this.t = this.calm = this.rest = this.slide = 0; this.quiet = 0.12; this.released = this.clicked = false; this.from = null;
     this.force = clamp(speed / 20, 0.15, 1);
     this.hits.length = 0; this.hits.push({ at: hip.clone().setY(this.env.height(hip.x, hip.z)), force: this.force });
     // au-delà d'une petite vitesse les fixations lâchent
@@ -98,10 +103,11 @@ export class Fall {
   }
 
   /** Avance la chute ; le skieur suit le corps. */
-  update(dt: number, sk: Skier, stand: (x: number, z: number) => number) {
+  update(dt: number, sk: Skier, stand: (x: number, z: number) => number, hurry = false) {
+    this.hurry ||= hurry && this.ready;
     this.hits.length = 0; this.released = this.clicked = false; this.t += dt;
     if (this.phase === 'rise') {
-      const before = this.left; this.left -= dt; sk.fallen = Math.max(0.001, this.left); sk.vel.set(0, 0, 0); sk.speed = 0;
+      const before = this.left; this.left -= dt * (this.hurry ? HURRY : 1); sk.fallen = Math.max(0.001, this.left); sk.vel.set(0, 0, 0); sk.speed = 0;
       if (before > RISE * 0.36 && this.left <= RISE * 0.36) this.clicked = true;
       if (this.left <= 0) { sk.fallen = 0; this.stop(); }
       return;
@@ -110,12 +116,12 @@ export class Fall {
     for (; this.rest >= H; this.rest -= H) this.step();
     const { dots } = this, vel = this.a.set(0, 0, 0); this.center.set(0, 0, 0);
     for (let i = 0; i < 4; i++) { this.center.addScaledVector(dots[i].p, 0.25); vel.addScaledVector(dots[i].v, 0.25); }
-    const speed = vel.length(), g = this.env.hf.height(this.center.x, this.center.z);
+    const speed = this.pace = vel.length(), g = this.env.hf.height(this.center.x, this.center.z);
     sk.pos.set(this.center.x, g, this.center.z); sk.vel.copy(vel); sk.speed = speed; sk.clearance = this.center.y - g; sk.airborne = false;
     this.env.hf.normal(this.center.x, this.center.z, sk.normal);
     this.slide += ((sk.clearance < 0.55 ? Math.min(1, speed / 11) : 0) - this.slide) * Math.min(1, dt * 14);
     this.calm = speed < 0.9 ? this.calm + dt : 0;
-    if (this.calm < LIE && this.t < 6) return;
+    if (this.hurry ? speed > 3.2 : this.calm < LIE && this.t < 6) return;
     // debout sur place, skis en travers de la pente
     this.phase = 'rise'; this.left = RISE; sk.fallen = RISE; sk.vel.set(0, 0, 0); sk.speed = 0; sk.clearance = 0; this.slide = 0;
     sk.heading = stand(sk.pos.x, sk.pos.z); sk.edge = sk.skid = sk.carveLoad = 0;

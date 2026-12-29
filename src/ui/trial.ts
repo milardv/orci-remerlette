@@ -1,5 +1,5 @@
 import { chrono, clock, ladder, tierOf, TIERS, type Result, type Story } from '../player/story';
-import { AWAY, type Loss, type Trial } from '../player/trial';
+import { AWAY, FINE, type Miss, type Trial } from '../player/trial';
 import { put } from './dom';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -26,11 +26,12 @@ const signed = (d: number) => `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2).re
 export class TrialBoard {
   onAgain: () => void = () => { };
   onClose: () => void = () => { };
+  onRanks: () => void = () => { };
   private name = ''; private held = 0; private live0 = -2;
 
   constructor() {
     $('trial').onclick = e => { if ((e.target as HTMLElement).closest('button')) this.onAgain(); };
-    $('trial-end').onclick = e => { const b = (e.target as HTMLElement).closest('button'); if (b) (b.dataset.go === 'again' ? this.onAgain : this.onClose)(); };
+    $('trial-end').onclick = e => { const b = (e.target as HTMLElement).closest('button'); const go = b?.dataset.go; if (go) (go === 'again' ? this.onAgain : go === 'ranks' ? this.onRanks : this.onClose)(); };
   }
 
   start(name: string, best: number) {
@@ -50,16 +51,20 @@ export class TrialBoard {
   }
 
   /** Passage d'un cerceau : écart avec le meilleur temps. */
-  split(n: number, of: number, gap: number | null) {
-    const box = $('trial-split'); box.className = `trial-split show ${gap === null ? '' : gap <= 0 ? 'ahead' : 'behind'}`; box.textContent = gap === null ? `${n} / ${of}` : signed(gap);
+  split(n: number, of: number, gap: number | null) { this.flash(gap === null ? `${n} / ${of}` : signed(gap), gap === null ? '' : gap <= 0 ? 'ahead' : 'behind'); }
+  /** Cerceau manqué : la pénalité, et pourquoi. */
+  miss(why: Miss) { this.flash(`+${FINE} s`, 'behind', why === 'low' ? 'Trop bas, saute la bosse' : 'Cerceau manqué'); }
+  private flash(text: string, kind: string, why = '') {
+    const box = $('trial-split'); box.className = `trial-split show ${kind}`; box.textContent = text; if (why) box.append(el('small', '', why));
     box.style.animation = 'none'; void box.offsetWidth; box.style.animation = ''; clearTimeout(this.held); this.held = window.setTimeout(() => box.classList.remove('show'), 1500);
   }
 
-  lost(why: Loss) {
-    const box = $('trial'); box.classList.add('lost'); $('trial-away').classList.remove('show'); put($('trial-note'), why === 'low' ? 'Trop bas : décolle sur la bosse' : why === 'hoop' ? 'Cerceau manqué' : 'Trop longtemps hors de la piste');
+  lost() {
+    const box = $('trial'); box.classList.add('lost'); $('trial-away').classList.remove('show'); put($('trial-note'), 'Trop longtemps hors de la piste');
   }
 
-  done(name: string, r: Result) {
+  /** `ranks` : podium et classement de la piste, à côté du résultat. */
+  done(name: string, r: Result, ranks?: HTMLElement, missed = 0) {
     $('trial').classList.add('hidden'); $('trial-away').classList.remove('show');
     const box = $('trial-end'), l = ladder(name), up = r.won.length > 0, next = r.tier + 1, top = r.won[r.won.length - 1], row = el('ol', 'rungs'), acts = el('div', 'acts'), left = next < TIERS.length ? r.time - l[next] : 0, reach = tierOf(name, r.was);
     const head = up ? top === 4 ? 'Diamant ! Tu maîtrises la piste' : top === 0 ? 'Référence battue' : `Échelon ${TIERS[top].toLowerCase()}` : r.record ? r.was ? 'Nouveau record' : 'Premier chrono' : 'Descente bouclée';
@@ -67,7 +72,9 @@ export class TrialBoard {
     const big = el('strong', '', chrono(r.time)), say = el('p', '', r.was ? r.time < r.was ? `${signed(r.time - r.was)} s sur ton record` : `Ton record tient : ${chrono(r.was)}` : 'Ton fantôme t\'attend au départ');
     const aim = el('p', 'aim-next', next < TIERS.length && r.tier >= reach ? `Encore ${(Math.ceil(left * 10) / 10).toFixed(1).replace('.', ',')} s pour ${next === 0 ? 'la référence' : `l'échelon ${TIERS[next].toLowerCase()}`}` : r.tier === 4 ? 'Rien au-dessus, à part toi' : '');
     acts.innerHTML = '<button type="button" class="go" data-go="again">Recommencer <kbd class="by-mouse"></kbd></button><button type="button" data-go="close">Continuer</button>'; acts.querySelector('kbd')!.textContent = this.key;
-    box.replaceChildren(el('small', 'over', name), el('h2', '', head), big, say, row, aim, acts); box.style.setProperty('--h', up ? HUES[top] : 'transparent');
+    const mine = el('div', 'mine'); if (missed) say.textContent = `${missed} cerceau${missed > 1 ? 'x' : ''} manqué${missed > 1 ? 's' : ''}, ${missed * FINE} s de pénalité`; mine.append(el('small', 'over', name), el('h2', '', head), big, say, row, aim, acts); box.replaceChildren(mine); box.classList.toggle('ranked', !!ranks);
+    if (ranks) { const side = el('div', 'rest'), all = el('button', '', 'Tous les classements'), top = el('header'); all.dataset.go = 'ranks'; (all as HTMLButtonElement).type = 'button'; top.append(el('h3', '', 'Classement de la piste'), all); side.append(top, ranks); box.append(side); }
+     box.style.setProperty('--h', up ? HUES[top] : 'transparent');
     if (up) { const fall = el('div', 'confetti'); for (let i = 0; i < 34; i++) { const c = el('i'); c.style.cssText = `--x:${Math.round((Math.random() - 0.5) * 620)}px;--y:${Math.round(-120 - Math.random() * 240)}px;--r:${Math.round(Math.random() * 900 - 450)}deg;--c:${[HUES[top], '#ff5a1f', '#fff'][i % 3]};animation-delay:${Math.round(Math.random() * 160)}ms`; fall.append(c); } box.append(fall); }
     box.classList.remove('hidden');
   }
@@ -84,5 +91,5 @@ export function chronoPage(story: Story, tint: (run: string) => string, race: (r
     const open = !story.on || story.state(r) > 0, b = el('button', 'lap') as HTMLButtonElement, best = story.best(r), gems = el('span', 'gems'); b.type = 'button'; b.disabled = !open; b.style.setProperty('--c', tint(r)); gems.innerHTML = gemRow(story.tier(r));
     b.append(el('b', '', r), el('strong', '', best ? chrono(best) : ''), gems, el('small', '', open ? story.tier(r) === 4 ? 'Tout est décroché' : `Prochain : ${story.goal(r)}` : 'Pas encore à ton plan')); b.onclick = () => race(r); list.append(b);
   }
-  return [head, el('p', 'tale-key', 'Traverse tous les cerceaux et reste sur la piste. Les cerceaux suspendus se prennent en sautant la bosse juste avant. Ton meilleur temps devient ton fantôme.'), list];
+  return [head, el('p', 'tale-key', `Traverse les cerceaux et reste sur la piste. Un cerceau manqué coûte ${FINE} s. Les cerceaux suspendus se prennent en sautant la bosse juste avant. Ton meilleur temps devient ton fantôme.`), list];
 }

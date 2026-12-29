@@ -38,7 +38,7 @@
       <nav class="menu-nav">
         <button data-action="story" class="primary">Histoire</button>
         <button data-action="play">Mode libre</button>
-        <button data-action="rescue">Secours en motoneige</button>
+        <button data-action="fun">Activités et secours</button>
         <button data-action="party">Avec des potes</button>
         <button data-action="race" class="race-open" hidden>Faire une course</button>
         <button data-action="profile">Mon skieur</button>
@@ -66,6 +66,11 @@
       <p class="lead">Toutes les remontées sont ouvertes. Choisis ton point de départ.</p>
       <div id="free-sky"></div>
       <div id="starts" class="starts"></div>
+    </div>
+    <div class="menu-panel hidden" id="panel-fun">
+      <h2>Activités</h2>
+      <p class="lead">Ce qu'on fait à Orcières quand on lâche les skis. Un clic et tu y es.</p>
+      <div id="fun-body"></div>
     </div>
     <div class="menu-panel hidden" id="panel-rescue">
       <h2>Secours en motoneige</h2>
@@ -131,6 +136,7 @@
     <div id="mates"></div>
     <div id="touch"></div>
     <div id="chat-log" class="chat-log" aria-live="polite"></div>
+    <button id="leap" class="leap" type="button" aria-label="Voir le classement"></button>
     <div id="toast" class="toast"></div>
     <div id="banner" class="banner"><i></i><div><b></b><small></small></div></div>
     <div id="cam-label" class="cam-label"></div>

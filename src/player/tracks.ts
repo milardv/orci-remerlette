@@ -46,9 +46,9 @@ export class SnowTracks {
         void main() {
           float across = max(0.0, abs(vQ.x) * vS.y - (vS.y - ${SIDE}));
           float ends = 1.0 - smoothstep(0.82, 1.0, abs(vQ.y));
-          float press = 1.0 - smoothstep(0.0, 0.055, across);
+          float press = 1.0 - smoothstep(0.0, vS.w < 0.0 ? 0.5 : 0.055, across);
           float berm = smoothstep(0.02, 0.07, across) * (1.0 - smoothstep(0.08, 0.16, across));
-          gl_FragColor = vec4(vS.z * press * ends, vS.w * berm * ends, vS.z * (1.0 - smoothstep(0.0, 0.5, across)) * step(${SIDE + 0.045}, vS.y) * ends, 1.0);
+          gl_FragColor = vec4(vS.z * press * ends, max(0.0, vS.w) * berm * ends, vS.z * (1.0 - smoothstep(0.0, 0.5, across)) * step(${SIDE + 0.045}, vS.y) * ends, 1.0);
         }`,
     });
     this.clearMat = new THREE.ShaderMaterial({ ...common, blending: THREE.NoBlending, fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }' });
@@ -57,7 +57,7 @@ export class SnowTracks {
     this.scene.add(this.mesh);
   }
 
-  /** Empreinte allongée dans l'axe (dx, dz) ; `width` est la demi-largeur tassée. */
+  /** Empreinte allongée dans l'axe (dx, dz) ; `width` est la demi-largeur tassée ; un `berm` négatif adoucit le bord. */
   stamp(x: number, z: number, dx: number, dz: number, length: number, width: number, press: number, berm: number) {
     const id = this.count++ % MEMORY, o = id * STRIDE;
     this.prints.set([x, z, dx, dz, length, width + SIDE, press, berm], o);

@@ -29,14 +29,17 @@ export class Gesture {
   private hold: { t: number; thumb: boolean; swiped: boolean; steady: boolean } | null = null;
   private early: Spin | null = null; private earlyFor = 0;
   private thumbs = 0;
+  /** Pendant un chrono, les flèches ne font que diriger : la figure se demande avec le saut. */
+  plain = false;
+  private adrift = false;     // décollage subi, aucune figure en cours : les flèches dirigent encore
   private spent = false;      // Espace a servi en vol : il ne prépare un saut qu'une fois relâché
   private out: SkiInput = { steer: 0, aim: 0, tuck: false, brake: false, jumpHeld: false, push: false };
 
-  reset() { this.open = this.spent = false; this.spin = this.style = this.hold = this.early = null; this.earlyFor = 0; }
+  reset() { this.open = this.spent = this.adrift = false; this.spin = this.style = this.hold = this.early = null; this.earlyFor = 0; }
 
   /** Commandes du skieur : pendant un grand saut, les flèches ne le dirigent plus. */
   steer(inp: Input): SkiInput {
-    const { out, open } = this;
+    const { out } = this, open = this.open && !this.adrift;
     if (!inp.down('jump')) this.spent = false;
     out.steer = open ? 0 : inp.steer; out.aim = open ? 0 : inp.aim; out.brake = !open && inp.brake; out.push = !open && inp.push;
     out.tuck = inp.tuck; out.jumpHeld = inp.jumpHeld && !this.spent;
@@ -55,22 +58,23 @@ export class Gesture {
     const dir = fresh && (x || y) ? dirOf(x, y) : -1;
 
     if (!sk.airborne) {
-      this.open = false; this.style = this.hold = null;
+      this.open = this.adrift = false; this.style = this.hold = null;
       if (dir >= 0) { this.early = SPIN_DIRS[dir]; this.earlyFor = EARLY; this.turn(dir); }
       else if ((this.earlyFor -= dt) <= 0) this.early = null;
       return;
     }
     this.open ||= sk.airTime + sk.airLeft >= (sk.lifted ? LIFTED : LONG);
     if (!this.open) { this.early = null; return; }
+    this.adrift = (sk.lifted || this.plain) && tricks.spin === null && !inp.down('jump');
     // donnée en virant au bord d'une bosse, elle n'est peut-être pas voulue : seulement si elle passe
-    if (this.early) { if (!sk.lifted && this.fits(this.early, sk, tricks)) this.spin = this.early; this.early = null; }
+    if (this.early) { if (!sk.lifted && !this.plain && this.fits(this.early, sk, tricks)) this.spin = this.early; this.early = null; }
 
     if (inp.tap('jump')) { this.hold = { t: 0, thumb: false, swiped: false, steady: true }; this.spent = true; }
     else if (touched) this.hold = { t: 0, thumb: true, swiped: false, steady: thumb.steady };
     const h = this.hold;
     if (dir >= 0) {
       if (h && !h.thumb) { this.style = STYLE_DIRS[dir]; h.t = HOLD; }
-      else { this.turn(dir); this.ask(SPIN_DIRS[dir], sk, tricks); }
+      else { this.turn(dir); this.ask(SPIN_DIRS[dir], sk, tricks, sk.lifted || this.plain); }
     }
     if (!h) return;
     if (h.thumb && !h.swiped && Math.hypot(thumb.x, thumb.y) > SWIPE) {
@@ -96,8 +100,9 @@ export class Gesture {
   /** Un appui déjà utilisé ne prépare pas de saut avant d'être relâché. */
   swallow() { this.spent = true; }
 
-  /** Trop gourmand, le skieur touche la neige avant la fin ; seul le ras du sol empêche de partir en rotation. */
-  private ask(id: Spin, sk: Skier, tricks: Tricks) {
+  /** Trop gourmand, le skieur touche la neige avant la fin ; seul le ras du sol empêche de partir en rotation. Sur une bosse subie, une flèche ne lance que ce qui passe. */
+  private ask(id: Spin, sk: Skier, tricks: Tricks, mild = false) {
+    if (mild && (this.plain || !this.fits(id, sk, tricks))) return;
     // deux flèches presque ensemble : la rotation à peine entamée devient un cork
     if (sk.airLeft > LATE || this.fits(id, sk, tricks)) this.spin = id;
   }
