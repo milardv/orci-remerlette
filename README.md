@@ -79,6 +79,16 @@ Cerceaux : `src/world/hoops.ts` ; chrono : `src/player/trial.ts` ; fantôme : `s
 
 `src/player/gear.ts` pilote les skis hors des pieds. La déchausse rejoue la chausse à l'envers ; les bruits sont calés sur les instants `CLICK` et `STEP`.
 
+## Secours en motoneige
+
+**Secours en motoneige** au menu, ou une étiquette rouge du plan 3D. On part du front de neige ou d'un chalet de pisteurs (Drouvet 2, Estaris, Muande), en balade libre ou de service : la radio propose alors des interventions, avec le nom de la piste et le numéro de la balise, à accepter ou non.
+
+Commandes : haut/bas pour accélérer et freiner (puis reculer), gauche/droite pour tourner, Espace pour l'avertisseur, E pour agir sur place, F pour demander une intervention, T pour reprendre les skis, R pour revenir à la base, 1 à 3 pour répondre.
+
+Déroulé : rejoindre la personne (la flèche suit les pistes, `src/world/paths.ts`), s'arrêter au-dessus d'elle pour la protéger, choisir le bon matériel puis l'évacuation (traîneau, place arrière, hélicoptère), et la confier en douceur au poste le plus proche : front de neige ou gare de télémix. Huit cas, trois étoiles : bons gestes, arrivée rapide, transport en douceur (ou zone protégée pour l'hélicoptère).
+
+Conduite dans `src/player/sled.ts`, missions dans `src/player/rescue.ts`, affichage dans `src/ui/rescue.ts`. Le modèle suit une motoneige utilitaire à chenille large, sans marque : `blender -b --factory-startup --python-exit-code 1 -P tools/motoneige.py`. C'est un jeu, pas une formation aux premiers secours.
+
 ## Drone
 
 ## Remontées

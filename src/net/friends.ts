@@ -4,11 +4,12 @@ import type { SnowTracks } from '../player/tracks';
 import { Avatar } from '../player/avatar';
 import { decode } from '../player/look';
 import { buildOf, rigOf } from '../player/build';
+import { SledModel, sledParts } from '../player/sled';
 import type { Player } from './party';
 
 /** Couleurs de veste et de repère, dans l'ordre d'arrivée. */
 export const COLORS = ['#ff5a1f', '#22b8ff', '#ffd021', '#8be04a', '#ff5fb3', '#a98bff', '#f4f7fa', '#19c9a3', '#ff9d9d', '#c7a26b'];
-export const ACTIVITY = ['En piste', 'Sur une remontée', 'À pied', 'Aux commandes du drone', 'En l\'air', 'Par terre', 'Au restaurant'];
+export const ACTIVITY = ['En piste', 'Sur une remontée', 'À pied', 'Aux commandes du drone', 'En l\'air', 'Par terre', 'Au restaurant', 'En motoneige de secours'];
 const SKIS = 1, POLES = 2, LOOSE = 4, RIDE = 8, HOOK = 16, PAUSED = 32, WAITING = 64, AWAY = 128;
 const FAST = 128;                 // sur l'octet de la place occupée : ligne accélérée
 const BONES = 16, MOVING = 5, SIZE = 26 + BONES * 6 + MOVING * 6, LATE = 160;   // retard d'affichage (ms)
@@ -115,6 +116,7 @@ export class Friend {
   private snaps: Snap[] = [];
   private offset = Infinity; private heard = 0; private idx = -1;
   private mark = new THREE.Vector3(1e9, 0, 0);
+  private sled: SledModel | null = null; private asked = false; private under = new THREE.Vector3();
 
   constructor(public player: Player, scene: THREE.Scene) {
     this.avatar = new Avatar(decode(player.look), player.look ? undefined : new THREE.Color(COLORS[player.color]));
@@ -184,6 +186,7 @@ export class Friend {
     const far = this.pos.distanceToSquared(focus) > 1500 ** 2;
     root.visible = this.present && !far;
     this.gear.visible = root.visible && !!(c.flags & LOOSE);
+    this.patrol(root.visible && c.activity === 7);
     if (!root.visible) return;
     wear(avatar, this.pieces, a, b, k, this.gear.visible, shift, !!(c.flags & RIDE) && !(c.flags & (HOOK | WAITING)));
     // ses skis marquent aussi la neige
@@ -198,7 +201,15 @@ export class Friend {
     }
   }
 
+  /** Sa motoneige de secours, posée sous lui. */
+  private patrol(on: boolean) {
+    if (on && !this.sled && !this.asked) { this.asked = true; sledParts().then(p => { this.sled = new SledModel(p); this.avatar.root.parent?.add(this.sled.group); }).catch(() => { this.asked = false; }); }
+    const s = this.sled; if (!s) return; s.group.visible = on; if (!on) return;
+    const { root } = this.avatar, step = this.under.distanceTo(root.position); s.group.position.copy(root.position); s.group.quaternion.copy(root.quaternion); if (step < 5) s.roll(step); this.under.copy(root.position); s.flash(true, performance.now() / 1000);
+  }
+
   dispose() {
+    this.sled?.group.removeFromParent();
     this.avatar.root.removeFromParent(); this.gear.removeFromParent();
     this.avatar.dispose();
   }

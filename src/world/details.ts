@@ -54,6 +54,9 @@ export class Details {
     return null;
   }
 
+  /** Un objet posé à moins de `r`. */
+  crowded(x: number, z: number, r: number) { for (const list of this.spots.values()) for (const { elements: e } of list) if (Math.abs(e[12] - x) < r && Math.hypot(e[12] - x, e[14] - z) < r) return true; return false; }
+
   private cell(x: number, z: number) { return Math.floor((x + 6000) / 20) * 1000 + Math.floor((z + 6000) / 20); }
 
   private put(name: string, x: number, z: number, yaw: number, trunk: number) {
@@ -116,6 +119,7 @@ export class Details {
       const top = l.up.pts[l.up.pts.length - 1], f = l.exitDir;
       const at = this.seek(top.x + f.x * ahead + l.right.x * side, top.z + f.z * ahead + l.right.z * side, r);
       if (at) this.put(name, at[0], at[1], Math.atan2(top.x - at[0], top.z - at[1]) + turn, trunk);
+      if (at && name === 'Hut') this.huts.push({ x: at[0], z: at[1], name: `Sommet ${l.data.name}` });
     };
     for (const l of this.lifts) {
       if (l.kind !== 'chair' && l.kind !== 'gondola') continue;
@@ -130,6 +134,8 @@ export class Details {
     }
   }
 
+  /** Chalets de pisteurs : lieu et remontée voisine. */
+  readonly huts: { x: number; z: number; name: string }[] = [];
   private fences: number[] = [];
   /** Un filet barre-t-il la ligne droite de `a` à `b` ? */
   fenced(a: THREE.Vector3, b: THREE.Vector3) {

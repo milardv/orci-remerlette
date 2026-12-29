@@ -1538,3 +1538,75 @@ body:has(> #hello:not(.hidden)) > #menu { visibility: hidden; }
   .touch .hello-tabs button { min-height: 38px; } .touch #hello .link { min-height: 38px; }
   .touch .hello-here button { min-height: 44px; }
 }
+
+/* ---------- secours en motoneige */
+.sos-modes { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.sos-mode { padding: var(--s3) var(--s4); border: 1px solid var(--line); border-radius: var(--r); background: none; text-align: left; cursor: pointer; }
+.sos-mode:hover { background: rgba(255, 255, 255, 0.06); }
+.sos-mode b { display: block; font: 700 21px/1.1 var(--display); }
+.sos-mode small { display: block; margin-top: 4px; color: var(--text-2); font-size: 12.5px; line-height: 1.35; }
+.sos-mode.on { border-color: var(--accent); background: rgba(255, 90, 31, 0.16); }
+.sos-from { margin: var(--s5) 0 var(--s2); font: 700 18px var(--display); color: var(--text-2); }
+.sos-tally { margin: var(--s4) 0 0; font: 600 17px var(--display); color: #ffd021; }
+#rescue-body .hint { margin: var(--s4) 0 0; line-height: 1.45; }
+.sos { position: absolute; z-index: 5; left: 50%; bottom: 64px; width: min(560px, 60vw); padding: var(--s4) var(--s5) var(--s4); overflow: hidden; transform: translateX(-50%); border-radius: 10px; background: rgba(12, 21, 32, 0.9); box-shadow: var(--shadow); pointer-events: auto; animation: sos-in 260ms cubic-bezier(0.2, 0.8, 0.3, 1); }
+@keyframes sos-in { from { opacity: 0; transform: translate(-50%, 14px); } }
+.sos > small { display: inline-flex; align-items: center; gap: 8px; font: 700 16px var(--display); letter-spacing: 0.02em; color: #ffb48f; }
+.sos[data-radio=true] > small::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: #ff4b3e; animation: sos-beat 1s infinite; }
+@keyframes sos-beat { 50% { opacity: 0.25; } }
+.sos[data-tone=good] > small { color: #7fe39b; }
+.sos[data-tone=bad] > small { color: #ffc14d; }
+.sos p { margin: 4px 0 0; font: 600 21px/1.25 var(--display); text-wrap: pretty; }
+.sos-acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+.sos-acts:empty { display: none; }
+.sos-acts button { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 42px; padding: 6px var(--s4); border: 0; border-radius: 6px; background: rgba(255, 255, 255, 0.13); font: 700 18px/1.1 var(--display); cursor: pointer; }
+.sos-acts button:hover, .sos-acts button.on { background: rgba(255, 255, 255, 0.26); }
+.sos-acts button.go { background: var(--accent); color: #160a04; }
+.sos-acts button.go kbd { border-color: rgba(22, 10, 4, 0.4); }
+.sos > i { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, 0.12); }
+.sos > i u { display: block; height: 100%; background: var(--accent); transform-origin: left; }
+.sos-task { position: absolute; top: calc(var(--s5) + 62px); left: var(--s5); display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: var(--s3); width: 300px; padding: var(--s3) var(--s4); border-radius: var(--r); background: var(--ink-80); box-shadow: var(--shadow); }
+.sos-task .way { width: 32px; height: 32px; fill: var(--accent); }
+.sos-task b { display: block; font: 700 21px/1.1 var(--display); }
+.sos-task small { display: block; margin-top: 2px; color: var(--text-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sos-task p { grid-column: 1 / -1; display: grid; grid-template-columns: 58px 1fr; align-items: center; margin: 9px 0 0; font-size: 12.5px; color: var(--text-2); }
+.sos-task i { height: 6px; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, 0.16); }
+.sos-task u { display: block; height: 100%; border-radius: 3px; background: #4fd07a; }
+.sos-task.low u { background: #ff5b45; }
+.sos-end { position: absolute; z-index: 5; left: 50%; top: 13%; min-width: 380px; padding: var(--s4) var(--s6) var(--s4); transform: translateX(-50%); border-radius: 10px; background: rgba(12, 21, 32, 0.9); box-shadow: var(--shadow); text-align: center; animation: sos-in 260ms cubic-bezier(0.2, 0.8, 0.3, 1); }
+.sos-end small { color: #7fe39b; font-size: 14px; font-weight: 600; }
+.sos-end > b { display: block; font: 800 34px/1.05 var(--display); }
+.sos-end > span { color: var(--text-2); font-size: 14px; }
+.sos-end ul { display: flex; justify-content: center; gap: var(--s5); margin: var(--s3) 0 0; padding: 0; list-style: none; }
+.sos-end li { display: grid; justify-items: center; gap: 3px; font-size: 13px; color: var(--text-2); }
+.sos-end li.on { color: var(--text); }
+.sos-end .star { width: 34px; height: 34px; }
+.sos-blink { position: absolute; inset: 0; background: #060c14; opacity: 0; pointer-events: none; }
+.sos-blink.on { animation: sos-blink 520ms ease-out; }
+@keyframes sos-blink { 0%, 35% { opacity: 1; } }
+#hud.sledding :is(.quest, .trial, #energy, .goggles, #speedfx, #vmax, #dist) { display: none; }
+#hud.sledding:has(> .sos:not(.hidden)) :is(.prompt, .toast) { opacity: 0; }
+#hud.sledding:has(> .sos-end:not(.hidden)) .toast { opacity: 0; }
+.tag.aid b { padding: 1px 9px 2px; border-radius: 4px; background: #c3271c; color: #fff; }
+.tag.aid b::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 6px; background: linear-gradient(#fff, #fff) center / 100% 34% no-repeat, linear-gradient(#fff, #fff) center / 34% 100% no-repeat; }
+button.tag.aid:hover b { background: #e2392c; } button.tag.aid:hover small { display: block; }
+.touch .sos-mode { padding: var(--s2) var(--s3); }
+.touch .sos-from { margin: var(--s3) 0 0; }
+.touch .sos { bottom: calc(var(--b) + 4px); left: calc(50% - 40px); width: min(430px, 50vw); padding: 9px 14px 12px; }
+.touch .sos > small { font-size: 13.5px; }
+.touch .sos p { font-size: 16px; line-height: 1.2; }
+.touch .sos-acts { margin-top: 8px; gap: 6px; }
+.touch .sos-acts button { min-height: 44px; padding: 4px 10px; font-size: 16px; }
+.touch .sos-task { top: calc(var(--t) + 60px); left: var(--l); width: 236px; column-gap: 9px; padding: 7px 10px; }
+.touch .sos-task .way { width: 24px; height: 24px; }
+.touch .sos-task b { font-size: 17px; }
+.touch .sos-task small { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.touch .sos-task > div { min-width: 0; }
+.touch .sos-task p { margin-top: 5px; font-size: 11.5px; }
+.touch .sos-end { top: calc(var(--t) + 4px); min-width: 300px; padding: 9px 18px; }
+.touch .sos-end > b { font-size: 24px; }
+.touch .sos-end ul { margin-top: 6px; gap: var(--s4); }
+.touch .sos-end .star { width: 24px; height: 24px; }
+.touch .sos-end li { font-size: 11.5px; }
+.touch #hud:has(> .sos:not(.hidden)) > .speedo { display: none; }
+@media (prefers-reduced-motion: reduce) { .sos, .sos-end { animation: none; } .sos[data-radio=true] > small::before { animation: none; } }

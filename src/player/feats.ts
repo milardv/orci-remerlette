@@ -6,7 +6,7 @@ export interface Feat { id: string; group: string; title: string; note: string; 
 
 const stat = (id: string, group: string, key: keyof Stats, goal: number, title: string, note: string, unit = '', line: string = key): Feat => ({ id, group, title, note, goal, unit, line, value: s => s.stats[key] });
 
-export const GROUPS = ['Histoire', 'Chrono', 'Vitesse', 'Figures', 'Gamelles', 'Domaine', 'Avec des potes', 'Remontées', 'Pistes'];
+export const GROUPS = ['Histoire', 'Chrono', 'Vitesse', 'Figures', 'Gamelles', 'Domaine', 'Secours', 'Avec des potes', 'Remontées', 'Pistes'];
 
 /** Tous les succès du jeu : ceux écrits ici, puis un par remontée et un par piste. */
 export function feats(lifts: { name: string; label: string }[], runs: string[]): Feat[] {
@@ -83,6 +83,11 @@ export function feats(lifts: { name: string; label: string }[], runs: string[]):
     stat('m60', 'Domaine', 'time', 3600, 'Forfait rentabilisé', 'Skie pendant une heure', 's'),
     { id: 'lifts', group: 'Domaine', title: 'Tout le réseau', note: 'Prends chaque remontée', goal: lifts.length, value: s => lifts.filter(l => s.lifts[l.name]).length },
     { id: 'runs', group: 'Domaine', title: 'Tout le plan des pistes', note: 'Skie chaque piste', goal: runs.length, value: s => runs.filter(r => s.runs[r]).length },
+
+    stat('se1', 'Secours', 'rescues', 1, 'Première intervention', 'Secours une personne en motoneige'),
+    stat('se10', 'Secours', 'rescues', 10, 'Pisteur-secouriste', 'Secours 10 personnes en motoneige'),
+    stat('se30', 'Secours', 'rescues', 30, 'Ange gardien du domaine', 'Secours 30 personnes en motoneige'),
+    stat('sc5', 'Secours', 'clean', 5, 'Sang-froid', 'Réussis 5 interventions sans faute'),
 
     stat('y1', 'Avec des potes', 'mates', 1, 'On est deux', 'Skie avec un pote'),
     stat('y4', 'Avec des potes', 'mates', 4, 'La bande', 'Skie à cinq'),

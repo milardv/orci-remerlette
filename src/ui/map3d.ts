@@ -10,12 +10,12 @@ import { TOUCH } from './touch';
 const RELIEF = 1.3;                       // relief légèrement accentué, comme sur un plan peint
 const { clamp, lerp } = THREE.MathUtils;
 
-export type Destination = { lift: LiftRuntime } | { restaurant: true } | { jump: true } | { line: true } | { serre: true } | { friend: Friend } | { run: Piste } | { spot: Spot };
+export type Destination = { lift: LiftRuntime } | { restaurant: true } | { jump: true } | { line: true } | { serre: true } | { base: number } | { friend: Friend } | { run: Piste } | { spot: Spot };
 /** Point choisi sur la neige, et la piste qui y passe. */
 export interface Spot { x: number; z: number; run: Piste | null; }
 /** Fiche d'un point du plan, avec ses boutons, le principal d'abord. */
 export interface Guide { name: string; sub: string; more?: HTMLElement; go: [string, () => void][]; }
-interface Label { el: HTMLElement; at: THREE.Vector3; rank: number; go?: Destination; w: number; h: number; hidden: boolean; far: number; drift?: [number, number]; shut?: boolean; }
+interface Label { el: HTMLElement; at: THREE.Vector3; rank: number; go?: Destination; w: number; h: number; hidden: boolean; far: number; low?: boolean; drift?: [number, number]; shut?: boolean; }
 
 /** Carte du domaine en relief, plein écran : glisser pour se déplacer, clic droit pour tourner, molette pour zoomer. */
 export class Map3D {
@@ -131,6 +131,11 @@ export class Map3D {
     this.bind();
   }
 
+  private hurt?: Label;
+  /** Bases de la motoneige de secours. */
+  patrol(bases: { name: string; x: number; z: number }[]) { bases.forEach((b, i) => { this.label('aid', b.name.replace('Sommet ', 'Secours '), 'Partir en motoneige', new THREE.Vector3(b.x, this.y(b.x, b.z) + 24, b.z), 2, { base: i }, 16000); this.labels[this.labels.length - 1].low = true; }); this.hurt = this.label('me aid', '', '', new THREE.Vector3(), -2, undefined, 0); }
+  /** Intervention en cours. */
+  aid(at: THREE.Vector3 | null, title: string) { const l = this.hurt; if (!l) return; l.far = at ? 60000 : 0; l.w = 0; if (at) { l.at.set(at.x, this.y(at.x, at.z) + 30, at.z); l.el.querySelector('b')!.textContent = title; } }
   private serre?: Label;
   /** Ce qu'il reste à faire pour ouvrir Serre-Eyraud, vide une fois ouverte. */
   lock(text: string) { const e = this.serre?.el; if (!e) return; e.classList.toggle('locked', !!text); e.querySelector('small')!.textContent = text || 'Station voisine, 1 995 m'; this.serre!.w = 0; }
@@ -526,7 +531,7 @@ export class Map3D {
       if (!l.w) { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; }
       const d = eye.distanceTo(l.at), p = this.v.copy(l.at); if (l.drift) { p.x += l.drift[0] * d; p.y += l.drift[1] * d; } p.project(this.camera);
       if (check) l.hidden = !this.clear(l.at, eye);
-      const x = (p.x + 1) / 2 * width, y = (1 - p.y) / 2 * height, below = l === this.meLabel;
+      const x = (p.x + 1) / 2 * width, y = (1 - p.y) / 2 * height, below = l === this.meLabel || !!l.low;
       const box = below ? [x - l.w / 2 - 4, y, x + l.w / 2 + 4, y + l.h + 4] : [x - l.w / 2 - 4, y - l.h - 4, x + l.w / 2 + 4, y];
       const show = !l.shut && d < l.far && !(l.hidden && l.rank > 0) && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05 && Math.abs(p.z) <= 1
         && !taken.some(t => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1]);

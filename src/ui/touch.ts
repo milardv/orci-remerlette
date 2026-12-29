@@ -2,7 +2,7 @@ import type { Input } from '../input';
 import { settings, onSettings, type Action } from '../settings';
 
 export const TOUCH = matchMedia('(pointer: coarse)').matches;
-export type PadMode = 'ski' | 'air' | 'wait' | 'chair' | 'tow' | 'drone' | 'walk';
+export type PadMode = 'ski' | 'air' | 'wait' | 'chair' | 'tow' | 'drone' | 'walk' | 'sled';
 
 const svg = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const ICON: Record<string, string> = {
@@ -15,6 +15,7 @@ const ICON: Record<string, string> = {
   up: svg('<path d="m6 13 6-6 6 6M6 19l6-6 6 6"/>'),
   drone: svg('<path d="M8 10h8v4H8zM8 10 5 7M16 10l3-3M8 14l-3 3M16 14l3 3"/><circle cx="4.5" cy="6.5" r="2"/><circle cx="19.5" cy="6.5" r="2"/><circle cx="4.5" cy="17.5" r="2"/><circle cx="19.5" cy="17.5" r="2"/>'),
   camera: svg('<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/>'),
+  horn: svg('<path d="M4 10v5h4l8 4V6l-8 4zM19 9.500a4 4 0 0 1 0 6"/>'),
   pause: svg('<path d="M8 5v14M16 5v14"/>'),
   chat: svg('<path d="M4 5h16v11H11l-5 4v-4H4z"/>'),
   meal: svg('<path d="M7 3v7a2.5 2.5 0 0 0 5 0V3M9.5 3v18M17 21v-8h-2V7c0-2 1-4 3-4v18z"/>'),
@@ -38,13 +39,16 @@ const BUTTONS: Spec[] = [
   { action: 'tuck', icon: 'tuck', label: 'Descendre', modes: ['drone'], x: 62, y: 62, size: 78 },
   { action: 'fast', icon: 'fast', label: 'Vite', modes: ['drone'], x: 154, y: 62, size: 72 },
   { action: 'drone', icon: 'drone', label: 'Ranger', modes: ['drone'], x: 154, y: 148, size: 66 },
+  { action: 'forward', icon: 'fast', label: 'Gaz', modes: ['sled'], x: 72, y: 76, size: 100 },
+  { action: 'brake', icon: 'brake', label: 'Frein', modes: ['sled'], x: 176, y: 58, size: 78 },
+  { action: 'jump', icon: 'horn', label: 'Klaxon', modes: ['sled'], x: 158, y: 146 },
   { action: 'jump', icon: 'beer', label: 'Boire', modes: ['walk'], x: 72, y: 76, size: 90 },
 ];
 const TOOLS: Omit<Spec, 'x' | 'y'>[] = [
-  { action: 'chat', icon: 'chat', label: 'Discuter', modes: ['ski', 'air', 'wait', 'chair', 'tow', 'drone', 'walk'] },
+  { action: 'chat', icon: 'chat', label: 'Discuter', modes: ['ski', 'air', 'wait', 'chair', 'tow', 'drone', 'walk', 'sled'] },
   { action: 'drone', icon: 'drone', label: 'Drone', modes: ['ski'] },
-  { action: 'camera', icon: 'camera', label: 'Caméra', modes: ['ski', 'air', 'wait', 'chair', 'tow', 'drone', 'walk'] },
-  { action: 'Escape', icon: 'pause', label: 'Pause', modes: ['ski', 'air', 'wait', 'chair', 'tow', 'drone', 'walk'] },
+  { action: 'camera', icon: 'camera', label: 'Caméra', modes: ['ski', 'air', 'wait', 'chair', 'tow', 'drone', 'walk', 'sled'] },
+  { action: 'Escape', icon: 'pause', label: 'Pause', modes: ['ski', 'air', 'wait', 'chair', 'tow', 'drone', 'walk', 'sled'] },
 ];
 
 /** Commandes au pouce : manche flottant à gauche, boutons selon la situation à droite, regard en glissant. */

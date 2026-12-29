@@ -38,6 +38,7 @@
       <nav class="menu-nav">
         <button data-action="story" class="primary">Histoire</button>
         <button data-action="play">Mode libre</button>
+        <button data-action="rescue">Secours en motoneige</button>
         <button data-action="party">Avec des potes</button>
         <button data-action="race" class="race-open" hidden>Faire une course</button>
         <button data-action="profile">Mon skieur</button>
@@ -66,6 +67,11 @@
       <div id="free-sky"></div>
       <div id="starts" class="starts"></div>
     </div>
+    <div class="menu-panel hidden" id="panel-rescue">
+      <h2>Secours en motoneige</h2>
+      <p class="lead">Rejoins les blessés et les égarés du domaine, soigne-les et ramène-les au poste le plus proche.</p>
+      <div id="rescue-body"></div>
+    </div>
     <div class="menu-panel hidden" id="panel-credits">
       <h2>Sources</h2>
       <p id="sources"></p>
@@ -81,6 +87,10 @@
     <div id="speedfx" class="speedfx"></div>
     <div id="piste" class="piste"><i></i><div><b>—</b><small></small></div></div>
     <div id="quest" class="quest hidden"><span id="quest-stars" class="stars"></span><div><b id="quest-text"></b><small id="quest-sub"></small></div><i><u id="quest-fill"></u></i></div>
+    <div id="sos-task" class="sos-task hidden"><svg class="way" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 19-8-5-8 5z"/></svg><div><b id="sos-title"></b><small id="sos-sub"></small></div><p><span id="sos-gauge"></span><i><u id="sos-fill"></u></i></p></div>
+    <div id="sos" class="sos hidden" role="dialog" aria-live="polite"><small id="sos-from"></small><p id="sos-text"></p><div id="sos-acts" class="sos-acts"></div><i id="sos-left"><u></u></i></div>
+    <div id="sos-end" class="sos-end hidden" role="status"></div>
+    <div id="sos-blink" class="sos-blink" aria-hidden="true"></div>
     <div id="trial" class="trial hidden"><span id="trial-gem"></span><div><b id="trial-time"></b><span id="trial-hoops"></span></div><small id="trial-note"></small><i><u id="trial-fill"></u></i><button type="button">Recommencer <kbd class="by-mouse">R</kbd></button></div>
     <div id="tipsy" class="tipsy hidden"><b>Ivre</b><span></span></div>
     <div id="gust" class="gust" aria-hidden="true"><svg viewBox="0 0 120 48"><path d="M6 24h84M74 8l18 16-18 16M96 8l18 16-18 16"/></svg><b>Vent</b></div>

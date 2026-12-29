@@ -5,7 +5,7 @@ const FILES = ['wind', 'chairlift', 'pylon', 'draglift', 'resort', 'alpine', 'cl
   'ski-glide', 'ski-carve', 'ski-scrape', 'ski-powder', 'ski-chatter', 'bite-1', 'bite-2', 'bite-3', 'pole-1', 'pole-2', 'pole-3',
   'ski-stop', 'land-soft', 'land-hard', 'ski-pop', 'ski-step-1', 'ski-step-2', 'swing',
   'ski-drop', 'ski-in', 'ski-out', 'ski-lift', 'ski-plant', 'boot-snow', 'ski-grab', 'cheer', 'tow-grab', 'tow-release', 'bar-down', 'bar-up',
-  'fall-hit-1', 'fall-hit-2', 'fall-hit-3', 'fall-ski', 'fall-slide', 'fall-deep', 'fall-oof'];
+  'fall-hit-1', 'fall-hit-2', 'fall-hit-3', 'fall-ski', 'fall-slide', 'fall-deep', 'fall-oof', 'sled-idle', 'sled-run', 'radio'];
 /** Bruits répétés : plusieurs prises, jamais la même deux fois de suite. */
 const TAKES: Record<string, string[]> = { bite: ['bite-1', 'bite-2', 'bite-3'], pole: ['pole-1', 'pole-2', 'pole-3'], step: ['ski-step-1', 'ski-step-2'], slam: ['fall-hit-1', 'fall-hit-2'] };
 const SKIS = ['ski-glide', 'ski-carve', 'ski-scrape', 'ski-powder', 'ski-chatter'];
@@ -45,7 +45,7 @@ export class Audio {
         this.starts.set(f, this.attack(b)); this.buf.set(f, b);
       } catch { /* son absent */ }
     }));
-    for (const f of [...SKIS, 'wind', 'chairlift', 'draglift', 'resort', 'alpine', 'menu', 'fall-slide']) this.loop(f);
+    for (const f of [...SKIS, 'wind', 'chairlift', 'draglift', 'resort', 'alpine', 'menu', 'fall-slide', 'sled-idle', 'sled-run']) this.loop(f);
     this.make('slide', 6, (d, rate) => {
       // grondement : bruit très grave, parcouru de craquements
       let low = 0, deep = 0, crack = 0;
@@ -169,6 +169,17 @@ export class Audio {
       o.frequency.setValueAtTime(2350 * m, t); o.frequency.exponentialRampToValueAtTime(3150 * m, t + 0.045); o.frequency.setValueAtTime(3150 * m, t + 0.1); o.frequency.exponentialRampToValueAtTime(2050 * m, t + 0.24);
       g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * k * vol, t + 0.02); g.gain.setValueAtTime(v * k * vol, t + 0.13); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
       o.connect(g); g.connect(p); p.connect(this.buses.sfx); o.start(t); o.stop(t + 0.28);
+    }
+  }
+  /** Avertisseur de la motoneige : deux notes. */
+  horn() { for (const [at, f] of [[0, 440], [0.17, 587]]) { this.tone(at, f, 0.24, 0.1, 'square'); this.tone(at, f * 1.5, 0.22, 0.05, 'square'); } }
+  /** Sifflet de détresse au loin, roulé par la bille. */
+  pipe(vol: number, pan: number) {
+    const c = this.ctx; if (!c) return;
+    for (const at of [0, 0.42, 0.84]) {
+      const t = c.currentTime + at, o = c.createOscillator(), roll = c.createOscillator(), deep = c.createGain(), g = c.createGain(), p = c.createStereoPanner(); p.pan.value = pan; o.type = 'triangle'; o.frequency.value = 2780; roll.frequency.value = 38; deep.gain.value = 190;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.32 * vol, t + 0.03); g.gain.setValueAtTime(0.32 * vol, t + 0.22); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+      roll.connect(deep); deep.connect(o.frequency); o.connect(g); g.connect(p); p.connect(this.buses.sfx); o.start(t); roll.start(t); o.stop(t + 0.34); roll.stop(t + 0.34);
     }
   }
   /** Craquement de la plaque qui se détache. */

@@ -141,6 +141,8 @@ export class Queues {
   private used(l: LiftRuntime, i: number) { return this.lifts.rides(l, i) > 0 || this.lifts.held(l, i) || (this.mine?.lift === l && this.mine.idx === i); }
   /** Avancement du groupe qui prendra ce véhicule (m avant l'embarquement). */
   progress(l: LiftRuntime, idx: number) { return this.lanes.get(l)!.rows.get(idx)?.s ?? this.target(l, idx); }
+  /** Arrivée directement à son rang, sans remonter la file depuis le bout. */
+  join(l: LiftRuntime, idx: number) { const { rows } = this.lanes.get(l)!; if (rows.size) rows.set(idx, { s: this.target(l, idx), born: -9 }); return this.progress(l, idx); }
   private target(l: LiftRuntime, idx: number) { const lane = this.lanes.get(l)!; return this.eta(l, idx) < lane.go ? 0 : lane.gate + 0.9 + this.ahead(l, idx) * STEP; }
   /** Groupe envoyé directement aux bornes. */
   hurry(l: LiftRuntime, idx: number) { const lane = this.lanes.get(l)!; lane.rows.clear(); lane.rows.set(idx, { s: lane.gate + 0.9, born: -9 }); }

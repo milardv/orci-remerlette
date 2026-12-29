@@ -93,7 +93,7 @@ const paint = (g: THREE.BufferGeometry, hex: number) => {
 };
 
 /** Hélicoptère de tournage : verrière, patins, boule de caméra et rotor. */
-class Chopper {
+export class Chopper {
   readonly group = new THREE.Group();
   private rotor = new THREE.Group(); private tail = new THREE.Group(); private lamp: THREE.Mesh;
   readonly at = new THREE.Vector3(); private was = new THREE.Vector3(); private yaw = 0; private bank = new THREE.Vector2(); private time = 0;
