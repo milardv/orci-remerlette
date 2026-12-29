@@ -7,6 +7,7 @@ const REACH = 7;             // tuiles tenues à jour autour du joueur ; la 16e 
 const BATCH = 2048;
 const STRIDE = 8;            // x, z, dx, dz, demi-longueur, demi-largeur, tassement, bourrelet
 const MEMORY = 60000;        // empreintes gardées pour la session
+const SIDE = 0.55;           // largeur dessinée de chaque côté de l'empreinte (m)
 
 /** Neige tassée par les skis : texture qui suit le joueur, redessinée depuis l'historique quand on revient. */
 export class SnowTracks {
@@ -43,11 +44,11 @@ export class SnowTracks {
       // au centre la neige est tassée, sur les côtés elle est repoussée en bourrelet
       fragmentShader: `varying vec2 vQ; varying vec4 vS;
         void main() {
-          float across = max(0.0, abs(vQ.x) * vS.y - (vS.y - 0.16));
+          float across = max(0.0, abs(vQ.x) * vS.y - (vS.y - ${SIDE}));
           float ends = 1.0 - smoothstep(0.82, 1.0, abs(vQ.y));
           float press = 1.0 - smoothstep(0.0, 0.055, across);
           float berm = smoothstep(0.02, 0.07, across) * (1.0 - smoothstep(0.08, 0.16, across));
-          gl_FragColor = vec4(vS.z * press * ends, vS.w * berm * ends, 0.0, 1.0);
+          gl_FragColor = vec4(vS.z * press * ends, vS.w * berm * ends, vS.z * (1.0 - smoothstep(0.0, 0.5, across)) * step(${SIDE + 0.045}, vS.y) * ends, 1.0);
         }`,
     });
     this.clearMat = new THREE.ShaderMaterial({ ...common, blending: THREE.NoBlending, fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }' });
@@ -59,8 +60,8 @@ export class SnowTracks {
   /** Empreinte allongée dans l'axe (dx, dz) ; `width` est la demi-largeur tassée. */
   stamp(x: number, z: number, dx: number, dz: number, length: number, width: number, press: number, berm: number) {
     const id = this.count++ % MEMORY, o = id * STRIDE;
-    this.prints.set([x, z, dx, dz, length, width + 0.16, press, berm], o);
-    const r = length + 0.2;
+    this.prints.set([x, z, dx, dz, length, width + SIDE, press, berm], o);
+    const r = length + 0.6;
     for (let tz = Math.floor((z - r) / TILE); tz <= Math.floor((z + r) / TILE); tz++) for (let tx = Math.floor((x - r) / TILE); tx <= Math.floor((x + r) / TILE); tx++) {
       const key = `${tx},${tz}`;
       const list = this.tiles.get(key);

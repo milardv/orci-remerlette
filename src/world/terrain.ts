@@ -119,7 +119,7 @@ const RELIEF = /* glsl */`          // micro-relief de la neige, s'estompe au lo
           if (close > 0.0) {
             // écarts d'un texel exactement, sinon le pas du filtrage matériel dessine une trame
             vec2 one = vec2(1.0, 0.0), w = one * exp2(ceil(lod));
-            vec2 track = trackAt(vWP.xz, vec2(0.0));
+            vec3 track = trackAt(vWP.xz, vec2(0.0));
             float l0 = snowLayer(lump, track, cover, keep);
             vec2 grad = vec2(snowLayer(lumpAt(vWP.xz, w.xy, lod), track, cover, keep), snowLayer(lumpAt(vWP.xz, w.yx, lod), track, cover, keep)) - l0;
             grad /= 0.1 * w.x;
@@ -142,11 +142,11 @@ const RELIEF_LIGHT = /* glsl */`          // une lecture par échelle : pentes c
           vec4 cover = texture(uSnowMap, tuv);
           float edge = pisteEdge(cover), close = 1.0 - smoothstep(160.0, 420.0, dist), keep = snowKeep(gSp), pressed = 0.0;
           if (close > 0.0) {
-            float rolled = 1.0 - smoothstep(-1.0, 1.5, edge), k = keep * cover.b, band = bumpBand(edge) * (0.45 + 0.75 * cover.r) * k;
-            vec2 grad = (steep.rg / 12.0 * (mix(0.035 + 0.19 * cover.r, 0.13 * smoothstep(0.58, 0.9, cover.r), rolled) * k + 0.2 * band)
-              + steep.ba / 1.2 * (mix(0.05, 0.02, rolled) * k + 0.1 * band)) / 0.1;
+            float rolled = rolledAt(edge), k = keep * cover.b, band = bumpBand(edge) * (0.45 + 0.75 * cover.r) * k;
+            vec2 grad = (steep.rg / 12.0 * (mix((0.035 + 0.19 * cover.r) * uDepth.x, 0.13 * smoothstep(0.58, 0.9, cover.r), rolled) * k + 0.2 * band)
+              + steep.ba / 1.2 * (mix(0.05 * uDepth.x, 0.02, rolled) * k + 0.1 * band)) / 0.1;
             if (dist < 60.0) {
-              vec2 track = trackAt(vWP.xz, vec2(0.0));
+              vec3 track = trackAt(vWP.xz, vec2(0.0));
               float l0 = snowLayer(lump, track, cover, keep);
               grad += (vec2(snowLayer(lump, trackAt(vWP.xz, vec2(1.0, 0.0)), cover, keep), snowLayer(lump, trackAt(vWP.xz, vec2(0.0, 1.0)), cover, keep)) - l0) / 0.05;
               pressed = track.r;
@@ -201,7 +201,7 @@ export class Terrain {
       uHeight: { value: heightTex }, uN: { value: hf.n }, uCell: { value: hf.cell }, uHalf: { value: hf.half },
       uSplat: { value: L.tex.splat }, uLight: L.light, uNormalT: { value: L.tex.normal }, uOrtho: { value: L.tex.ortho },
       uSkirt: { value: 40 }, uSunVis: { value: 1 }, uTime: { value: 0 }, uSunDir: { value: new THREE.Vector3(...L.world.sun) },
-      uGlow: { value: new THREE.Vector3() }, uFresh: { value: 0 },
+      uGlow: { value: new THREE.Vector3() },
       uTint: { value: [...DIFF_COLOR, '#f4f7fa'].map(c => new THREE.Color(c)) },
       ...snow.uniforms,
     };
@@ -255,11 +255,13 @@ void main() {`)
           vec2 away = abs(xz - uTrackC);
           float raised = 1.0 - smoothstep(36.0, 49.0, max(away.x, away.y));
           vec4 ground = textureLod(uSplat, uvs, 0.0);
-          hgt += raised * snowLayer(lumpAt(xz, vec2(0.0), 0.0), trackAt(xz, vec2(0.0)), textureLod(uSnowMap, uvs, 0.0), snowKeep(ground));
+          vec4 laid = textureLod(uSnowMap, uvs, 0.0);
+          hgt += uDepth.y * bedAt(laid) + raised * snowLayer(lumpAt(xz, vec2(0.0), 0.0), trackAt(xz, vec2(0.0)), laid, snowKeep(ground));
           vec3 transformed = vec3(xz.x, hgt, xz.y);
           vWP = transformed;` : `
           vec2 g = clamp(position.xz + aChunk, vec2(0.0), vec2(uN - 1.0));
           float hgt = texelFetch(uHeight, ivec2(g), 0).r;
+          if (uDepth.y > 0.0) hgt += uDepth.y * bedAt(textureLod(uSnowMap, g / (uN - 1.0), 0.0));
           vec3 transformed = vec3(-uHalf + g.x * uCell, hgt - position.y * uSkirt, -uHalf + g.y * uCell);
           vWP = transformed;`);
       sh.fragmentShader = sh.fragmentShader
@@ -268,7 +270,7 @@ ${NOISE_GLSL}
 ${SNOW_GLSL}
 ${LAYER_GLSL}
 ${FLOW_GLSL}
-uniform vec3 uGlow; uniform vec3 uTint[6]; uniform float uFresh;
+uniform vec3 uGlow; uniform vec3 uTint[6];
 uniform sampler2D uSnowNormal, uHeight, uLumpS; uniform float uCell;
 uniform vec4 uMarkers;
 // pente lissée du relief, pour les bosses absentes de la texture de normales
@@ -354,7 +356,7 @@ ${relief}
           }
           // peu de neige : herbe et cailloux affleurent hors piste, plaques dures et lisses sur piste
           float groomed = 1.0 - smoothstep(-1.0, 1.5, edge);
-          float amount = cover.r + 0.5 * fresh + (lump.g - 0.5) * 0.22;
+          float amount = cover.r + 0.5 * fresh + uDepth.y * bedAt(cover) + (lump.g - 0.5) * 0.22;
           float bare = (1.0 - smoothstep(0.03, 0.2, amount)) * (1.0 - groomed) * keep * cover.b * 0.6;
           vec4 blades = bare > 0.0 ? textureLod(uLump, vWP.xz / 7.3, lod + 2.8) : vec4(0.0);
           float tuft = smoothstep(0.7 - 0.3 * bare, 0.8 - 0.26 * bare, 0.3 * lump.a + 0.3 * lump.b + 0.4 * blades.a) * bare;

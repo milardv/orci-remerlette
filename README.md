@@ -59,7 +59,8 @@ Paliers, temps à battre et suivi des descentes : `src/player/story.ts` ; écran
 ## Météo et heure
 
 - **Histoire** : le ciel suit la vraie météo de la station. `src/world/meteo.ts` lit Open-Meteo (CC BY 4.0, sans clé) à 1 850, 2 250 et 2 650 m, garde le relevé 20 minutes et retombe sur le dernier connu, puis sur un grand soleil, sans connexion. L'heure est celle de Paris, ramenée entre 9 h 15 et 16 h.
-- **Libre** : neuf ciels (dont la vraie météo), l'heure de 6 h à 22 h et la poudreuse partout, depuis le menu Mode libre, Options > Météo ou la pause.
+- **Libre** : neuf ciels (dont la vraie météo), l'heure de 6 h à 22 h et la poudreuse, depuis le menu Mode libre, Options > Météo ou la pause.
+- **Poudreuse** : 30 cm hors piste par défaut, réglable de 0 à 150 cm en mode libre, et en option sur les pistes aussi. Au-delà de 30 cm, la neige s'accumule sur le relief (`heap` dans `src/world/snow.ts`) : on s'y enfonce, elle freine, et elle recouvre les petits rochers. Les gares, les modules et les abords des bâtiments restent dégagés.
 - **Rendu** : `src/world/ambience.ts` compose lumière, brouillard par altitude, bancs de brume, mer de nuages, flocons et pluie ; `src/world/shade.ts` recalcule les ombres portées des montagnes quand l'heure change, un carreau par image. La neige fraîche recouvre le damage et freine.
 
 ## Contre la montre
@@ -86,6 +87,8 @@ Cerceaux : `src/world/hoops.ts` ; chrono : `src/player/trial.ts` ; fantôme : `s
 Commandes : haut/bas pour accélérer et freiner (puis reculer), gauche/droite pour tourner, Espace pour l'avertisseur, E pour agir sur place, F pour demander une intervention, T pour reprendre les skis, R pour revenir à la base, 1 à 3 pour répondre.
 
 Déroulé : rejoindre la personne (la flèche suit les pistes, `src/world/paths.ts`), s'arrêter au-dessus d'elle pour la protéger, choisir le bon matériel puis l'évacuation (traîneau, place arrière, hélicoptère), et la confier en douceur au poste le plus proche : front de neige ou gare de télémix. Huit cas, trois étoiles : bons gestes, arrivée rapide, transport en douceur (ou zone protégée pour l'hélicoptère).
+
+Vitesses de pointe à plat sur neige damée : environ 125 km/h seule, 100 avec le traîneau vide, 85 avec un blessé. Le bruit du moteur (trois cylindres quatre temps) est calculé dans `src/audio.ts`.
 
 Conduite dans `src/player/sled.ts`, missions dans `src/player/rescue.ts`, affichage dans `src/ui/rescue.ts`. Le modèle suit une motoneige utilitaire à chenille large, sans marque : `blender -b --factory-startup --python-exit-code 1 -P tools/motoneige.py`. C'est un jeu, pas une formation aux premiers secours.
 

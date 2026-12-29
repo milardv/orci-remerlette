@@ -14,6 +14,7 @@ export interface SkiEnv {
   /** Réception préparée : tolérance multipliée. */
   soft?(x: number, z: number): number;
   deep?(x: number, z: number): number;             // neige profonde qui retient, 0..1
+  loose?(): number;                              // épaisseur de la poudreuse (m)
   slick?(x: number, z: number): number;          // plaque de glace, 0..1
   groomed(x: number, z: number): number;           // 0 hors piste (poudreuse) .. 1 damé
   obstacle(p: THREE.Vector3, r: number): THREE.Vector3 | null; // normale de sortie si collision
@@ -285,7 +286,7 @@ export class Skier {
     let mu = 0.038 + rig.glide + 0.0006 * speed + (skidding ? 0.25 * rig.brake : 0) + ae * 0.012;
     // poudreuse : on s'enfonce à basse vitesse, on flotte en prenant de la vitesse
     mu *= 1 - 0.55 * slick;
-    mu += rig.float * this.powder * (0.03 + 0.09 * Math.max(0, 1 - speed / 15));
+    const loose = this.env.loose?.() ?? 0.3; mu += rig.float * this.powder * (0.03 * (0.7 + loose) + 0.09 * (0.85 + 0.5 * loose) * Math.max(0, 1 - speed / 15));
     if (Math.abs(vs) > 0.05) a.addScaledVector(s, -Math.sign(vs) * mu * N);
     else if (a.dot(s) * a.dot(s) < (0.06 * N) ** 2) a.addScaledVector(s, -a.dot(s));   // adhérence statique
     const thick = this.env.deep?.(p.x, p.z) ?? 0; if (thick > 0) a.addScaledVector(v, -DEEP * rig.float * thick * speed);

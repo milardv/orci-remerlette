@@ -73,7 +73,7 @@ import { Demo } from './ui/demo';
 import { TOUCH, UPRIGHT, stayFull, TouchPad, type PadMode } from './ui/touch';
 import { installable } from './ui/install';
 import { Updates } from './ui/update';
-import { COLORS, pack, type Local } from './net/friends';
+import { COLORS, onHeap, pack, type Local } from './net/friends';
 import { put } from './ui/dom';
 import { PisteMap, type Access } from './ui/map';
 import { Map3D, type Guide, type Spot } from './ui/map3d';
@@ -256,8 +256,9 @@ class Game {
         if (this.park.contains(x, z)) return 1;
         // une fine couche soufflée se skie presque comme une piste, une congère freine
         const made = Math.max(this.kickers.smoothed(x, z), this.exits.smoothed(x, z), this.bigair.smoothed(x, z), this.line.smoothed(x, z));
-        return 1 - (1 - Math.max(this.pistes.grooming(x, z) * (1 - 0.6 * (this.terrain.uniforms.uFresh.value as number)), made)) * (0.55 + 0.45 * this.snow.depth(x, z));
+        return 1 - (1 - Math.max(this.pistes.grooming(x, z) * (1 - 0.6 * (this.terrain.uniforms.uFresh.value as number)), made)) * (0.55 + 0.45 * this.snow.depth(x, z)) * Math.min(1, this.snow.powder / 0.2);
       },
+      loose: () => this.snow.powder,
       takeoff: (from, position, velocity) => this.park.takeoff(from, position, velocity) || this.bigair.takeoff(from, position, velocity) || this.line.takeoff(from, position, velocity) || this.kickers.takeoff(from, position, velocity),
       snow: (x, z) => this.snow.surface(x, z, 0.95),
       soft: (x, z) => Math.max(this.bigair.soft(x, z), this.line.soft(x, z)),
@@ -582,11 +583,17 @@ class Game {
     story.descents.update(dt, { x: sk.pos.x, z: sk.pos.z, vx: sk.vel.x, vz: sk.vel.z, fallen: sk.fallen > 0 });
   }
   // ------------------------------------------------------------ ciel
-  private climate!: Ambience; private meteo!: Meteo; private storyHour = NOON; private dusted: [Sky, Sky] | null = null;
+  private climate!: Ambience; private meteo!: Meteo; private storyHour = NOON; private dusted: [Sky, Sky] | null = null; private powdered = false;
   /** Vraie météo en histoire, ciel choisi en libre. */
   private dawn(sharp = false) {
     const story = this.story.on, { sky } = this.meteo, asked = settings.sky; let want: Sky = story || asked === 'real' ? sky ?? SKIES.sun : SKIES[asked] ?? SKIES.sun;
     if (!story && settings.powder && want.fresh < 1) { if (this.dusted?.[0] !== want) this.dusted = [want, { ...want, fresh: 1 }]; want = this.dusted![1]; }
+    // les objets se posent sur le relief nu : la poudreuse épaisse n'arrive qu'une fois le domaine construit
+    const depth = story ? 0.3 : settings.depth / 100, all = !story && settings.powder, { snow, skier: sk } = this, { near } = this.L;
+    if (!sharp && (depth !== snow.powder || all !== snow.all || !this.powdered)) {
+      const was = near.over?.(sk.pos.x, sk.pos.z) ?? 0; this.powdered = true; snow.fill(depth, all); near.over = depth > 0.3 ? snow.heap : null; onHeap(snow.heap);
+      sk.pos.y += (near.over?.(sk.pos.x, sk.pos.z) ?? 0) - was;
+    }
     const hour = story ? this.storyHour : settings.hour; if (sharp || want !== this.climate.sky || hour !== this.climate.hour) this.climate.set(want, hour, sharp);
   }
   /** Conditions du jour de la piste sous les skis ; jamais pendant un chrono ni une course. */
@@ -1512,7 +1519,7 @@ class Game {
     const { L, audio } = this, q = new THREE.Vector3(), ground = (x: number, z: number) => L.near.height(x, z) + this.snow.surface(x, z, 0.75);
     const free = (x: number, z: number, r: number) => L.near.inside(x, z, 60) && this.clear(x, z, r) && !this.details.hit(x, z, r);
     const r = this.rescue = new Rescue({
-      height: ground, normal: (x, z, out) => L.near.normal(x, z, out), groomed: (x, z) => this.skier.env.groomed(x, z), half: L.near.half, paths: new Paths(L.world.pistes.filter(p => p.kind === 'downhill' && !p.area && p.pts.length > 1).map(p => p.pts), (x, z) => L.near.height(x, z)), runs: buildRuns(L).filter(run => run.length > 250 && !/slalom/i.test(run.name)), clear: free,
+      height: ground, normal: (x, z, out) => L.near.normal(x, z, out), groomed: (x, z) => this.skier.env.groomed(x, z), loose: () => this.snow.powder, half: L.near.half, paths: new Paths(L.world.pistes.filter(p => p.kind === 'downhill' && !p.area && p.pts.length > 1).map(p => p.pts), (x, z) => L.near.height(x, z)), runs: buildRuns(L).filter(run => run.length > 250 && !/slalom/i.test(run.name)), clear: free,
       block: (p, radius) => this.skier.env.obstacle(p, radius), stamp: (...a) => this.tracks.stamp(...a), spray: (p, v) => this.fx.blown(p, v), around: () => this.crowd.around, strike: (id, x, z) => this.crowd.strike(id, x, z, false), allowed: (x, z) => !inSerre(x, z),
     });
     // on part des chalets de pisteurs, en haut des remontées, et du poste du front de neige
@@ -1583,7 +1590,7 @@ class Game {
       cam.position.copy(at).add(this.chase); const low = this.L.near.height(cam.position.x, cam.position.z) + this.snow.surface(cam.position.x, cam.position.z, 0) + 0.7; if (cam.position.y < low) cam.position.y = low;
       this.buildings.collide(cam.position, 0.5); const aim = this.v2.copy(at); if (scene) { aim.y += 0.55; if (r.sky) { const up = this.v1.copy(r.sky).sub(at), l = up.length(); aim.addScaledVector(up, Math.min(9, l * 0.5) / (l || 1)); } } else { aim.addScaledVector(s.forward, 2.2 + v * 0.12); aim.y += 1.05 + Math.min(0, s.slope) * 1.6; } this.camLook.lerp(aim, this.camLook.distanceToSquared(aim) > 900 ? 1 : 1 - Math.exp(-dt * (scene ? 4 : 14)));
       if (this.shock > 0.01) { cam.position.x += Math.sin(this.t * 71) * this.shock * 0.12; cam.position.y += Math.sin(this.t * 83 + 1) * this.shock * 0.12; }
-      cam.up.set(0, 1, 0); cam.lookAt(this.camLook); this.camPos.copy(cam.position); cam.fov += (settings.fov + (scene ? heli ? 4 : -8 : 14 * Math.min(1, v / 22) * settings.speedFx) - cam.fov) * Math.min(1, dt * 4);
+      cam.up.set(0, 1, 0); cam.lookAt(this.camLook); this.camPos.copy(cam.position); cam.fov += (settings.fov + (scene ? heli ? 4 : -8 : 16 * Math.min(1, v / 34) * settings.speedFx) - cam.fov) * Math.min(1, dt * 4);
     }
     cam.updateProjectionMatrix();
   }
@@ -2558,7 +2565,7 @@ class Game {
     } else if (this.jumpReadout) put(jump, TOUCH ? `Saut ${fmt(sk.drop, 1)} m` : `Hauteur du saut : ${fmt(sk.drop, 2)} m`);
     const hudSpeed = this.ride ? (this.ride.phase === 'approach' ? 0 : this.ride.lift.data.speed * Math.min(1, this.ride.lift.mult)) : sk.speed;
     put($('spd'), String(Math.round(hudSpeed * 3.6)));
-    $('spd').classList.toggle('fast', sk.speed * 3.6 > (this.mode === 'sled' && this.rescue.phase === 'back' ? this.rescue.sled!.loaded ? 40 : 60 : 70));
+    $('spd').classList.toggle('fast', sk.speed * 3.6 > (this.mode === 'sled' && this.rescue.phase === 'back' ? this.rescue.sled!.loaded ? 40 : 60 : this.mode === 'sled' ? 110 : 70));
     put($('alt'), `${fmt(Math.round(sk.pos.y))} m`);
     put($('vmax'), `max ${Math.round(sk.maxSpeed * 3.6)} km/h`);
     // jauge d'énergie (bâtons) et de saut
@@ -2574,12 +2581,12 @@ class Game {
     pEl.classList.toggle('hidden', this.mode === 'lift');
     if (this.mode === 'ski' || this.mode === 'sled') {
       const big = this.bigair.contains(sk.pos.x, sk.pos.z), inPark = big || this.park.contains(sk.pos.x, sk.pos.z);
-      const cm = Math.round((15 + 185 * this.snow.depth(sk.pos.x, sk.pos.z)) / 5) * 5;
       const n = inPark ? null : this.pistes.nearest(sk.pos.x, sk.pos.z);
+      const loose = Math.round(this.snow.powder * 100), cm = n && !this.snow.all ? `${Math.round((15 + 185 * this.snow.depth(sk.pos.x, sk.pos.z)) / 5) * 5} cm` : n ? `poudreuse ${loose} cm` : `${loose} cm`;
       const name = big ? 'Le Grand Saut' : inPark ? 'Snowpark' : n ? (n.piste.name ?? (n.piste.kind === 'connection' ? 'Liaison' : 'Piste')) : 'Hors-piste';
       (pEl.querySelector('i') as HTMLElement).style.background = inPark ? '#35caff' : n ? DIFF_COLOR[n.piste.difficulty] : 'rgba(255,255,255,0.35)';
       put(pEl.querySelector('b')!, name);
-      put(pEl.querySelector('small')!, inPark ? 'Freestyle' : `${n ? (n.piste.kind === 'connection' ? 'Liaison' : `Piste ${DIFF_NAME[n.piste.difficulty].toLowerCase()}`) : 'Neige non damée'} · ${name === this.weather.run && this.weather.kind ? CONDITIONS[this.weather.kind].name : `${cm} cm`}`); pEl.classList.toggle('wild', !!this.weather.run && name === this.weather.run);
+      put(pEl.querySelector('small')!, inPark ? 'Freestyle' : `${n ? (n.piste.kind === 'connection' ? 'Liaison' : `Piste ${DIFF_NAME[n.piste.difficulty].toLowerCase()}`) : loose < 5 ? 'Neige dure' : 'Poudreuse'} · ${name === this.weather.run && this.weather.kind ? CONDITIONS[this.weather.kind].name : cm}`); pEl.classList.toggle('wild', !!this.weather.run && name === this.weather.run);
       // bandeau quand on entre sur une autre piste (après une seconde dessus, pour éviter les clignotements)
       const key = n?.piste.name ?? '';
       if (key !== this.pisteCand) { this.pisteCand = key; this.pisteCandT = 0; }
@@ -2645,8 +2652,10 @@ class Game {
     const dm = merlette ? Math.hypot(listener.x - merlette.x, listener.z - merlette.z) : 9999;
     const table = this.mode === 'walk' && this.visit.inside ? 1 : 0.7 * Math.max(0, 1 - listener.distanceTo(this.chalet.group.position) / 60);
     const resort = playing ? Math.max(Math.max(0, 1 - dm / 600) * 0.5, table) : 0;
-    const s = this.mode === 'sled' ? this.rescue.sled : null, rpm = s?.rpm ?? 0, run = THREE.MathUtils.smoothstep(rpm, 0.2, 0.45);
-    a.set('sled-idle', playing && s ? 0.5 * (1 - run) : 0, 0.85 + rpm * 1.1, 0.07); a.set('sled-run', playing && s ? run * (0.3 + 0.35 * rpm) : 0, 0.62 + rpm * 0.75, 0.07);
+    const s = this.mode === 'sled' ? this.rescue.sled : null, rpm = s?.rpm ?? 0, push = s?.load ?? 0, trek = s && !s.airborne ? Math.min(1, Math.abs(s.speed) / 26) : 0;
+    // 1 700 à 7 250 tr/min, soit 42 à 181 explosions par seconde ; un filtre ouvre le son avec les gaz
+    a.set('sled-engine', playing && s ? 0.32 + 0.02 * rpm + 0.11 * push : 0, (42.5 + 138.5 * rpm) / 96 * (1 + 0.006 * Math.sin(this.t * 2.3) + 0.004 * Math.sin(this.t * 5.1)), 0.06, 680 + 180 * rpm + 790 * push);
+    a.set('sled-track', playing && s ? 0.26 * trek * (0.75 + 0.25 * s.powder) : 0, 0.75 + 0.4 * trek, 0.09, 900 + 2200 * trek);
     if (s) a.set('rotor', playing ? this.rescue.beat * 0.8 : 0, 1, 0.06);
     a.set('resort', resort, 1, 0.8);
     a.set('alpine', playing ? 0.35 * (1 - resort) : 0, 1, 0.8);

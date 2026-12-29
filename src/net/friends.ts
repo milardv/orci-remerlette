@@ -33,19 +33,24 @@ const putP = (o: number, v: THREE.Vector3) => { view.setFloat32(o, v.x, true); v
 const getP = (d: DataView, o: number) => new THREE.Vector3(d.getFloat32(o, true), d.getFloat32(o + 4, true), d.getFloat32(o + 8, true));
 const finite = (v: THREE.Vector3) => Math.abs(v.x) < 6000 && Math.abs(v.y) < 6000 && Math.abs(v.z) < 6000;
 
+/** Neige accumulée chez soi : retirée à l'envoi, ajoutée à la réception, car chacun règle la sienne. */
+let heap: (x: number, z: number) => number = () => 0;
+export function onHeap(f: typeof heap) { heap = f; }
+const laid = new THREE.Vector3(), under = (v: THREE.Vector3) => laid.set(v.x, v.y - heap(v.x, v.z), v.z);
+
 /** Attitude complète du joueur local : articulations, matériel et remontée. */
 export function pack(l: Local): Uint8Array<ArrayBuffer> {
   const { avatar, ride } = l, worn = avatar.worn;
   view.setUint8(1, (worn.skis ? SKIS : 0) | (worn.poles ? POLES : 0) | (l.loose ? LOOSE : 0) | (ride ? RIDE : 0) | (ride?.hook ? HOOK : 0) | (l.paused ? PAUSED : 0) | (ride?.waiting ? WAITING : 0) | (l.away ? AWAY : 0));
   view.setUint32(2, performance.now() >>> 0, true);
-  putP(6, avatar.root.position); putQ(18, avatar.root.quaternion);
+  putP(6, ride ? avatar.root.position : under(avatar.root.position)); putQ(18, avatar.root.quaternion);
   view.setUint8(24, l.activity); view.setUint8(25, Math.min(255, l.speed * 3.6));
   let o = 26;
   for (const b of avatar.joints) { putQ(o, b.quaternion); o += 6; }
   for (const b of avatar.moving) { view.setInt16(o, b.position.x * 1000, true); view.setInt16(o + 2, b.position.y * 1000, true); view.setInt16(o + 4, b.position.z * 1000, true); o += 6; }
   if (l.loose) {
     view.setUint8(o++, l.pieces.reduce((m, g, i) => m | (g.visible ? 1 << i : 0), 0));
-    for (const g of l.pieces) { g.matrix.decompose(p, q, s); putP(o, p); putQ(o + 12, q); o += 18; }
+    for (const g of l.pieces) { g.matrix.decompose(p, q, s); putP(o, under(p)); putQ(o + 12, q); o += 18; }
   }
   if (ride) {
     view.setUint8(o, ride.lift); view.setUint8(o + 1, ride.slot | (ride.fast ? FAST : 0)); view.setFloat32(o + 2, ride.s, true); view.setUint8(o + 6, ride.bar * 255); o += 7;
@@ -63,6 +68,7 @@ export function unpack(d: DataView): Snap | null {
   try {
     const flags = d.getUint8(1), pos = getP(d, 6);
     if (d.byteLength < SIZE || !finite(pos)) return null;
+    if (!(flags & RIDE)) pos.y += heap(pos.x, pos.z);
     let o = 26;
     const bones = Array.from({ length: BONES }, () => { const v = getQ(d, o); o += 6; return v; });
     const places = Array.from({ length: MOVING }, () => { const v = new THREE.Vector3(d.getInt16(o, true), d.getInt16(o + 2, true), d.getInt16(o + 4, true)).multiplyScalar(0.001); o += 6; return v; });
@@ -71,6 +77,7 @@ export function unpack(d: DataView): Snap | null {
       shown = d.getUint8(o++);
       for (let i = 0; i < 4; i++) { pieces.push({ p: getP(d, o), q: getQ(d, o + 12) }); o += 18; }
       if (!pieces.every(k => finite(k.p))) return null;
+      for (const k of pieces) k.p.y += heap(k.p.x, k.p.z);
     }
     const snap: Snap = { at: d.getUint32(2, true), flags, pos, rot: getQ(d, 18), activity: d.getUint8(24), speed: d.getUint8(25), bones, places, shown, pieces, lift: -1, slot: 0, fast: false, s: 0, bar: 0, hook: null };
     if (flags & RIDE) {

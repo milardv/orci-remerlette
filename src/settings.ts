@@ -58,7 +58,7 @@ export interface Settings {
   headFx: number;         // secousses et chocs ressentis dans le masque
   slowFall: boolean;      // ralenti pendant les chutes
   tipsy: boolean;         // ivresse après une bière
-  sky: SkyName | 'real'; hour: number; powder: boolean;   // ciel du mode libre
+  sky: SkyName | 'real'; hour: number; powder: boolean; depth: number;   // ciel du mode libre ; poudreuse sur les pistes aussi, épaisseur (cm)
   wild: boolean;          // verglas, jour blanc et vent en mode histoire
   slowTrick: boolean;     // ralenti et changements de plan pendant les belles figures
   master: number; sfx: number; ambience: number; music: number;
@@ -69,7 +69,7 @@ export interface Settings {
 // un téléphone part sur les réglages légers
 const DEFAULTS: Settings = {
   headFx: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.3 : 1,
-  sky: 'sun', hour: NOON, powder: false, tipsy: true, wild: true, quality: matchMedia('(pointer: coarse)').matches ? 0 : 1, renderScale: 1, adaptive: true, showPerf: false, fps: matchMedia('(pointer: coarse)').matches ? 60 : 0, shadows: true, pisteHelpers: false, fov: 62, camDistance: 1, camAutoCenter: true, mouseSens: 1, invertY: false, steerSens: 1, speedFx: 1, slowFall: true, slowTrick: true,
+  sky: 'sun', hour: NOON, powder: false, depth: 30, tipsy: true, wild: true, quality: matchMedia('(pointer: coarse)').matches ? 0 : 1, renderScale: 1, adaptive: true, showPerf: false, fps: matchMedia('(pointer: coarse)').matches ? 60 : 0, shadows: true, pisteHelpers: false, fov: 62, camDistance: 1, camAutoCenter: true, mouseSens: 1, invertY: false, steerSens: 1, speedFx: 1, slowFall: true, slowTrick: true,
   master: 0.8, sfx: 1, ambience: 0.7, music: 0.5,
   touchSize: 1, touchOpacity: 0.75, touchSwap: false,
   bindings: DEFAULT_BINDINGS,

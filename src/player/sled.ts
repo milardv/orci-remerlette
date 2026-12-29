@@ -104,7 +104,7 @@ export function sit(avatar: Avatar, at: 0 | 1, bars: THREE.Object3D | null, o: {
 }
 
 export interface Ground {
-  height(x: number, z: number): number; groomed(x: number, z: number): number; half: number;
+  height(x: number, z: number): number; groomed(x: number, z: number): number; /** Épaisseur de la poudreuse (m). */ loose?(): number; half: number;
   /** Écarte `p` d'un obstacle et rend la normale de sortie. */
   block(p: THREE.Vector3, r: number): THREE.Vector3 | null;
   stamp(x: number, z: number, dx: number, dz: number, length: number, width: number, press: number, berm: number): void;
@@ -112,10 +112,13 @@ export interface Ground {
 }
 export interface Drive { gas: number; brake: boolean; steer: number; }
 
+/** Vitesses de pointe (m/s) : seule, traîneau vide, blessé à bord. */
+const TOP = [36.5, 30, 25];
+
 /** Motoneige de secours : moteur, chenille, glisse et traîneau attelé. */
 export class Sled {
   readonly group = new THREE.Group(); readonly pos = new THREE.Vector3(); readonly vel = new THREE.Vector3(); readonly normal = new THREE.Vector3(0, 1, 0); readonly quat = new THREE.Quaternion();
-  heading = 0; speed = 0; steer = 0; rpm = 0; airborne = false; powder = 0; slope = 0;
+  heading = 0; speed = 0; steer = 0; rpm = 0; /** Gaz lissés : le moteur s'éclaircit quand on accélère. */ load = 0; airborne = false; powder = 0; slope = 0;
   /** Choc de l'image (m/s), secousses et accélération latérale lissées : le blessé les sent. */
   hit = 0; bump = 0; across = 0; jolt = 0;
   towing = false; loaded = false; beacon = true;
@@ -128,7 +131,7 @@ export class Sled {
   }
 
   place(x: number, z: number, h: number) {
-    this.heading = h; this.speed = this.slip = this.rate = this.steer = this.rpm = this.bump = this.across = this.jolt = this.hit = 0; this.airborne = false; this.vel.set(0, 0, 0);
+    this.heading = h; this.speed = this.slip = this.rate = this.steer = this.rpm = this.load = this.bump = this.across = this.jolt = this.hit = 0; this.airborne = false; this.vel.set(0, 0, 0);
     this.pos.set(x, this.ground.height(x, z), z); this.settle(1); this.pos.y = this.level(); this.hull.set(x - Math.sin(h) * 3.5, 0, z - Math.cos(h) * 3.5); this.hull.y = this.ground.height(this.hull.x, this.hull.z);
     // la neige est déjà tassée sous l'engin et son traîneau
     const sx = Math.sin(h), cz = Math.cos(h); for (let d = this.towing ? -4.6 : -1.4; d < 1.4; d += 0.25) for (const w of [-0.22, 0.22]) this.ground.stamp(x + sx * d + cz * w, z + cz * d - sx * w, sx, cz, 0.5, 0.26, 0.98, 0.1);
@@ -152,17 +155,17 @@ export class Sled {
     this.t += dt; this.hit = 0;
     const g = this.ground, { pos } = this, groomed = g.groomed(pos.x, pos.z), soft = 1 - groomed; this.powder = damp(this.powder, soft, 6, dt);
     this.steer = damp(this.steer, d.steer, 9, dt);
-    const heavy = this.loaded ? 0.8 : this.towing ? 0.92 : 1, grade = Math.sin(this.pitch), v = this.speed, gas = clamp(d.gas, 0, 1);
+    const heavy = this.loaded ? 0.76 : this.towing ? 0.86 : 1, top = TOP[this.loaded ? 2 : this.towing ? 1 : 0], grade = Math.sin(this.pitch), v = this.speed, gas = clamp(d.gas, 0, 1);
     if (!this.airborne) {
       // adhérence de la chenille, puis puissance : la montée raide se prend lancé
-      const grip = lerp(4.9, 7.2, groomed) * heavy, power = (52 * heavy) / Math.max(4, Math.abs(v)); let a = -G * grade;
+      const grip = lerp(5.2, 7.4, groomed) * heavy, power = (92 * heavy) / Math.max(4, Math.abs(v)) * (1 - THREE.MathUtils.smoothstep(v, top * 0.94, top)); let a = -G * grade;
       const back = d.brake && v < 0.6 && gas <= 0;
       if (gas > 0 && v > -0.5) a += Math.min(grip, power) * gas; else if (back) a -= v > -2.6 ? 3.2 : 0;
-      const drag = lerp(2.0, 0.8, groomed) + 0.007 * v * v + (gas > 0 ? 0 : 1.1) + (d.brake && v > 0 ? lerp(4.5, 6.6, groomed) : 0), most = Math.abs(v) / dt;
+      const drag = lerp(1.9 * (0.9 + 0.35 * (g.loose?.() ?? 0.3)), 0.8, groomed) + (this.towing ? 0.4 : 0) + 0.0013 * v * v + Math.max(0, v - top) * 1.6 + (gas > 0 ? 0 : 1.2 + 0.03 * Math.abs(v)) + (d.brake && v > 0 ? lerp(4.5, 6.6, groomed) : 0), most = Math.abs(v) / dt;
       // moteur coupé, la chenille retient l'engin sur la pente
       if (gas <= 0 && !back && Math.abs(v) < 0.5 && Math.abs(G * grade) < 6.4) this.speed = v * Math.exp(-dt * 12); else this.speed = v + (a - Math.sign(v) * Math.min(drag, most + Math.abs(a))) * dt;
       if (v > 0 && this.speed < 0 && gas > 0 && grade > 0.3) this.speed = Math.max(this.speed, -1.2);
-      const bite = lerp(4.4, 7.4, groomed), want = -this.steer * Math.sign(v) * Math.min(Math.abs(v) / 4.4, bite / Math.max(1, Math.abs(v))) * (v < 0 ? 0.7 : 1);
+      const bite = lerp(5, 8.4, groomed), want = -this.steer * Math.sign(v) * Math.min(Math.abs(v) / 4.4, bite / Math.max(1, Math.abs(v))) * (v < 0 ? 0.7 : 1);
       this.rate = damp(this.rate, want, 7, dt); this.heading += this.rate * dt;
       // la machine dérive un peu vers l'extérieur, plus dans la poudreuse
       this.slip = damp(this.slip, clamp(-this.rate * v * lerp(0.24, 0.09, groomed), -4, 4), 4, dt);
@@ -181,7 +184,7 @@ export class Sled {
       }
     }
     const floor = this.level(), fall = this.vel.y - G * dt, free = pos.y + fall * dt;
-    if (free > floor + (this.airborne ? 0 : 0.05 + 0.12 * soft) && Math.abs(this.speed) > 5) { this.airborne = true; this.vel.y = fall; pos.y = free; }
+    if (free > floor + (this.airborne ? 0 : 0.03 + 0.1 * soft) && Math.abs(this.speed) > 5) { this.airborne = true; this.vel.y = fall; pos.y = free; }
     else {
       const sink = (floor - was) / dt;
       if (this.airborne) { const shock = Math.max(0, sink - this.vel.y); this.bump = Math.max(this.bump, Math.min(1.5, shock / 5)); this.speed *= 1 - Math.min(0.25, shock * 0.02); }
@@ -190,7 +193,9 @@ export class Sled {
     }
     this.vel.x = vx; this.vel.z = vz; this.slope = this.pitch;
     this.settle(1 - Math.exp(-dt * (this.airborne ? 1.5 : 13)));
-    this.rpm = damp(this.rpm, clamp(0.12 + (gas > 0 ? 0.3 * gas : 0) + Math.abs(this.speed) / 30 + (this.airborne ? 0.25 * gas : 0) + (gas > 0 ? Math.max(0, grade) * 0.5 : 0), 0, 1), gas > 0 ? 5 : 3, dt);
+    // variateur : le régime monte d'abord avec les gaz, puis la vitesse le rattrape
+    const pace = Math.min(1, Math.abs(this.speed) / TOP[0]); this.load = damp(this.load, gas, gas > 0 ? 4 : 2.5, dt);
+    this.rpm = damp(this.rpm, clamp(gas > 0 ? 0.4 + 0.45 * pace ** 0.7 + 0.12 * Math.max(0, grade) + (this.airborne ? 0.08 : 0) : 0.62 * pace, 0, 1), gas > 0 ? 2.6 : 1.8, dt);
     this.haul(dt); this.prints(dt, groomed); this.show(this.speed * dt);
   }
 

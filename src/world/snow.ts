@@ -7,6 +7,8 @@ const EDGE = 12;             // distance au bord de piste encodée, ± m
 const LUMP = 512;
 const LUMP_SIZE = 51.2;      // motif de surface répété, 10 cm par texel
 export const TRACK_SIZE = 102.4;
+const LAYER = 0.3;           // poudreuse ordinaire hors piste (m) ; au-delà, elle s'accumule sur le relief
+const MEAN = 0.218;           // épaisseur moyenne du motif de surface (m)
 
 const { smoothstep, clamp } = THREE.MathUtils;
 
@@ -17,25 +19,31 @@ const { smoothstep, clamp } = THREE.MathUtils;
 export const LAYER_GLSL = /* glsl */`
 uniform sampler2D uSnowMap, uLump, uTrack, uFlow, uPass;
 uniform vec2 uTrackC;
-vec2 trackAt(vec2 p, vec2 texel) {
+uniform vec4 uDepth;      // poudreuse : part de la couche ordinaire, accumulation (m), pistes comprises, enfoncement des skis (m)
+uniform float uFresh;
+// tassement (r), bourrelet (g), creux large laissé dans la neige profonde (b)
+vec3 trackAt(vec2 p, vec2 texel) {
   vec2 d = abs(p - uTrackC);
   float inside = 1.0 - smoothstep(38.0, 44.0, max(d.x, d.y));
-  return inside > 0.0 ? textureLod(uTrack, p / ${TRACK_SIZE.toFixed(1)} + texel / 2048.0, 0.0).rg * inside : vec2(0.0);
+  return inside > 0.0 ? textureLod(uTrack, p / ${TRACK_SIZE.toFixed(1)} + texel / 2048.0, 0.0).rgb * inside : vec3(0.0);
 }
 // part de neige restante selon le sol : routes déneigées, rochers
 float snowKeep(vec4 ground) { return (1.0 - clamp(ground.a * 1.3, 0.0, 1.0)) * (1.0 - 0.85 * ground.b); }
 float pisteEdge(vec4 m) { return (m.g - 0.5) * ${(EDGE * 2).toFixed(1)}; }
 // bourrelet repoussé par la lame de la dameuse, au bord de la piste
+float rolledAt(float edge) { return (1.0 - smoothstep(-1.0, 1.5, edge)) * (1.0 - 0.9 * uFresh); }
+// accumulation : nulle sur les pistes damées, les gares et les abords des bâtiments
+float bedAt(vec4 m) { return mix(smoothstep(0.0, 7.0, pisteEdge(m)), 1.0, uDepth.z) * smoothstep(0.2, 1.0, m.b); }
 float bumpBand(float edge) { float e = edge - 0.7; return exp(-e * e * (e < 0.0 ? 2.6 : 0.55)); }
 vec4 lumpAt(vec2 p, vec2 texel, float lod) { return textureLod(uLump, p / ${LUMP_SIZE.toFixed(1)} + texel / ${LUMP.toFixed(1)}, lod); }
-float snowLayer(vec4 t, vec2 track, vec4 m, float keep) {
+float snowLayer(vec4 t, vec3 track, vec4 m, float keep) {
   float edge = pisteEdge(m);
-  float groomed = 1.0 - smoothstep(-1.0, 1.5, edge);
-  float soft = mix((0.05 + 0.27 * m.r) * (0.65 + 0.7 * t.g) + 0.05 * t.b + 0.02 * t.a, 0.012 + 0.02 * t.a * (0.4 + m.r) + smoothstep(0.58, 0.9, m.r) * (0.13 * t.g + 0.05 * t.b), groomed);
+  float groomed = rolledAt(edge);
+  float soft = mix(uDepth.x * ((0.05 + 0.27 * m.r) * (0.65 + 0.7 * t.g) + 0.05 * t.b + 0.02 * t.a) + 0.01, 0.012 + 0.02 * t.a * (0.4 + m.r) + smoothstep(0.58, 0.9, m.r) * (0.13 * t.g + 0.05 * t.b), groomed);
   float bump = bumpBand(edge) * (0.05 + 0.2 * t.g + 0.24 * t.r) * (0.45 + 0.75 * m.r);
   float k = keep * m.b;
   soft = mix(0.012, soft, k); bump *= k;
-  return soft * (1.0 - track.r) + bump * (1.0 - 0.55 * track.r) + track.g * (0.012 + 0.25 * soft) * (1.0 - track.r);
+  return soft * (1.0 - track.r) + bump * (1.0 - 0.55 * track.r) + track.g * (0.012 + 0.25 * soft) * (1.0 - track.r) - uDepth.w * bedAt(m) * track.b;
 }
 `;
 
@@ -296,7 +304,7 @@ export class SnowCover {
     lumpTex.magFilter = THREE.LinearFilter; lumpTex.minFilter = THREE.LinearMipmapLinearFilter;
     lumpTex.generateMipmaps = true;
     lumpTex.needsUpdate = true;
-    this.uniforms = { uSnowMap: { value: mapTex }, uLump: { value: lumpTex }, uLumpS: { value: slopes(this.lump) }, uTrack: { value: null }, uFlow: { value: flowTex }, uPass: { value: passes() }, uTrackC: { value: new THREE.Vector2(1e6, 1e6) } };
+    this.uniforms = { uDepth: { value: new THREE.Vector4(1, 0, 0, 0) }, uFresh: { value: 0 }, uSnowMap: { value: mapTex }, uLump: { value: lumpTex }, uLumpS: { value: slopes(this.lump) }, uTrack: { value: null }, uFlow: { value: flowTex }, uPass: { value: passes() }, uTrackC: { value: new THREE.Vector2(1e6, 1e6) } };
   }
 
   private mapAt(x: number, z: number, channel: number) {
@@ -311,16 +319,30 @@ export class SnowCover {
     return (at(ix, iz) * (1 - tx) + at(ix + 1, iz) * tx) * (1 - tz) + (at(ix, iz + 1) * (1 - tx) + at(ix + 1, iz + 1) * tx) * tz;
   }
 
+  /** Règle la poudreuse : `depth` en mètres hors piste, `all` pour en couvrir aussi les pistes. */
+  fill(depth: number, all: boolean) {
+    const extra = Math.max(0, depth - LAYER), u = this.uniforms.uDepth.value as THREE.Vector4; this.powder = depth; this.all = all;
+    u.set(Math.min(depth, LAYER) / MEAN, extra, all ? 1 : 0, 0.3 * (1 - Math.exp(-extra / 0.4)));
+  }
+  powder = LAYER; all = false;
+  /** Part de l'accumulation reçue au point, 0 à 1. */
+  private bed(x: number, z: number) {
+    const free = smoothstep(this.mapAt(x, z, 2), 0.2, 1); if (free <= 0 || this.all) return free;
+    return free * smoothstep((this.mapAt(x, z, 1) - 0.5) * EDGE * 2, 0, 7);
+  }
+  /** Neige accumulée au-dessus de la couche ordinaire (m). */
+  heap = (x: number, z: number) => (this.uniforms.uDepth.value as THREE.Vector4).y * this.bed(x, z);
+
   /** Quantité relative de neige, 0 (pelé) à 1 (congère). */
   depth(x: number, z: number) { return this.mapAt(x, z, 0); }
 
   /** Hauteur du dessus des skis dans la couche tassée à `press` (0..1). */
   surface(x: number, z: number, press: number) {
     const depth = this.mapAt(x, z, 0), edge = (this.mapAt(x, z, 1) - 0.5) * EDGE * 2, k = this.mapAt(x, z, 2);
-    const groomed = 1 - smoothstep(edge, -1, 1.5), crumbs = this.lumpAt(x, z, 3), drift = this.lumpAt(x, z, 1), ripple = this.lumpAt(x, z, 2);
-    const powder = (0.05 + 0.27 * depth) * (0.65 + 0.7 * drift) + 0.05 * ripple + 0.02 * crumbs;
+    const { x: part, w: sink } = this.uniforms.uDepth.value as THREE.Vector4, groomed = (1 - smoothstep(edge, -1, 1.5)) * (1 - 0.9 * (this.uniforms.uFresh.value as number)), crumbs = this.lumpAt(x, z, 3), drift = this.lumpAt(x, z, 1), ripple = this.lumpAt(x, z, 2);
+    const powder = part * ((0.05 + 0.27 * depth) * (0.65 + 0.7 * drift) + 0.05 * ripple + 0.02 * crumbs) + 0.01;
     const soft = THREE.MathUtils.lerp(0.012, THREE.MathUtils.lerp(powder, 0.012 + 0.02 * crumbs * (0.4 + depth) + smoothstep(depth, 0.58, 0.9) * (0.13 * drift + 0.05 * ripple), groomed), k);
     const off = edge - 0.7, band = Math.exp(-off * off * (off < 0 ? 2.6 : 0.55));
-    return soft * (1 - press) + band * (0.05 + 0.2 * drift + 0.24 * this.lumpAt(x, z, 0)) * (0.45 + 0.75 * depth) * k * (1 - 0.55 * press);
+    return soft * (1 - press) + band * (0.05 + 0.2 * drift + 0.24 * this.lumpAt(x, z, 0)) * (0.45 + 0.75 * depth) * k * (1 - 0.55 * press) - (sink > 0 ? sink * this.bed(x, z) * press : 0);
   }
 }

@@ -160,6 +160,7 @@ ${light ? `
       for (const i of this.grid.get((gx << 16) | gz) ?? []) {
         const o = i * STRIDE, size = t[o + 3];
         if (size < 0.55) continue;                 // affleurement : on passe dessus
+        if (this.L.near.over && size * 0.8 < this.L.near.over(t[o], t[o + 2])) continue;   // enfoui sous la poudreuse
         const d = Math.hypot(t[o] - x, t[o + 2] - z), trunk = size * 0.85;
         if (d < r + trunk) return { x: t[o], z: t[o + 2], d, trunk };
       }

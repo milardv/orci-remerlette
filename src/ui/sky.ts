@@ -16,9 +16,12 @@ const pick = (s: Sky): SkyName => { const w = wording(s); return w === 'Pluie' |
 /** Moment de la journée, pour lire l'heure d'un coup d'œil. */
 const moment = (h: number) => h < 7.5 ? 'avant l\'aube' : h < 9 ? 'lever du soleil' : h < 11 ? 'matin' : h < 14 ? 'midi' : h < 16.5 ? 'après-midi' : h < 18.25 ? 'coucher du soleil' : h < 19 ? 'crépuscule' : 'nuit claire';
 
+/** Épaisseur de neige, à l'échelle d'un skieur. */
+const reach = (cm: number) => cm < 5 ? 'neige dure' : cm < 20 ? 'fine couche' : cm < 45 ? 'mi-mollet' : cm < 65 ? 'genoux' : cm < 100 ? 'cuisses' : 'taille';
+
 /** Réglages du ciel en mode libre : le temps, l'heure, la poudreuse. */
 export function skyControls(real: () => Sky | null, click: () => void, folded = false) {
-  const box = document.createElement(folded ? 'details' : 'div'), grid = document.createElement('div'), time = document.createElement('label'), words = document.createElement('span'), out = document.createElement('output'), range = document.createElement('input'), powder = document.createElement('button');
+  const box = document.createElement(folded ? 'details' : 'div'), grid = document.createElement('div'), time = document.createElement('label'), words = document.createElement('span'), out = document.createElement('output'), range = document.createElement('input'), snow = document.createElement('label'), deep = document.createElement('output'), depth = document.createElement('input'), powder = document.createElement('button');
   const title = document.createElement('summary'); box.className = 'sky-box'; grid.className = 'sky-grid'; grid.setAttribute('role', 'radiogroup'); grid.setAttribute('aria-label', 'Météo');
   const all = (Object.keys(SKY_NAMES) as (SkyName | 'real')[]).map(n => {
     const b = document.createElement('button'), live = n === 'real' ? real() : null; b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.sky = n; b.innerHTML = icon(n);
@@ -28,15 +31,19 @@ export function skyControls(real: () => Sky | null, click: () => void, folded = 
   time.className = 'sky-time'; words.textContent = 'Heure'; range.type = 'range'; range.min = '6'; range.max = '22'; range.step = '0.25'; range.setAttribute('aria-label', 'Heure de la journée');
   range.oninput = () => { settings.hour = Math.abs(+range.value - NOON) < 0.01 ? NOON : +range.value; saveSettings(); sync(); };
   const head = document.createElement('div'); head.append(words, out); time.append(head, range);
-  powder.type = 'button'; powder.className = 'sky-powder'; powder.setAttribute('role', 'switch'); powder.innerHTML = '<span>Poudreuse partout<small>Pistes non damées, neige plus lente</small></span><i></i>';
+  const top = document.createElement('div'), what = document.createElement('span'); what.textContent = 'Poudreuse hors piste'; top.append(what, deep); snow.className = 'sky-time'; snow.append(top, depth);
+  depth.type = 'range'; depth.min = '0'; depth.max = '150'; depth.step = '5'; depth.setAttribute('aria-label', 'Épaisseur de la poudreuse, en centimètres');
+  depth.oninput = () => { settings.depth = +depth.value; saveSettings(); sync(); };
+  powder.type = 'button'; powder.className = 'sky-powder'; powder.setAttribute('role', 'switch'); powder.innerHTML = '<span>Poudreuse aussi sur les pistes<small>Pistes non damées, neige plus lente</small></span><i></i>';
   powder.onclick = () => { click(); settings.powder = !settings.powder; saveSettings(); sync(); };
   const sync = () => {
     for (const b of all) b.setAttribute('aria-checked', String(b.dataset.sky === settings.sky));
-    if (folded) title.innerHTML = `${icon(settings.sky)}<span><small>Ciel</small><b>${SKY_NAMES[settings.sky]}${settings.sky === 'real' && real() ? ` : ${wording(real()!).toLowerCase()}` : ''}</b>${clock(settings.hour)}${settings.powder ? ', poudreuse partout' : ''}</span><em></em>`;
+    if (folded) title.innerHTML = `${icon(settings.sky)}<span><small>Ciel</small><b>${SKY_NAMES[settings.sky]}${settings.sky === 'real' && real() ? ` : ${wording(real()!).toLowerCase()}` : ''}</b>${clock(settings.hour)}, poudreuse ${settings.depth} cm${settings.powder ? ' partout' : ''}</span><em></em>`;
+    depth.value = String(settings.depth); deep.textContent = `${settings.depth} cm, ${reach(settings.depth)}`; depth.setAttribute('aria-valuetext', deep.textContent);
     range.value = String(settings.hour); out.textContent = `${clock(settings.hour)}, ${moment(settings.hour)}`; powder.setAttribute('aria-checked', String(settings.powder));
   };
   if (folded) { title.className = 'sky-title'; title.onclick = click; box.append(title); }
-  const inner = document.createElement('div'); inner.className = 'sky-set'; inner.append(grid, time, powder); sync(); box.append(inner); return box;
+  const inner = document.createElement('div'); inner.className = 'sky-set'; inner.append(grid, time, snow, powder); sync(); box.append(inner); return box;
 }
 
 /** Relevé du moment, en mode histoire. */

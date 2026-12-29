@@ -19,12 +19,16 @@ export interface World {
 export class HeightField {
   readonly cell: number;
   readonly half: number;
+  /** Neige accumulée par-dessus le relief (m), quand il y en a. */
+  over: ((x: number, z: number) => number) | null = null;
   constructor(readonly data: Float32Array, readonly n: number, readonly size: number) {
     this.cell = size / (n - 1);
     this.half = size / 2;
   }
   /** Altitude interpolée sur les mêmes triangles que le maillage du terrain. */
-  height(x: number, z: number): number {
+  height(x: number, z: number): number { return this.over ? this.bare(x, z) + this.over(x, z) : this.bare(x, z); }
+  /** Altitude du relief seul. */
+  bare(x: number, z: number): number {
     const n = this.n;
     let fx = (x + this.half) / this.cell, fz = (z + this.half) / this.cell;
     fx = Math.min(Math.max(fx, 0), n - 1.001); fz = Math.min(Math.max(fz, 0), n - 1.001);
@@ -41,7 +45,7 @@ export class HeightField {
     let fx = (x + this.half) / this.cell, fz = (z + this.half) / this.cell;
     fx = Math.min(Math.max(fx, 0), n - 1.001); fz = Math.min(Math.max(fz, 0), n - 1.001);
     const ix = fx | 0, iz = fz | 0, tx = fx - ix, tz = fz - iz, d = this.data, i = iz * n + ix;
-    return (d[i] * (1 - tx) + d[i + 1] * tx) * (1 - tz) + (d[i + n] * (1 - tx) + d[i + n + 1] * tx) * tz;
+    return (d[i] * (1 - tx) + d[i + 1] * tx) * (1 - tz) + (d[i + n] * (1 - tx) + d[i + n + 1] * tx) * tz + (this.over ? this.over(x, z) : 0);
   }
   normal(x: number, z: number, out = new THREE.Vector3(), e = 1.5): THREE.Vector3 {
     const hx = this.smooth(x + e, z) - this.smooth(x - e, z);

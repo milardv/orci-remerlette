@@ -133,7 +133,7 @@ export class Rescue {
   }
 
   private accept() {
-    const m = this.mission!, d = this.world.paths.toward(this.pos.x, this.pos.z, m.at.x, m.at.z).far; this.phase = 'go'; this.clock = this.mistakes = 0; this.uphill = this.quick = false; this.comfort = 1; this.refused = 0; this.sled!.towing = this.sled!.beacon = true; m.par = 25 + d / 9 + (m.case.search ? 35 : 0);
+    const m = this.mission!, d = this.world.paths.toward(this.pos.x, this.pos.z, m.at.x, m.at.z).far; this.phase = 'go'; this.clock = this.mistakes = 0; this.uphill = this.quick = false; this.comfort = 1; this.refused = 0; this.sled!.towing = this.sled!.beacon = true; m.par = 22 + d / 12 + (m.case.search ? 35 : 0);
     this.panel = null; this.dress(); this.onRadio(false); this.onSay('Bien reçu', `${m.run.name}, balise ${m.n}`);
   }
   private refuse(silent = false) {

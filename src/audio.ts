@@ -5,7 +5,7 @@ const FILES = ['wind', 'chairlift', 'pylon', 'draglift', 'resort', 'alpine', 'cl
   'ski-glide', 'ski-carve', 'ski-scrape', 'ski-powder', 'ski-chatter', 'bite-1', 'bite-2', 'bite-3', 'pole-1', 'pole-2', 'pole-3',
   'ski-stop', 'land-soft', 'land-hard', 'ski-pop', 'ski-step-1', 'ski-step-2', 'swing',
   'ski-drop', 'ski-in', 'ski-out', 'ski-lift', 'ski-plant', 'boot-snow', 'ski-grab', 'cheer', 'tow-grab', 'tow-release', 'bar-down', 'bar-up',
-  'fall-hit-1', 'fall-hit-2', 'fall-hit-3', 'fall-ski', 'fall-slide', 'fall-deep', 'fall-oof', 'sled-idle', 'sled-run', 'radio'];
+  'fall-hit-1', 'fall-hit-2', 'fall-hit-3', 'fall-ski', 'fall-slide', 'fall-deep', 'fall-oof', 'radio'];
 /** Bruits répétés : plusieurs prises, jamais la même deux fois de suite. */
 const TAKES: Record<string, string[]> = { bite: ['bite-1', 'bite-2', 'bite-3'], pole: ['pole-1', 'pole-2', 'pole-3'], step: ['ski-step-1', 'ski-step-2'], slam: ['fall-hit-1', 'fall-hit-2'] };
 const SKIS = ['ski-glide', 'ski-carve', 'ski-scrape', 'ski-powder', 'ski-chatter'];
@@ -45,11 +45,23 @@ export class Audio {
         this.starts.set(f, this.attack(b)); this.buf.set(f, b);
       } catch { /* son absent */ }
     }));
-    for (const f of [...SKIS, 'wind', 'chairlift', 'draglift', 'resort', 'alpine', 'menu', 'fall-slide', 'sled-idle', 'sled-run']) this.loop(f);
+    for (const f of [...SKIS, 'wind', 'chairlift', 'draglift', 'resort', 'alpine', 'menu', 'fall-slide']) this.loop(f);
     this.make('slide', 6, (d, rate) => {
       // grondement : bruit très grave, parcouru de craquements
       let low = 0, deep = 0, crack = 0;
       for (let i = 0; i < d.length; i++) { const n = Math.random() * 2 - 1; low += (n - low) * 0.012; deep += (low - deep) * 0.02; if (Math.random() < 14 / rate) crack = Math.random(); crack *= 0.9992; d[i] = deep * 26 + low * 3 + n * (0.018 + crack * 0.05); }
+    });
+    // trois cylindres quatre temps : un tour de table = un cycle moteur, trois explosions presque égales à 96 Hz
+    const cycle = new Float32Array(4096), even = [1, 0.62, 0.44, 0.3, 0.2, 0.13, 0.085, 0.055, 0.035, 0.02], odd = [[1, 0.2, 1.1], [2, 0.14, 2.3], [4, 0.1, 0.4], [5, 0.07, 1.9], [7, 0.04, 2.8]];
+    for (let i = 0; i < 4096; i++) { const p = i / 4096 * Math.PI * 2; let v = 0; even.forEach((a, k) => v += a * Math.sin(p * 3 * (k + 1) + k * k * 0.55)); for (const [k, a, o] of odd) v += a * Math.sin(p * k + o); cycle[i] = v; }
+    this.make('sled-engine', 4, (d, rate) => {
+      // chaque cycle pousse un peu plus ou un peu moins : ronronnement vivant, jamais un bourdon
+      let push = 1, aim = 1, breath = 0, last = -1;
+      for (let i = 0; i < d.length; i++) { const at = i / rate * 32, turn = Math.floor(at), p = at - turn; if (turn !== last) { last = turn; aim = 0.93 + Math.random() * 0.14; } push += (aim - push) * 0.002; breath += ((Math.random() * 2 - 1) - breath) * 0.09; const w = cycle[Math.floor(p * 4096)]; d[i] = Math.tanh((w * push + breath * (0.25 + 0.2 * w)) * 0.55) * 0.42; }
+    });
+    this.make('sled-track', 5, (d, rate) => {
+      // chenille : neige brassée, souffle doux sans sifflement
+      let a = 0, b = 0, low = 0, swell = 0; for (let i = 0; i < d.length; i++) { const n = Math.random() * 2 - 1; a += (n - a) * 0.11; b += (a - b) * 0.11; low += (b - low) * 0.012; swell += (Math.random() * 2 - 1 - swell) * 3 / rate; d[i] = (b - low) * (1.5 + 14 * swell); }
     });
     this.make('rotor', 0.96, (d, rate) => {
       // douze passages de pale par boucle : claquement sourd et souffle
@@ -99,7 +111,7 @@ export class Audio {
     const src = this.ctx.createBufferSource(); src.buffer = b; src.loop = true;
     if (SKIS.includes(name)) { src.loopStart = 0.06; src.loopEnd = b.duration - 0.06; }
     const gain = this.ctx.createGain(); gain.gain.value = 0;
-    const tone = SKIS.includes(name) ? this.ctx.createBiquadFilter() : null;
+    const tone = SKIS.includes(name) || name.startsWith('sled-') ? this.ctx.createBiquadFilter() : null;
     if (tone) { tone.type = 'lowpass'; tone.frequency.value = 16000; tone.Q.value = 0.3; src.connect(tone); tone.connect(gain); } else src.connect(gain);
     gain.connect(this.bus(name)); src.start(0, Math.random() * b.duration);
     this.loops.set(name, { src, gain, tone });
