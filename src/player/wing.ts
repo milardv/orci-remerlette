@@ -3,18 +3,21 @@ import type { SkiInput, Skier } from './skier';
 
 const { clamp, damp, lerp, smoothstep, smootherstep } = THREE.MathUtils, UP = THREE.Object3D.DEFAULT_UP;
 const G = 9.81, RHO = 0.98, TAU = Math.PI * 2;
-const AREA = 15 / 82;          // surface de voile par kilo : chacun a une aile à son poids (m²/kg)
-const MOST = 2.4;              // au-delà, le pilote relâche les poignées (g)
-const TURN = 1.4, DOUBLE = 0.4;  // durée d'un tonneau, délai entre deux appuis (s)
+const AREA = 13 / 90;          // surface de voile par kilo, matériel compris : chacun a une aile à son poids (m²/kg)
+const MOST = 3.4;              // au-delà, le pilote relâche les poignées (g)
+const TURN = 1.9, DOUBLE = 0.4;  // durée d'un tonneau, délai entre deux appuis (s)
 /** Hauteur et vitesse qu'il faut pour un tonneau. */
-export const ROOM = 7; const PACE = 10.5;
+export const ROOM = 20, PACE = 16;
 
-// portance, puis finesse, selon ce que font les mains
-const FREE = [0.62, 2.35], PULL = [1.3, 3.9], DIVE = [0.28, 1.9], DUMP = [0.95, 1.15];
+// profil : portance par radian d'incidence, cambrure donnée par les freins ; traînée à vide (suspentes et pilote compris), induite, des freins
+const SLOPE = 3.6, CAMBER = 0.42, BARE = 0.112, INDUCED = 0.195, FLAPS = 0.13;
+// incidence de vol selon les mains : libre, poignées tirées, élévateurs avant, demi-freins
+const FREE = 0.139, PULL = 0.17, DIVE = 0.055, SLOW = 0.15;
 
 /**
  * Petite voile de speed riding. Au sol elle allège les skis ; les deux poignées tirées, elle décolle.
- * En l'air c'est un planeur : portance et traînée selon l'incidence, virage par inclinaison, vitesse échangée contre de la hauteur.
+ * En l'air c'est un planeur chargé (finesse 3 environ, 60 km/h bras hauts) : rien ne le fait monter que sa vitesse.
+ * Tirer donne une ressource puis ralentit ; relâcher laisse plonger ; un virage coûte de la hauteur ; trop lent, trop cabré, elle décroche.
  */
 export class Wing {
   out = false;                 // dépliée ; sinon rangée dans le sac
@@ -28,43 +31,47 @@ export class Wing {
   roll = -1; way = 1;
   rolls = 0;                   // tonneaux de ce vol
   low = false;                 // tonneau refusé, trop bas ou trop lent
-  private cl = 0.28; private ld = 3; private aim = 0; private tapped = 0; private since = 9;
+  stalled = 0;                 // décrochage, 0..1
+  private cl = 0.28; private pitch = FREE; private nose = 0; private spin = 0; private sink = 0; private aim = 0; private tapped = 0; private since = 9;
   private swing = new THREE.Vector3(); private goal = new THREE.Vector3(); private u = new THREE.Vector3(); private r = new THREE.Vector3(); private f = new THREE.Vector3(); private d = new THREE.Vector3();
 
-  reset() { this.fill = this.pull = this.side = this.bank = this.load = this.rolls = 0; this.roll = -1; this.low = false; this.up.set(0, 1, 0); this.swing.set(0, 0, 0); this.cl = 0.28; this.since = 9; this.lit = false; }
+  reset() { this.fill = this.pull = this.side = this.bank = this.load = this.rolls = 0; this.roll = -1; this.low = false; this.up.set(0, 1, 0); this.swing.set(0, 0, 0); this.cl = 0.28; this.pitch = FREE; this.nose = this.spin = this.sink = this.stalled = 0; this.since = 9; this.lit = false; }
 
   get flying() { return this.out && this.fill > 0.5; }
 
-  private grip(dt: number, inp: SkiInput) { this.pull = damp(this.pull, inp.jumpHeld ? 1 : 0, 7, dt); this.side = damp(this.side, inp.steer, 9, dt); }
+  private grip(dt: number, inp: SkiInput, air: boolean) { this.pull = damp(this.pull, inp.jumpHeld ? 1 : air && inp.brake ? 0.45 : 0, 6, dt); this.side = damp(this.side, inp.steer, 8, dt); }
 
   /** Sur la neige : freine un peu et rend ce que la voile porte (m/s²). */
   tow(dt: number, inp: SkiInput, v: THREE.Vector3, a: THREE.Vector3) {
-    const speed = v.length(), q = 0.5 * RHO * AREA * speed * speed * this.fill ** 2; this.grip(dt, inp); this.since += dt; this.rolls = 0; this.roll = -1; this.bank = damp(this.bank, 0, 5, dt);
-    this.cl = damp(this.cl, inp.jumpHeld ? PULL[0] : inp.tuck ? 0.1 : inp.brake ? 0.15 : 0.28, inp.jumpHeld ? 5 : 8, dt); this.ld = 3;
-    a.addScaledVector(v, -q * (0.018 + this.cl * 0.12) / Math.max(speed, 1));
+    const speed = v.length(), q = 0.5 * RHO * AREA * speed * speed * this.fill ** 2; this.grip(dt, inp, false); this.since += dt; this.rolls = 0; this.roll = -1; this.bank = damp(this.bank, 0, 5, dt);
+    this.nose = this.spin = this.sink = this.stalled = 0;
+    // poignées lâches, le skieur la garde à plat au-dessus de lui : elle porte peu
+    this.cl = damp(this.cl, inp.jumpHeld ? SLOPE * PULL + CAMBER : inp.tuck ? 0.1 : inp.brake ? 0.15 : 0.28, inp.jumpHeld ? 10 : 8, dt); this.pitch = clamp((this.cl - CAMBER * this.pull) / SLOPE, 0, PULL);
+    a.addScaledVector(v, -q * (0.07 + INDUCED * this.cl * this.cl + FLAPS * this.pull * this.pull) / Math.max(speed, 1));
     return Math.min(2 * G, q * this.cl);
   }
 
   /** En l'air : fait évoluer la vitesse. */
   fly(dt: number, inp: SkiInput, v: THREE.Vector3, high: number) {
-    this.grip(dt, inp);
-    const { u, r, f } = this, speed = Math.max(0.5, v.length()), q = 0.5 * RHO * AREA * speed * speed * this.fill ** 2;
+    this.grip(dt, inp, true);
+    const { u, r, f } = this, speed = Math.max(0.5, v.length()), q = 0.5 * RHO * AREA * speed * speed * this.fill ** 2, side = Math.abs(this.side);
     this.taps(dt, inp.aim, high, speed);
-    // la brise de pente porte près du relief et s'éteint plus haut : on vole au ras de la montagne
-    const [cl, best] = inp.jumpHeld ? PULL : inp.brake ? DUMP : inp.tuck || inp.push ? DIVE : FREE, ld = best * lerp(1, 0.55, smoothstep(high, 10, 40));
-    this.cl = damp(this.cl, cl, 3.5, dt); this.ld = damp(this.ld, ld, 4, dt); this.bank = damp(this.bank, this.roll < 0 ? inp.steer * 0.92 : 0, 3.2, dt);
-    // la portance est perpendiculaire à la trajectoire et penche avec la voile
     f.copy(v).divideScalar(speed); u.copy(UP).addScaledVector(f, -f.y); if (u.lengthSq() < 0.01) u.set(0, 1, 0); u.normalize(); r.crossVectors(f, u);
-    // le pilote amortit le tangage : pas de montagnes russes sans fin
-    const path = Math.asin(clamp(f.y, -1, 1)), trim = clamp(1 - 1.1 * (path + Math.atan(1 / this.ld)), 0, 1.6);
-    let lift = Math.min(MOST * G, q * this.cl * trim / Math.max(0.6, Math.cos(this.bank)) ** 0.7);
-    const drag = q * this.cl / this.ld + 0.5 * RHO * 0.42 / 82 * (1 - this.fill) * speed * speed;
-    if (this.roll >= 0) {
-      this.roll += dt / TURN; const a = this.angle; v.addScaledVector(r, Math.sin(a) * this.way * 5 * dt); lift = Math.max(lift, 0.86 * G);
-      if (this.roll >= 1) { this.roll = -1; this.rolls++; }
-    }
-    this.load = lift / G;
-    v.addScaledVector(u, Math.cos(this.bank) * lift * dt).addScaledVector(r, Math.sin(this.bank) * lift * dt).addScaledVector(f, -Math.min(drag, speed / dt * 0.2) * dt); v.y -= G * dt;
+    // roulis : la voile s'incline avec du retard, plus vive quand elle va vite ; au ras de la neige on garde de la marge
+    const quick = 3 * clamp(speed / 16, 0.45, 1.35), lean = this.roll < 0 ? inp.steer * lerp(0.5, 1.02, smoothstep(high, 3, 18)) : 0;
+    this.spin += (quick * quick * (lean - this.bank) - 1.6 * quick * this.spin) * dt; this.bank += this.spin * dt;
+    if (this.roll >= 0) { this.roll += dt / TURN; if (this.roll >= 1) { this.roll = -1; this.rolls++; } }
+    const tilt = this.bank + this.angle * this.way, up = Math.cos(tilt);
+    // profil : l'incidence fait la portance, jusqu'au décrochage
+    const camber = CAMBER * this.pull + 0.1 * side, limit = 0.36 - 0.08 * this.pull, past = smoothstep(this.pitch, limit, limit + 0.14); this.stalled = damp(this.stalled, past, 6, dt);
+    const cl = Math.max(-0.1, SLOPE * Math.min(this.pitch, limit + 0.05) + camber) * (1 - 0.5 * past);
+    const cd = BARE + INDUCED * cl * cl + FLAPS * this.pull * this.pull + 0.05 * side * side + (inp.brake && !inp.jumpHeld ? 0.1 : 0) + 0.45 * past;
+    const lift = Math.min(MOST * G, q * cl * (this.roll < 0 ? 1 : 1 + 0.5 * up)), drag = Math.min(q * cd + 0.5 * RHO * 0.42 / 82 * (1 - this.fill) * speed * speed, speed / dt * 0.2);
+    // tangage : le pilote pend sous la voile et la ramène à son incidence ; la trajectoire suit avec du retard
+    const aim = inp.jumpHeld ? PULL : inp.brake ? SLOW : inp.tuck || inp.push ? DIVE : FREE, w = clamp(0.22 * speed, 1.6, 5), bend = (lift * up - G * Math.hypot(f.x, f.z)) / speed;
+    this.nose += (w * w * (aim - this.pitch) - 1.3 * w * (this.nose - bend)) * dt; this.pitch = clamp(this.pitch + (this.nose - bend) * dt, -0.12, 0.7);
+    this.load = lift / G; this.sink = Math.atan2(drag, Math.max(0.5, lift)) + 0.9 * (this.pitch - aim);
+    v.addScaledVector(u, up * lift * dt).addScaledVector(r, Math.sin(tilt) * lift * dt).addScaledVector(f, -drag * dt); v.y -= G * dt;
   }
 
   /** Deux appuis rapides du même côté : la voile passe sous le pilote. */
@@ -85,9 +92,9 @@ export class Wing {
     this.fill = clamp(this.fill + dt * (lit && (sk.airborne || speed > (this.lit ? 2.6 : 4.2)) ? 1.15 : sk.fallen > 0 ? -2.2 : -1.6), 0, 1); this.lit = lit && this.fill > 0 && (sk.airborne || speed > 2.6);
     f.set(Math.sin(sk.heading), 0, Math.cos(sk.heading)); r.crossVectors(f, UP);
     if (sk.airborne && this.fill > 0.4) {
-      // sous voile, tout est en ligne avec la charge ; la voile recule quand on tire, plonge devant quand on pique
-      f.copy(sk.vel).normalize(); u.copy(UP).addScaledVector(f, -f.y).normalize(); r.crossVectors(f, u); const a = this.bank + this.angle * this.way, ahead = 0.16 * (1 - this.pull) - 0.14 * this.pull;
-      goal.copy(u).lerp(UP, 0.6).normalize().multiplyScalar(Math.cos(a)).addScaledVector(r, Math.sin(a)).addScaledVector(f, ahead).normalize();
+      // sous voile, tout est en ligne avec la force de l'air : la voile recule quand on tire, plonge devant quand on relâche
+      f.copy(sk.vel).normalize(); u.copy(UP).addScaledVector(f, -f.y).normalize(); r.crossVectors(f, u); const a = this.bank + this.angle * this.way, back = clamp(this.sink, -0.5, 0.9);
+      goal.copy(u).multiplyScalar(Math.cos(a)).addScaledVector(r, Math.sin(a)).multiplyScalar(Math.cos(back)).addScaledVector(f, -Math.sin(back)).normalize();
     } else {
       // jamais entre la caméra et le skieur
       const back = lerp(0.62, 0.2 + 0.1 * this.pull, smoothstep(this.fill, 0.1, 0.8));

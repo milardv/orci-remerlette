@@ -44,7 +44,7 @@ const BUTTONS: Spec[] = [
   { action: 'jump', icon: 'horn', label: 'Klaxon', modes: ['sled'], x: 158, y: 146 },
   { action: 'forward', icon: 'fast', label: 'Élan', modes: ['outing'], x: 72, y: 76, size: 96 },
   { action: 'brake', icon: 'brake', label: 'Frein', modes: ['outing'], x: 172, y: 58, size: 76 },
-  { action: 'jump', icon: 'up', label: 'Monter', modes: ['wing'], x: 72, y: 76, size: 100 },
+  { action: 'jump', icon: 'up', label: 'Tirer', modes: ['wing'], x: 72, y: 76, size: 100 },
   { action: 'brake', icon: 'brake', label: 'Frein', modes: ['wing'], x: 174, y: 58, size: 76 },
   { action: 'tuck', icon: 'tuck', label: 'Piquer', modes: ['wing'], x: 138, y: 150, size: 74 },
   { action: 'jump', icon: 'beer', label: 'Boire', modes: ['walk'], x: 72, y: 76, size: 90 },

@@ -109,7 +109,7 @@ import { alias, DRUNK, FIGURES, STYLES, turnOf } from './player/figures';
 import { CareerBoard } from './ui/career';
 import { Hello } from './ui/hello';
 import { Canopy } from './player/canopy';
-import { ROOM } from './player/wing';
+import { PACE, ROOM } from './player/wing';
 import { Commands, keys, type Command, type Reminder } from './ui/commands';
 import { settings, saveSettings, onSettings, resetBindings, keyLabel, ACTIONS, type Action } from './settings';
 
@@ -811,7 +811,7 @@ class Game {
     if (mode === 'ski') {
       if (!racing) all.push({ label: 'Sortir le drone', key: 'drone' }, { label: rideOf(this.avatar.look).off, key: 'skis' });
       all.push({ label: racing ? 'Revenir sur la piste' : 'Revenir au départ', key: 'respawn', run: () => { this.sure = true; } });
-      if (this.skier.wing.out) held.push(['Tourner, incliner la voile', keys('left', 'right')], ['Prendre de l\'élan, piquer en vol', keys('forward')], ['Schuss', keys('tuck')], ['Décoller, monter, se poser doucement', `${keys('jump')} tenu`], ['Freiner, descendre en vol', keys('brake')], ['Tonneau', `${keys('left')} ${keys('left')} ou ${keys('right')} ${keys('right')}`]);
+      if (this.skier.wing.out) held.push(['Tourner, incliner la voile', keys('left', 'right')], ['Prendre de l\'élan, piquer en vol', keys('forward')], ['Schuss', keys('tuck')], ['Tirer : décoller, remonter, arrondir', `${keys('jump')} 1 à 2 s`], ['Freiner, ralentir en vol', keys('brake')], ['Tonneau', `${keys('left')} ${keys('left')} ou ${keys('right')} ${keys('right')}`]);
       else held.push(['Tourner', keys('left', 'right')], [this.form.poles ? 'Pousser sur les bâtons' : 'Prendre de l\'élan', keys('forward')], ['Schuss', keys('tuck')], ['Freiner', keys('brake')], ['Sauter, plus haut si tu tiens', keys('jump')], ['Figure en vol', '← ↑ ↓ →'], ['Pose en vol', `${keys('jump')} tenu, puis ← ↑ ↓ →`]);
     } else if (mode === 'lift') {
       if (ride) all.push({ label: ride.phase === 'approach' ? 'Quitter la file' : ride.tow ? 'Lâcher la perche' : 'Barre du siège', key: 'lift' }, { label: ride.phase === 'approach' ? 'Passer devant' : 'Arriver en haut', key: 'skip' });
@@ -1868,7 +1868,7 @@ class Game {
     wing.out = free; this.tricks.reset(); this.gesture.reset(); this.rolled = 0;
     if (!free) { wing.reset(); if (kit && ski) this.toast('Voile au sac', 'Ici, on reste sur les skis'); return; }
     if (this.taught) return; this.taught = true; const k = (a: Action) => keyLabel(settings.bindings[a][0]);
-    this.toast('Speed riding', `Prends de la vitesse, la voile se gonfle. Tiens ${TOUCH ? 'Monter' : k('jump')} pour décoller`);
+    this.toast('Speed riding', `Prends de la vitesse, la voile se gonfle. À 50 km/h, ${TOUCH ? 'Tirer' : k('jump')} te fait décoller`);
   }
   private taught = false;
   /** Tissu et suspentes, une fois le corps posé. */
@@ -1884,13 +1884,15 @@ class Game {
   /** Traction d'une main, 0..1. */
   private tug(i: number) { const { pull, side, fill } = this.skier.wing; return THREE.MathUtils.lerp(0.85, THREE.MathUtils.clamp(0.8 * pull + 0.7 * Math.max(0, i ? -side : side), 0, 1), THREE.MathUtils.smoothstep(fill, 0, 0.8)); }
   /** Vol sous voile : départ, tonneaux et bilan. Il a ses propres records, à part de ceux des sauts. */
+  private mushy = false;
   private soar(wasFlying: boolean) {
     const sk = this.skier, { wing } = sk, { career, audio } = this; $('freestyle').classList.add('hidden');
     if (sk.airborne) {
       if (!wasFlying) { this.rolled = 0; audio.play('swing', 0.6, 0.7); }
       this.flown = sk.airTime;
       if (wing.rolls > this.rolled) { this.rolled = wing.rolls; career.add('rolls'); audio.play('gate', 0.5); navigator.vibrate?.(30); this.toast(this.rolled > 1 ? `${this.rolled} tonneaux` : 'Tonneau', 'Repose-toi en douceur'); }
-      if (wing.low) { wing.low = false; this.toast('Pas encore de tonneau', sk.clearance < ROOM ? `Prends ${ROOM} m de hauteur` : 'Prends de la vitesse'); }
+      if (wing.stalled > 0.5 && !this.mushy) { this.mushy = true; audio.play('swing', 0.6, 0.6); navigator.vibrate?.(60); this.toast('Décrochage', 'Trop lent : lâche les poignées, la voile replonge'); } else if (wing.stalled < 0.1) this.mushy = false;
+      if (wing.low) { wing.low = false; this.toast('Pas encore de tonneau', sk.speed >= PACE ? `Prends ${ROOM} m de hauteur` : 'Pique pour prendre de la vitesse'); }
       return;
     }
     if (!wasFlying) return;

@@ -386,7 +386,7 @@ export class Skier {
     if (this.hold && speed > 4) a.addScaledVector(v, -this.hold * (1 - 4 / speed));
     v.addScaledVector(a, dt);
     // les deux poignées tirées, la voile porte plus que le poids
-    if (borne > G * n.y && inp.jumpHeld) { v.addScaledVector(n, 2.4); this.launch(false); }
+    if (borne > G * n.y && inp.jumpHeld) { v.addScaledVector(n, 0.9); this.launch(false); }
     if (pop > 0) {
       v.addScaledVector(n, pop * 0.8).y += pop * 0.2;
       this.launch(false);
