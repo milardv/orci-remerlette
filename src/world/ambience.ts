@@ -193,8 +193,11 @@ export class Ambience {
     const lit = atmo.dome.intensity / 1.7; uShadow.value.copy(atmo.dome.color).multiplyScalar(lit); uShadow.value.r /= DOME[0].r; uShadow.value.g /= DOME[0].g; uShadow.value.b /= DOME[0].b;
     uShine.value.copy(atmo.sun.color).multiplyScalar(atmo.sun.intensity / 4.3); uShine.value.r /= SUN.r; uShine.value.g /= SUN.g; uShine.value.b /= SUN.b;
     uNight.value = 1 - smoothstep(e, -0.08, 0.12);
+    const m = this.mood; m.clear = this.glare; m.thick = clamp(k * 0.8 + 0.3 * now.fall, 0, 1); m.gold = gold; m.night = night; m.grey = g;
     this.level = clamp(0.35 * lit + 0.65 * Math.max(up * (1 - 0.35 * Math.max(g, k * 0.5)), 0.25 * lit), 0.08, 1);
   }
+  /** Lumière du moment, pour la finition de l'image : soleil visible, air chargé, or du soir, nuit, gris. */
+  readonly mood = { clear: 1, thick: 0, gold: 0, night: 0, grey: 0 };
   /** Clarté de la neige soulevée, 0..1. */
   level = 1;
 }

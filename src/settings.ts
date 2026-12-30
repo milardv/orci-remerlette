@@ -47,6 +47,8 @@ export interface Settings {
   fps: number;            // images par seconde au plus, 0 : celles de l'écran
   showPerf: boolean;
   shadows: boolean;
+  polish: boolean;        // rayons du soleil, creux ombrés, reflets des lacs
+  blur: number;           // flou de mouvement
   pisteHelpers: boolean;  // bordures de piste lumineuses autour du joueur
   fov: number;
   camDistance: number;    // multiplicateur
@@ -70,6 +72,7 @@ export interface Settings {
 // un téléphone part sur les réglages légers
 const DEFAULTS: Settings = {
   headFx: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.3 : 1,
+  polish: true, blur: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 0.6,
   sky: 'sun', hour: NOON, powder: false, depth: 30, tipsy: true, ranks: true, wild: true, quality: matchMedia('(pointer: coarse)').matches ? 0 : 1, renderScale: 1, adaptive: true, showPerf: false, fps: matchMedia('(pointer: coarse)').matches ? 60 : 0, shadows: true, pisteHelpers: false, fov: 78, camDistance: 0.6, camAutoCenter: true, mouseSens: 1, invertY: false, steerSens: 1, speedFx: 1, slowFall: true, slowTrick: true,
   master: 0.8, sfx: 1, ambience: 0.7, music: 0.5,
   touchSize: 1, touchOpacity: 0.75, touchSwap: false,

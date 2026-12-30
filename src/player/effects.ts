@@ -8,6 +8,7 @@ import type { SnowTracks } from './tracks';
 const N = 4200;
 const TRACK = 700;
 const AIR = 700, AIR_BOX = 36;
+const DUST = TOUCH ? 350 : 900, DUST_BOX = 18;
 
 function sprite() {
   // bouffée déchirée : amas de petites taches, plus dense au centre
@@ -63,11 +64,11 @@ export class Effects {
     const mat = new THREE.PointsMaterial({ size: 0.3, map: sprite(), transparent: true, depthWrite: false, sizeAttenuation: true });
     mat.color.copy(PLAIN); this.snowMat = mat;
     mat.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute float alpha, grain; varying float vA, vG, vR;\nvoid main() { vA = alpha; vG = grain; vR = float(gl_VertexID) * 2.4;')
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute float alpha, grain; varying float vA, vG, vR, vBack; uniform vec3 uSun; uniform float uLit;\nvoid main() { vBack = pow(max(dot(normalize(position - cameraPosition), uSun), 0.0), 5.0) * uLit; vA = alpha; vG = grain; vR = float(gl_VertexID) * 2.4;')
         .replace('gl_PointSize = size;', 'gl_PointSize = size * grain * (0.6 + (1.0 - vA) * 1.6);');
-      sh.uniforms.uArc = this.arc;
+      sh.uniforms.uArc = this.arc; sh.uniforms.uSun = this.toSun; sh.uniforms.uLit = this.lit;
       // arc-en-ciel : la teinte avance d'un flocon au suivant
-      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'uniform float uArc; varying float vA, vG, vR;\nvoid main() {')
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'uniform float uArc; varying float vA, vG, vR, vBack;\nvoid main() {')
         .replace('#include <color_fragment>', '#include <color_fragment>\nif (uArc > 0.5) diffuseColor.rgb *= mix(vec3(0.12), vec3(1.25), clamp(abs(fract(vR * 0.0028 + vec3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0));')
         // chaque bouffée tourne différemment ; les grains fins sont nets, les nuages translucides
         .replace('#include <map_particle_fragment>', `vec2 pc = gl_PointCoord - 0.5; float cr = cos(vR), sr = sin(vR);
@@ -75,7 +76,9 @@ export class Effects {
           diffuseColor.a *= vG < 0.5 ? smoothstep(0.5, 0.1, length(pc)) * 0.9 : puffA * mix(0.95, 0.62, smoothstep(0.8, 3.2, vG));`)
         // mottes et creux du nuage dans l'ombre : sans cela, blanc sur blanc, la gerbe disparaît
         .replace('#include <opaque_fragment>', `float shade = fract(vR * 0.2575); vec2 lit = gl_PointCoord - 0.5;
-          outgoingLight *= mix(vec3(0.4, 0.51, 0.72), vec3(1.0), clamp(shade * 1.1 - lit.y * 1.1, 0.0, 1.0));
+          outgoingLight *= mix(vec3(0.4, 0.51, 0.72), vec3(1.0), clamp(shade * 1.1 - lit.y * 1.1 + vBack, 0.0, 1.0));
+          // face au soleil, la poudre s'allume de l'intérieur
+          outgoingLight += vec3(1.0, 0.86, 0.64) * vBack * 0.9;
           #include <opaque_fragment>`)
         .replace('#include <premultiplied_alpha_fragment>', 'gl_FragColor.a *= clamp(vA * 1.6, 0.0, 1.0);\n#include <premultiplied_alpha_fragment>');
     };
@@ -108,6 +111,29 @@ export class Effects {
     this.airMat.color.setScalar(1.5);
     const air = new THREE.LineSegments(this.airGeo, this.airMat); air.frustumCulled = false; air.renderOrder = 2;
     scene.add(air);
+
+    // poussière de diamant : cristaux qui scintillent dans l'air froid, surtout vers le soleil ; tout se passe sur la carte graphique
+    const g = new THREE.BufferGeometry(), seeds = new Float32Array(DUST * 3).map(() => Math.random() * DUST_BOX); g.setAttribute('position', new THREE.BufferAttribute(seeds, 3));
+    this.dust = new THREE.Points(g, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uEye: { value: new THREE.Vector3() }, uT: { value: 0 }, uK: { value: 0 }, uSun: this.toSun, uTall: { value: 720 } },
+      vertexShader: `uniform vec3 uEye, uSun; uniform float uT, uK, uTall; varying float vA;
+        void main() {
+          float id = float(gl_VertexID); vec3 p = position + vec3(0.35 * uT + 0.5 * sin(uT * 0.4 + id), -0.22 * uT, 0.18 * uT + 0.4 * sin(uT * 0.33 + id * 1.7));
+          vec3 off = mod(p - uEye, ${DUST_BOX.toFixed(1)}) - ${(DUST_BOX / 2).toFixed(1)}; vec4 view = viewMatrix * vec4(uEye + off, 1.0); float d = length(off);
+          // chaque cristal tourne sur lui-même et n'accroche la lumière qu'un instant
+          float turn = sin(uT * (1.3 + fract(id * 0.618) * 3.4) + id * 2.4), flash = pow(max(turn, 0.0), 14.0), toward = 0.5 + 0.5 * dot(off / max(d, 0.01), uSun);
+          vA = uK * flash * (0.12 + 0.88 * toward * toward * toward) * smoothstep(0.5, 1.6, d) * (1.0 - smoothstep(${(DUST_BOX * 0.34).toFixed(1)}, ${(DUST_BOX / 2).toFixed(1)}, d));
+          gl_Position = projectionMatrix * view; gl_PointSize = vA < 0.02 ? 0.0 : clamp(uTall * 0.02 / d, 1.6, 7.0) * (uTall / 900.0 + 0.4);
+        }`,
+      fragmentShader: `varying float vA; void main() { vec2 p = gl_PointCoord - 0.5; float r = length(p), ray = max(0.0, 1.0 - 26.0 * abs(p.x * p.y) - 1.9 * r); gl_FragColor = vec4(vec3(1.0, 0.97, 0.9) * vA * (smoothstep(0.5, 0.0, r) * 0.6 + ray * 0.6), 1.0); }`,
+    })); this.dust.frustumCulled = false; this.dust.renderOrder = 34; this.dust.visible = false; scene.add(this.dust);
+  }
+
+  private dust: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>; private toSun = { value: new THREE.Vector3(0, 1, 0) }; private lit = { value: 1 };
+  /** Lumière du soleil sur la neige en l'air. */
+  sparkle(camera: THREE.Camera, sun: THREE.Vector3, mood: { clear: number; gold: number; thick: number }, inside: boolean, tall: number) {
+    this.toSun.value.copy(sun); this.lit.value = mood.clear; const u = this.dust.material.uniforms, k = inside ? 0 : mood.clear * (0.55 + 0.45 * mood.gold); this.dust.visible = k > 0.03; if (!this.dust.visible) return;
+    u.uEye.value.copy(camera.position); u.uT.value = performance.now() / 1000 % 3600; u.uK.value = k; u.uTall.value = tall;
   }
 
   private flying = true;

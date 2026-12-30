@@ -23,17 +23,21 @@ export class Weather {
 
   constructor(private air: Ambience, atmo: Atmosphere, private fx: Effects, private ground: (x: number, z: number) => number) {
     this.ice = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { uSun: { value: atmo.sunDir } },
+      transparent: true, depthWrite: false, uniforms: { uSun: { value: atmo.sunDir }, uSky: { value: atmo.dome.color } },
       vertexShader: `varying vec2 vUv; varying vec3 vW; varying float vD;
         void main() { vUv = uv; vW = position; vec4 p = modelViewMatrix * vec4(position, 1.0); vD = -p.z; p.xyz *= 1.0 - 0.02 * smoothstep(8.0, 120.0, vD); gl_Position = projectionMatrix * p; }`,
-      fragmentShader: `uniform vec3 uSun; varying vec2 vUv; varying vec3 vW; varying float vD;
+      fragmentShader: `uniform vec3 uSun, uSky; varying vec2 vUv; varying vec3 vW; varying float vD;
         void main() {
           float r = length(vUv) + 0.09 * sin(vW.x * 1.3 + vW.z * 0.7) + 0.06 * sin(vW.z * 2.1 - vW.x * 0.9), a = 1.0 - smoothstep(0.72, 1.0, r);
           if (a < 0.01) discard;
           vec3 n = normalize(cross(dFdx(vW), dFdy(vW))); if (n.y < 0.0) n = -n;
-          vec3 eye = normalize(cameraPosition - vW);
-          float veins = 0.5 + 0.5 * sin(vW.x * 2.3 + sin(vW.z * 1.7) * 1.6 + vW.z * 0.6), rim = pow(1.0 - max(dot(n, eye), 0.0), 3.0), glint = pow(max(dot(reflect(-uSun, n), eye), 0.0), 40.0);
-          vec3 c = mix(vec3(0.19, 0.42, 0.60), vec3(0.42, 0.66, 0.80), veins * 0.55 + rim * 0.6) + glint * vec3(1.0, 0.94, 0.82);
+          // ondes figées et rayures de carres : la plaque n'est pas un miroir parfait
+          n = normalize(n + (1.0 - smoothstep(20.0, 70.0, vD)) * vec3(0.035 * sin(vW.x * 5.1 + 2.0 * sin(vW.z * 3.3)), 0.0, 0.035 * sin(vW.z * 4.3 + 2.0 * sin(vW.x * 2.9))));
+          vec3 eye = normalize(cameraPosition - vW), ray = reflect(-eye, n);
+          float veins = 0.5 + 0.5 * sin(vW.x * 2.3 + sin(vW.z * 1.7) * 1.6 + vW.z * 0.6), rim = pow(1.0 - max(dot(n, eye), 0.0), 3.0), glint = pow(max(dot(ray, uSun), 0.0), 160.0) * 1.4 + 0.25 * pow(max(dot(ray, uSun), 0.0), 18.0);
+          vec3 c = mix(vec3(0.19, 0.42, 0.60), vec3(0.42, 0.66, 0.80), veins * 0.55);
+          // le ciel s'y reflète, de plus en plus quand le regard rase la glace
+          vec3 sky = mix(vec3(0.5, 0.7, 0.86), uSky * vec3(0.5, 0.72, 0.95), smoothstep(0.0, 0.5, ray.y)); c = mix(c, sky, clamp(0.06 + rim * 0.6, 0.0, 0.5)) + glint * vec3(1.0, 0.94, 0.82);
           gl_FragColor = vec4(c, a * (0.62 + 0.2 * veins) * (1.0 - smoothstep(180.0, 260.0, vD)));
           #include <colorspace_fragment>
         }`,

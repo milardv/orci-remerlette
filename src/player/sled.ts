@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { reflective } from '../world/gleam';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Avatar } from './avatar';
 import type { Holds } from './stunts';
@@ -15,7 +16,7 @@ export function sledParts() {
     scene.traverse(o => {
       const m = o as THREE.Mesh; if (!m.isMesh) return;
       const s = m.material as THREE.MeshStandardMaterial; m.castShadow = s.name !== 'Verre'; m.receiveShadow = true;
-      if (s.name === 'Verre') { s.transparent = true; s.opacity = 0.2; s.depthWrite = false; }
+      reflective(s); if (s.name === 'Verre') { s.transparent = true; s.opacity = 0.2; s.depthWrite = false; }
       if (s.name === 'Phare') { s.emissive.set(0xfff1d0); s.emissiveIntensity = 1.6; }
       if (s.name === 'FeuArriere') { s.emissive.set(0xff1408); s.emissiveIntensity = 1.1; }
     });

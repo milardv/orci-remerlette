@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { THROUGH_GLSL } from '../world/shading';
+import { reflective } from '../world/gleam';
 import { inherit } from '../world/lighten';
 import { NOISE_GLSL, uGrit } from '../world/noise';
 import { backing, buildOf, mould } from './build';
@@ -328,12 +330,16 @@ export function material(kind: string, l: Look, shade: THREE.IUniform<number>, o
     });
     sh.vertexShader = sh.vertexShader.replace('void main() {', `attribute vec4 color; attribute vec3 rest; varying vec3 vRest, vRestN; varying vec4 vPaint;
 void main() { vRest = rest * ${UNIT}; vRestN = normal; vPaint = color;`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${RELIEF}`).replace('void main() {', `${COMMON}\nuniform float uZip;\nvoid main() { ${BRUSHED.test(kind) ? MELT : ''}`)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${RELIEF}`).replace('void main() {', `${COMMON}\n${THROUGH_GLSL}\nuniform float uZip;\nvoid main() { ${BRUSHED.test(kind) ? MELT : ''}`)
       .replace('#include <map_fragment>', `float rough = 0.7, glow = 0.0, relief = 0.0; { ${PAINT[kind]}
         diffuseColor.rgb = c * mix(0.42, 1.0, vPaint.r) * uShade; }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * glow;');
+    // peau : le passage à l'ombre tire sur le rouge, le bord des oreilles et du nez s'allume à contre-jour
+    if (kind === 'Peau' || kind === 'Visage') sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      reflectedLight.directDiffuse += directLight.color * diffuseColor.rgb * 0.31831 * seep(normal, directLight.direction, geometryViewDir, 0.4, vec3(1.0, 0.34, 0.2), 0.7 * pow(1.0 - max(dot(normal, geometryViewDir), 0.0), 2.0));`);
   };
+  reflective(m);
   m.customProgramCacheKey = () => 'tenue-' + kind;
   return m;
 }

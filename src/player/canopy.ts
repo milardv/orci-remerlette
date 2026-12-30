@@ -65,7 +65,11 @@ export class Canopy {
           cloth *= 1.0 - 0.3 * smoothstep(0.93, 1.0, cell); cloth *= mix(0.86, 1.0, vSail.z);
           diffuseColor.rgb = cloth;`)
         // la lumière traverse le tissu
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.16;');
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.1;')
+        // soleil derrière la toile : elle s'illumine dans sa couleur, coutures plus sombres
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          float behind = max(-dot(normal, directLight.direction), 0.0);
+          reflectedLight.directDiffuse += directLight.color * diffuseColor.rgb * diffuseColor.rgb * behind * 0.3 * (0.65 + 0.35 * vSail.z);`);
     };
     m.customProgramCacheKey = () => 'voile';
     this.fabric = new THREE.Mesh(build(), m); this.fabric.castShadow = true; this.fabric.receiveShadow = false; this.fabric.matrixAutoUpdate = false; this.fabric.frustumCulled = false;

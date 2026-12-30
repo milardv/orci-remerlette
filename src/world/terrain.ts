@@ -3,6 +3,7 @@ import { reach } from './lighten';
 import type { Loaded } from './data';
 import { NOISE_GLSL, uGrit } from './noise';
 import { FLOW_GLSL, LAYER_GLSL, PASS_SIZE, periodicNoise, tile, type SnowCover } from './snow';
+import { THROUGH_GLSL } from './shading';
 import { matte } from './matte';
 import { DIFF_COLOR } from './pistes';
 
@@ -285,6 +286,7 @@ vec3 reliefNormal(vec2 p) {
   return normalize(vec3(-s.x, 2.0 * uCell, -s.y));
 }
 vec3 gWN; vec4 gBorder; float gSunVis; float gAO; vec4 gSp;
+${THROUGH_GLSL}
 void main() {`)
         .replace('#include <map_fragment>', `
           vec2 tuv = (vWP.xz + uHalf) / (2.0 * uHalf);
@@ -394,6 +396,9 @@ ${relief}
           // neige à l'ombre : forte lumière du ciel en altitude, teinte bleutée
           reflectedLight.indirectDiffuse *= gAO;
           reflectedLight.indirectSpecular *= gAO;
+          // la neige laisse filer la lumière : passage à l'ombre adouci et bleuté, crêtes des bosses qui luisent à contre-jour
+          reflectedLight.directDiffuse += directLight.color * gSunVis * diffuseColor.rgb * 0.31831 * (1.0 - gSp.b)
+            * seep(gWN, uSunDir, normalize(cameraPosition - vWP), 0.32, vec3(0.42, 0.68, 0.95), 0.55 * smoothstep(0.35, 0.9, lump.r) * (1.0 - smoothstep(20.0, 160.0, dist)));
 ${this.level === 1 ? `// reflet du soleil rasant, sans l'éclairage physique complet
           vec3 toEye = normalize(cameraPosition - vWP), halfway = normalize(toEye + uSunDir);
           float shine = 2.0 / max(0.02, gRough * gRough * gRough * gRough), rim = 1.0 - max(dot(toEye, halfway), 0.0), rim2 = rim * rim;

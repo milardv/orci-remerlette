@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { reflective } from '../world/gleam';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { PALETTE, type Look } from './look';
 import type { StyleSlot } from './figures';
@@ -62,7 +63,7 @@ const tint = (m: THREE.MeshStandardMaterial, l: Look, shade: THREE.IUniform<numb
       .replace('#include <map_fragment>', art ? 'vec3 art = texture2D(map, vMapUv).rgb; diffuseColor.rgb = uA * art.r + uB * art.g + vec3(.88) * art.b + vec3(.018);' : '#include <map_fragment>')
       .replace('#include <opaque_fragment>', 'outgoingLight *= uShade;\n#include <opaque_fragment>');
   };
-  c.customProgramCacheKey = () => art ? 'engin-decor' : 'engin'; return c;
+  c.customProgramCacheKey = () => art ? 'engin-decor' : 'engin'; reflective(c); return c;
 };
 
 /** Réglages de chaque engin : porté à pied, tenu par la main droite, hauteur d'appui quand il se penche. */

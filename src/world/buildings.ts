@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { EMBOSS_GLSL } from './shading';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Building, Loaded } from './data';
 import { NOISE_GLSL, uGrit } from './noise';
@@ -214,11 +215,14 @@ vec3 matCol(float m, vec2 uv, vec3 wood, vec3 stucco, vec3 stone) {
   if (m < 6.5) return wood;
   return stucco;
 }
-float gSun; float gRough; float gMetal;
+float gSun; float gRough; float gMetal; float gHigh;
+${EMBOSS_GLSL}
+// moellons en lits décalés : x teinte de la pierre, y distance au joint
+vec2 blocks(vec2 uv) { vec2 b = uv * vec2(1.9, 3.6); b.x += hash12(vec2(floor(b.y), 0.0)); vec2 g = abs(fract(b + 0.5) - 0.5); return vec2(hash12(floor(b)), min(g.x, g.y * 1.6)); }
 void main() {`)
         .replace('#include <map_fragment>', `
           gSun = texture(uLightT, (vWP.xz + uHalf) / (2.0 * uHalf)).r;
-          gRough = 0.85; gMetal = 0.0;
+          gRough = 0.85; gMetal = 0.0; gHigh = 0.0;
           vec3 col;
           float st = floor(vStyle + 0.5);
           if (st > 9.5) {
@@ -237,7 +241,8 @@ void main() {`)
             vec3 wood = vec3(0.48, 0.245, 0.095) * (0.8 + 0.32 * noise(vec2(u * 6.0, v * 0.4)));
             wood *= 0.92 + 0.08 * step(0.5, fract(u * 5.0));
             vec3 stucco = vec3(0.74, 0.68, 0.57) * (0.92 + 0.08 * noise(vec2(u, v) * 2.0));
-            vec3 stone = vec3(0.55, 0.52, 0.48) * (0.75 + 0.35 * noise(vec2(u * 2.5, v * 3.5)));
+            float px = fwidth(u) + fwidth(v), clear_ = 1.0 - smoothstep(0.05, 0.3, px); vec2 bl = blocks(vec2(u, v)); float joint = 1.0 - smoothstep(0.02, 0.06 + px, bl.y);
+            vec3 stone = vec3(0.55, 0.52, 0.48) * (0.72 + 0.35 * noise(vec2(u * 2.5, v * 3.5)) + (0.36 * (bl.x - 0.5) + 0.18 * joint) * clear_);
             if (st < 0.5) col = fl < 1.0 ? stone : wood;
             else if (st < 1.5) col = fl > 0.0 && fv > 0.86 ? wood : stucco;
             else if (st < 2.5) col = fl < 1.0 ? stone : wood;
@@ -257,6 +262,12 @@ void main() {`)
               vec3 c1 = matCol(m1 > 0.5 ? m1 : m0, vec2(u, v), wood, stucco, stone);
               if (c0.x >= 0.0) col = fl < 1.0 ? c0 : c1;
             }
+            // relief et poli de chaque matière, reconnue à sa couleur : bois en lames, pierre en lits, enduit taloché
+            float near_ = 1.0 - smoothstep(22.0, 60.0, length(vViewPosition));
+            float seam = 1.0 - smoothstep(0.03, 0.09 + px * 5.0, abs(fract(u * 5.0 + 0.5) - 0.5)), grain = noise(vec2(u * 46.0, v * 0.8));
+            if (distance(col, wood) < 0.01 || st > 2.5) { gHigh = 0.003 * grain - 0.012 * seam; gRough = mix(0.86, 0.6, grain); col *= 1.0 - 0.35 * seam * clear_; }
+            else if (distance(col, stone) < 0.01) { gHigh = near_ <= 0.0 ? 0.0 : 0.03 * smoothstep(0.0, 0.17, bl.y) + 0.012 * noise(vec2(u, v) * 9.0) + 0.006 * noise(vec2(u, v) * 26.0); gRough = 0.8 + 0.18 * bl.x; }
+            else { gHigh = near_ <= 0.0 ? 0.0 : 0.0035 * noise(vec2(u, v) * 33.0) + 0.003 * noise(vec2(u, v) * 12.0); gRough = 0.93; }
             // fenêtres
             float win = step(0.3, fu) * step(fu, 0.72) * step(0.28, fv) * step(fv, 0.85) * step(0.0, v);
             // résidences : portes-fenêtres sur les balcons ; commerces : vitrines au rez-de-chaussée
@@ -274,16 +285,18 @@ void main() {`)
               float mullion = 1.0 - smoothstep(0.007, 0.014 + paneWidth, abs(fu - 0.5));
               col = mix(col, wood * 0.45, mullion * (1.0 - smoothstep(30.0, 90.0, distance(cameraPosition, vWP))));
               if (uNight > 0.0) gLamp = vec3(1.0, 0.62, 0.28) * step(0.45, room) * (0.35 + 0.65 * room) * uNight * 0.9;
-              gRough = 0.15; gMetal = 0.2;
+              gRough = 0.09; gMetal = 0.4; gHigh = -0.05;
             }
             // encadrement
             float fr = (step(0.27, fu) * step(fu, 0.75) * step(0.25, fv) * step(fv, 0.88)) - win;
-            if (fr > 0.5) col = st < 0.5 || st > 1.5 ? vec3(0.9, 0.88, 0.84) : vec3(0.25, 0.17, 0.11);
+            if (fr > 0.5) gHigh = 0.02, gRough = 0.6, col = st < 0.5 || st > 1.5 ? vec3(0.9, 0.88, 0.84) : vec3(0.25, 0.17, 0.11);
             if (win > 0.5 && vInfo.y > 0.5 && fl < 1.0) col = vec3(0.55, 0.45, 0.3) * (0.6 + 0.4 * fv);   // vitrine éclairée
             // neige au pied des murs
             col = mix(vec3(0.92, 0.94, 0.97), col, smoothstep(-0.2, 0.5, v));
           }
           diffuseColor.rgb = col;`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          float near_ = 1.0 - smoothstep(22.0, 60.0, length(vViewPosition)); if (near_ > 0.0 && gHigh != 0.0) normal = emboss(normal, -vViewPosition, gHigh * near_);`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gMetal;')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += gLamp;')

@@ -6,8 +6,9 @@ import { uNight } from './hour';
 import { CHALET } from './chalet';
 import { reach } from './lighten';
 import { fade, resend } from './tiles';
+import { EMBOSS_GLSL } from './shading';
 
-function facade() {
+function facade(light: boolean) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .77 });
   mat.onBeforeCompile = shader => {
     shader.uniforms.uGrit = uGrit; shader.uniforms.uNight = uNight;
@@ -19,9 +20,9 @@ function facade() {
       vVillage = (modelMatrix * site).xyz;
       #include <project_vertex>
     `);
-    shader.fragmentShader = 'varying vec3 vVillage; uniform float uNight;\n' + NOISE_GLSL + shader.fragmentShader.replace('#include <normal_fragment_maps>', `
+    shader.fragmentShader = 'varying vec3 vVillage; uniform float uNight;\n' + NOISE_GLSL + EMBOSS_GLSL + shader.fragmentShader.replace('#include <normal_fragment_maps>', `
       #include <normal_fragment_maps>
-      vec3 base = diffuseColor.rgb;
+      vec3 base = diffuseColor.rgb; float high = 0., close = 1.-smoothstep(22.,60.,length(vViewPosition));
       vec3 nw = inverseTransformDirection(normal,viewMatrix);
       vec2 uv = vec2(dot(vVillage.xz,vec2(nw.z,-nw.x)),vVillage.y);
       if(distance(base,vec3(.0369,.0976,.1878))<.006){
@@ -34,7 +35,8 @@ function facade() {
         diffuseColor.rgb = tint*.44;
         float room = hash12(floor(uv/vec2(2.,3.))+7.);
         totalEmissiveRadiance += tint*.32*(1.-uNight) + vec3(1.,.6,.27)*step(.42,room)*(.3+.6*room)*uNight*.8;
-        roughnessFactor=.28;
+        // vitre : le vrai ciel s'y reflète
+        roughnessFactor=.09; metalnessFactor=.4;
       } else if(base.r>.93 && base.b<.3) {
         totalEmissiveRadiance += base*.88;
       } else if(base.r>base.b*1.7 && abs(nw.y)<.8){
@@ -44,14 +46,19 @@ function facade() {
         float seam=1.-smoothstep(.012,.036+width,abs(fract(plank+.5)-.5));
         float grain=noise(uv*vec2(51.,.74));
         diffuseColor.rgb*=1.+(.2*(grain-.5)+.19*(hash12(vec2(floor(plank),1.))-.5)-.56*seam)*(1.-smoothstep(.28,1.3,width));
+        high=.0035*grain-.014*seam-.004*hash12(vec2(floor(plank),4.)); roughnessFactor=mix(.88,.6,grain);
       } else if(distance(base,vec3(.292,.242,.202))<.012){
         vec2 block=uv*vec2(1.7,3.8);
         block.x+=hash12(vec2(floor(block.y),0.));
         vec2 gap=abs(fract(block+.5)-.5);
         diffuseColor.rgb*=.69+.55*hash12(floor(block))+.23*(1.-smoothstep(.015,.05+fwidth(block.y),min(gap.x,gap.y)));
-      }
-    `);
+        // pierres bombées, joints creux, faces éclatées
+        if(close>0.) high=.03*smoothstep(.0,.16,min(gap.x,gap.y*1.6))+.012*noise(uv*9.)+.006*noise(uv*27.); roughnessFactor=.8+.18*hash12(floor(block)+3.);
+      } else if(abs(nw.y)<.6) { if(close>0.) high=.0035*noise(uv*34.)+.003*noise(uv*13.); roughnessFactor=.92; }
+${light ? '' : `      if(close>0.) normal = emboss(normal,-vViewPosition,high*close);
+`}    `);
   };
+  mat.customProgramCacheKey = () => 'facade' + light;
   return mat;
 }
 
@@ -143,7 +150,7 @@ export async function village(light = false) {
   const group = new THREE.Group();
   const ids = new Set<number>();
   const shells = new Map<string, THREE.BufferGeometry[]>();
-  const mat = facade(), fronts = new Fronts(group, light);
+  const mat = facade(light), fronts = new Fronts(group, light);
   for (const obj of scene.children) {
     if (!(obj instanceof THREE.Mesh)) continue;
     if (obj.name.startsWith('IGN_')) {

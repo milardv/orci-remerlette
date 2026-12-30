@@ -87,7 +87,7 @@ export class Forest {
             vec4 ipos = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
             vSun = texture(uLightT, (ipos.xz + uHalf) / (2.0 * uHalf)).r;`);
         sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vSun;\nvoid main() {')
-          .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= vSun;');
+          .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= vSun;\n// aiguilles et rameaux traversés par le soleil\nfloat through = max(dot(-geometryViewDir, directLight.direction), 0.0); reflectedLight.directDiffuse += directLight.color * diffuseColor.rgb * vSun * through * through * through * 0.16;');
         if (alphaVeil) sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', '#include <alphatest_fragment>');
       };
       return mat;

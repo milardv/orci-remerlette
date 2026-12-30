@@ -336,6 +336,8 @@ export class SnowCover {
   /** Quantité relative de neige, 0 (pelé) à 1 (congère). */
   depth(x: number, z: number) { return this.mapAt(x, z, 0); }
 
+  /** Épaisseur de glace posée sur la neige (m). */
+  glaze: (x: number, z: number) => number = () => 0;
   /** Hauteur du dessus des skis dans la couche tassée à `press` (0..1). */
   surface(x: number, z: number, press: number) {
     const depth = this.mapAt(x, z, 0), edge = (this.mapAt(x, z, 1) - 0.5) * EDGE * 2, k = this.mapAt(x, z, 2);
@@ -343,6 +345,6 @@ export class SnowCover {
     const powder = part * ((0.05 + 0.27 * depth) * (0.65 + 0.7 * drift) + 0.05 * ripple + 0.02 * crumbs) + 0.01;
     const soft = THREE.MathUtils.lerp(0.012, THREE.MathUtils.lerp(powder, 0.012 + 0.02 * crumbs * (0.4 + depth) + smoothstep(depth, 0.58, 0.9) * (0.13 * drift + 0.05 * ripple), groomed), k);
     const off = edge - 0.7, band = Math.exp(-off * off * (off < 0 ? 2.6 : 0.55));
-    return soft * (1 - press) + band * (0.05 + 0.2 * drift + 0.24 * this.lumpAt(x, z, 0)) * (0.45 + 0.75 * depth) * k * (1 - 0.55 * press) - (sink > 0 ? sink * this.bed(x, z) * press : 0);
+    return this.glaze(x, z) + soft * (1 - press) + band * (0.05 + 0.2 * drift + 0.24 * this.lumpAt(x, z, 0)) * (0.45 + 0.75 * depth) * k * (1 - 0.55 * press) - (sink > 0 ? sink * this.bed(x, z) * press : 0);
   }
 }

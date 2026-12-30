@@ -61,7 +61,10 @@ import { DOCK, DOCK_SPEED, STAND, Tandem } from './player/tandem';
 import { Attendant } from './world/attendant';
 import { Queues } from './world/queue';
 import { fade, freeze, updateTiles, View } from './world/tiles';
-import { Display } from './display';
+import { Display, type Lens } from './display';
+import { prepareShading } from './world/shading';
+import { Gleam } from './world/gleam';
+import { Lakes } from './world/lakes';
 import { imageHeight, lighten, shadowGrain, spare } from './world/lighten';
 import { matteAll, singlePass, sortMaterials } from './world/matte';
 import { Tow } from './player/tow';
@@ -169,6 +172,7 @@ class Game {
   slalom!: Slalom;
   park!: Snowpark; bigair!: BigAir; line!: Line; kickers!: Kickers; private exits!: Exits; private porch = 0;
   town!: THREE.Group; private fronts!: Awaited<ReturnType<typeof village>>['fronts']; chalet!: Chalet; visit!: Visit; rocks!: Rocks; relief: Map3D | null = null;
+  private lakes!: Lakes; private range!: THREE.Group; private gleam: Gleam | null = null;
   snow!: SnowCover; tracks!: SnowTracks;
   private victims!: Victims;
   private rescue!: Rescue; private sos!: RescueBoard; private chase = new THREE.Vector3(); private chaseYaw = 0;
@@ -212,7 +216,7 @@ class Game {
   constructor() {
     this.renderer = new THREE.WebGLRenderer({ canvas: $('gl') as unknown as HTMLCanvasElement, antialias: false, powerPreference: 'high-performance', logarithmicDepthBuffer: false, reversedDepthBuffer: true } as THREE.WebGLRendererParameters);
     this.input = new Input($('gl'));
-    this.display = new Display(this.renderer, Q > 0 ? 4 : 0); this.fit();
+    this.display = new Display(this.renderer, Q > 0 ? 4 : 0, Q > 0); prepareShading(Q); this.fit();
     // attendre le compte rendu d'un programme fige l'image où il sert pour la première fois
     this.renderer.debug.checkShaderErrors = import.meta.env?.DEV ?? false;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
@@ -240,19 +244,20 @@ class Game {
     const L = this.L;
     await step(72, 'Ciel de février…', () => { const shadow = Q === 2 ? 4096 : Q === 1 ? 2048 : 1024; const span = Q ? 70 : 45; shadowGrain(2 * span / shadow); this.atmo = new Atmosphere(this.scene, this.renderer, L.world.sun, shadow, span); });
     await step(76, 'Relief IGN…', () => {
-      prepareSite(L); this.exits = new Exits(L);
+      prepareSite(L); this.lakes = new Lakes(L); this.exits = new Exits(L);
       this.park = new Snowpark(L.near);
       this.bigair = new BigAir(L.near);
       this.line = Line.carve(L);
       this.kickers = new Kickers(L, (x, z) => this.park.contains(x, z) || this.bigair.claims(x, z, 6) || this.line.claims(x, z, 8));
       this.scene.add(this.park.group, this.bigair.group, this.line.group, this.kickers.group);
       const mid = new THREE.Box3().setFromObject(this.park.group).getBoundingSphere(new THREE.Sphere()); fade(this.park.group, mid.center, mid.radius, 1.2);
-      this.snow = new SnowCover(L, (x, z) => this.park.contains(x, z) ? 1 : 0.85 * Math.max(this.kickers.smoothed(x, z), this.exits.smoothed(x, z), this.bigair.smoothed(x, z), this.line.smoothed(x, z)));
+      this.snow = new SnowCover(L, (x, z) => this.park.contains(x, z) ? 1 : Math.max(this.lakes.smoothed(x, z), 0.85 * Math.max(this.kickers.smoothed(x, z), this.exits.smoothed(x, z), this.bigair.smoothed(x, z), this.line.smoothed(x, z))));
+      this.snow.glaze = (x, z) => this.lakes.crust(x, z);
       this.tracks = new SnowTracks(this.renderer);
       this.snow.uniforms.uTrack.value = this.tracks.target.texture;
       this.snow.uniforms.uTrackC.value = this.tracks.center;
       this.terrain = new Terrain(L, this.park.markers, this.snow, Q); this.scene.add(this.terrain.group);
-      this.scene.add(new FarTerrain(L, Q).mesh);
+      this.scene.add(this.range = new FarTerrain(L, Q).mesh, this.lakes.build(Q > 0).group);
     });
     await step(82, `${fmt(L.trees.length / 6)} arbres et rochers…`, async () => {
       const models = await natureModels();
@@ -290,7 +295,7 @@ class Game {
       snow: (x, z) => this.snow.surface(x, z, 0.95),
       soft: (x, z) => Math.max(this.bigair.soft(x, z), this.line.soft(x, z)),
       deep: (x, z) => this.line.deep(x, z),
-      slick: (x, z) => this.weather?.slick(x, z) ?? 0,
+      slick: (x, z) => Math.max(this.weather?.slick(x, z) ?? 0, this.lakes.slick(x, z)),
       lip: (position, velocity) => this.park.lip(position, velocity) || this.bigair.lip(position, velocity) || this.line.lip(position, velocity) || this.kickers.lip(position, velocity),
       obstacle: (p, r) => {
         const tree = this.forest.hit(p.x, p.z, r), t = tree ?? this.rocks.hit(p.x, p.z, r) ?? this.details.hit(p.x, p.z, r) ?? this.queues?.hit(p.x, p.z, r);
@@ -363,6 +368,7 @@ class Game {
     singlePass(this.scene);
     for (const o of [this.lifts.group, this.town.parent!, this.details.group, this.chalet.group, this.pistes.group, this.park.group, this.bigair.group]) sortMaterials(o);
     lighten(this.scene);
+    if (Q) { this.gleam = new Gleam(this.renderer, this.atmo); this.climate.update(0, this.camera, false, false, 720); this.gleam.update(9); this.gleam.add(this.scene, [this.terrain.group, this.range, this.forest.group, this.rocks.group]); }
     this.renderer.compile(this.scene, this.camera);
     for (const o of [this.terrain.group, this.forest.group, this.rocks.group, this.buildings.mesh, this.town.parent!, this.pistes.group, this.details.group, this.kickers.group, this.bigair.group, this.line.group]) freeze(o);
     $('stat-pistes').textContent = String(new Set(L.world.pistes.filter(p => p.name && p.kind === 'downhill').map(p => p.name)).size);
@@ -1220,6 +1226,7 @@ class Game {
       toggle('Résolution adaptative', 'adaptive');
       toggle('Afficher les performances', 'showPerf');
       toggle('Ombres', 'shadows');
+      if (Q) { toggle('Reflets, rayons et creux ombrés', 'polish'); slider('Flou de mouvement', 'blur', 0, 1, 0.05, pct); }
       toggle('Bordures de piste lumineuses', 'pisteHelpers');
       slider('Champ de vision', 'fov', 50, 90, 1, v => `${v}°`);
       slider('Effets de vitesse', 'speedFx', 0, 1.5, 0.05, pct);
@@ -1527,12 +1534,23 @@ class Game {
     this.forest.update(this.camera.position, focus);
     this.rocks.update(focus, this.camera.position);
     this.chalet.update(this.state === 'play' || this.state === 'menu' ? dt : 0, this.camera.position, focus);
-    this.dawn(); this.climate.update(dt, this.camera, this.mode === 'walk' && this.visit.inside, this.mode === 'lift' && this.ride?.lift.kind === 'gondola', this.renderer.domElement.height); this.fx.shine(this.climate.level);
-    this.atmo.follow(focus);
+    this.dawn(); this.climate.update(dt, this.camera, this.mode === 'walk' && this.visit.inside, this.mode === 'lift' && this.ride?.lift.kind === 'gondola', this.renderer.domElement.height); this.fx.shine(this.climate.level); this.fx.sparkle(this.camera, this.atmo.sunDir, this.climate.mood, this.visit.inside && this.mode === 'walk', this.pixelScale * innerHeight);
+    this.atmo.follow(focus); this.gleam?.update(dt);
     this.updateAudio(dt); this.darkroom.shift()?.();
-    this.display.render(this.scene, this.camera);
+    this.lakes.tint(this.atmo.dome); if (!settings.polish || this.eased) this.lakes.still();
+    else if (this.lakes.reflect(this.renderer, this.scene, this.camera, this.terrain, focus, this.mirrored ??= [this.terrain.group, this.range, this.atmo.sky, this.atmo.clouds.mesh, this.avatar.root], innerWidth * this.pixelScale, innerHeight * this.pixelScale)) this.terrain.update(this.camera, focus, Q > 0 && this.under !== 'menu');
+    this.display.rich = settings.polish && !this.eased;
+    this.display.render(this.scene, this.camera, Q ? this.lens(dt, focus) : undefined);
     inp.endFrame();
     const spent = performance.now() - began; this.work += spent; this.worst = Math.max(this.worst, raw * 1000);
+  }
+  private mirrored: THREE.Object3D[] | null = null;
+  private shot: Lens | null = null;
+  /** Ce que la finition de l'image doit savoir du moment. */
+  private lens(dt: number, focus: THREE.Vector3) {
+    const l = this.shot ??= { sun: this.atmo.sunDir, color: this.atmo.sun.color, shadow: this.atmo.sun.shadow, body: new THREE.Vector3(), clear: 1, shaded: true, thick: 0, clearance: 2, blur: 0, dt: 0, gold: 0, night: 0, grey: 0 };
+    Object.assign(l, this.climate.mood); l.body.copy(focus).y += 1; l.clearance = this.mode === 'sled' || this.mode === 'outing' ? 3.4 : 2;
+    l.shaded = settings.shadows; l.dt = dt; l.blur = this.state === 'play' && this.mode !== 'walk' ? settings.blur : 0; return l;
   }
   /** Images en retard, et leur part dans la dernière mesure : une bonne moyenne peut cacher des à-coups. */
   private late = 0; private jerk = 0;
@@ -1574,6 +1592,8 @@ class Game {
     // entre 48 et 60 images le défilement saccade déjà : l'agrandissement net se voit moins
     if (this.fps < goal * (TOUCH ? 0.8 : 0.92) || (!TOUCH && this.jerk > 0.05 && s > min + 0.01)) {
       this.easy = 0;
+      // creux, rayons et miroirs partent avant la netteté
+      if (Q && settings.polish && !this.eased) { this.eased = true; this.eases++; this.hold = 1; return; }
       if (s > min + 0.01) {
         this.slow ??= { fps: this.fps, scale: s }; this.roof = s;
         this.setScale(Math.max(min, s - (this.fps < goal * 0.6 ? 0.2 : 0.1)));
@@ -1587,10 +1607,12 @@ class Game {
       return;
     }
     this.slow = null;
+    // tout va bien à pleine netteté : les effets reviennent, une fois seulement
+    if (this.eased && !this.spared && this.eases < 2 && s > max - 0.01 && this.fps > goal * 0.97 && this.jerk < 0.02) { if (++this.rested > 12) { this.rested = 0; this.eased = false; this.hold = 1; } } else this.rested = 0;
     // remonter doucement, et longtemps après un échec : un téléphone chaud ne refroidit pas en deux secondes
     if (this.fps > goal * 0.95 && this.jerk < 0.02 && s < max && ++this.easy >= (s + 0.1 >= this.roof ? 150 : 4)) { this.easy = 0; this.setScale(Math.min(max, s + 0.1)); }
   }
-  private spared = false;
+  private spared = false; private eased = false; private eases = 0; private rested = 0;
   private slow: { fps: number; scale: number } | null = null; private roof = Infinity; private easy = 0; private hold = 0;
 
   updateMenuCam(dt: number) {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { reflective } from '../../world/gleam';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Input } from '../../input';
 import type { Action } from '../../settings';
@@ -77,7 +78,7 @@ let kit: Promise<Kit> | null = null;
 export function gear(): Promise<Kit> {
   kit ??= new GLTFLoader().loadAsync('data/activites.glb').then(({ scene }) => {
     scene.traverse(o => {
-      const m = o as THREE.Mesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; const s = m.material as THREE.MeshStandardMaterial;
+      const m = o as THREE.Mesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; const s = m.material as THREE.MeshStandardMaterial; reflective(s);
       if (s.name === 'Phare') { s.emissive.set(0xfff0d0); s.emissiveIntensity = 1.6; } if (s.name === 'FeuArriere') { s.emissive.set(0xff1408); s.emissiveIntensity = 1.2; } if (s.name === 'Ecran') { s.emissive.set(0x2a9fc0); s.emissiveIntensity = 0.7; }
       if (s.name === 'Bouee') s.side = THREE.DoubleSide; if (s.name === 'Vitre') { s.transparent = true; s.opacity = 0.42; s.depthWrite = false; }
     });
