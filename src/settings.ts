@@ -70,7 +70,7 @@ export interface Settings {
 // un téléphone part sur les réglages légers
 const DEFAULTS: Settings = {
   headFx: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.3 : 1,
-  sky: 'sun', hour: NOON, powder: false, depth: 30, tipsy: true, ranks: true, wild: true, quality: matchMedia('(pointer: coarse)').matches ? 0 : 1, renderScale: 1, adaptive: true, showPerf: false, fps: matchMedia('(pointer: coarse)').matches ? 60 : 0, shadows: true, pisteHelpers: false, fov: 62, camDistance: 1, camAutoCenter: true, mouseSens: 1, invertY: false, steerSens: 1, speedFx: 1, slowFall: true, slowTrick: true,
+  sky: 'sun', hour: NOON, powder: false, depth: 30, tipsy: true, ranks: true, wild: true, quality: matchMedia('(pointer: coarse)').matches ? 0 : 1, renderScale: 1, adaptive: true, showPerf: false, fps: matchMedia('(pointer: coarse)').matches ? 60 : 0, shadows: true, pisteHelpers: false, fov: 78, camDistance: 0.6, camAutoCenter: true, mouseSens: 1, invertY: false, steerSens: 1, speedFx: 1, slowFall: true, slowTrick: true,
   master: 0.8, sfx: 1, ambience: 0.7, music: 0.5,
   touchSize: 1, touchOpacity: 0.75, touchSwap: false,
   bindings: DEFAULT_BINDINGS,
@@ -85,11 +85,21 @@ function load(): Settings {
       localStorage.setItem('om.leger', '1');
       if (s.quality) { s.quality = 0; s.adaptive = true; localStorage.setItem('om.settings', JSON.stringify(s)); }
     }
+    // caméra plus proche et plus large : ceux qui n'avaient touché à rien passent une fois aux nouvelles valeurs
+    if (!localStorage.getItem('om.cadre')) {
+      localStorage.setItem('om.cadre', '1'); const old = s.fov === 62 || s.camDistance === 1;
+      if (s.fov === 62) delete s.fov; if (s.camDistance === 1) delete s.camDistance;
+      if (old) localStorage.setItem('om.settings', JSON.stringify(s));
+    }
     return { ...DEFAULTS, ...s, bindings: { ...DEFAULT_BINDINGS, ...(s.bindings ?? {}) } };
   } catch { return structuredClone(DEFAULTS); }
 }
 
 export const settings: Settings = load();
+/** Recul pour ce qui est plus gros qu'un skieur (motoneige, traîneau, voile) : il se rapproche moins vite. */
+export const span = () => settings.camDistance < 1 ? Math.sqrt(settings.camDistance) : settings.camDistance;
+/** Part de l'élargissement dû à la vitesse : un champ déjà large s'ouvre moins, sans déformer les bords. */
+export const widen = () => Math.min(1, Math.max(0.25, (100 - settings.fov) / 38));
 const listeners: (() => void)[] = [];
 export function saveSettings() { localStorage.setItem('om.settings', JSON.stringify(settings)); listeners.forEach(f => f()); }
 export function onSettings(f: () => void) { listeners.push(f); }

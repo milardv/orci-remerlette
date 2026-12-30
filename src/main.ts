@@ -111,7 +111,7 @@ import { Hello } from './ui/hello';
 import { Canopy } from './player/canopy';
 import { PACE, ROOM } from './player/wing';
 import { Commands, keys, type Command, type Reminder } from './ui/commands';
-import { settings, saveSettings, onSettings, resetBindings, keyLabel, ACTIONS, type Action } from './settings';
+import { settings, saveSettings, onSettings, resetBindings, keyLabel, ACTIONS, type Action, span, widen } from './settings';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 // un seul formateur par précision : les recréer à chaque image coûtait plus cher que la physique
@@ -1699,15 +1699,15 @@ class Game {
     if (settings.camAutoCenter && !inp.orbiting && this.orbitIdle > 1.5 && v > 3) { const k = 1 - Math.exp(-dt * 1.6); this.camYaw = Math.atan2(Math.sin(this.camYaw), Math.cos(this.camYaw)) * (1 - k); this.camPitch *= 1 - k; }
     this.shock *= Math.exp(-dt * 5);
     if (this.camMode === 1 && !scene && !r.thrown) {
-      this.avatar.eyePose(this.camPos, cam.quaternion); cam.quaternion.copy(s.quat); cam.rotateY(Math.PI + this.camYaw); cam.rotateX(-this.camPitch - 0.12); this.camPos.addScaledVector(s.normal, 0.04); cam.position.copy(this.camPos); cam.fov += (settings.fov + 12 - cam.fov) * Math.min(1, dt * 5);
+      this.avatar.eyePose(this.camPos, cam.quaternion); cam.quaternion.copy(s.quat); cam.rotateY(Math.PI + this.camYaw); cam.rotateX(-this.camPitch - 0.12); this.camPos.addScaledVector(s.normal, 0.04); cam.position.copy(this.camPos); cam.fov += (settings.fov + 12 * widen() - cam.fov) * Math.min(1, dt * 5);
     } else {
       this.chaseYaw += Math.atan2(Math.sin(s.heading - this.chaseYaw), Math.cos(s.heading - this.chaseYaw)) * (1 - Math.exp(-dt * (2 + v * 0.22))); const heli = r.phase === 'air', at = scene ?? (r.thrown ? this.fall.center : s.pos);
-      const yaw = (scene ? r.mission!.heading + 0.75 + 0.05 * Math.sin(this.t * 0.4) : this.chaseYaw) + this.camYaw, dist = (scene ? heli ? 19 : 4.9 : (s.towing ? 8.2 : 6.6) + v * 0.05 + (s.airborne ? Math.min(1.6, s.air.t * 2) : 0)) * settings.camDistance * (scene ? 1 : wide), tilt = THREE.MathUtils.clamp((scene ? heli ? 0.07 : 0.36 : 0.3 - s.slope * (s.slope < 0 ? 0.75 : 0.4)) + this.camPitch, -0.15, 1.35), side = scene ? 1 : -1;
+      const yaw = (scene ? r.mission!.heading + 0.75 + 0.05 * Math.sin(this.t * 0.4) : this.chaseYaw) + this.camYaw, dist = (scene ? heli ? 19 : 4.9 : (s.towing ? 8.2 : 6.6) + v * 0.05 + (s.airborne ? Math.min(1.6, s.air.t * 2) : 0)) * span() * (scene ? 1 : wide), tilt = THREE.MathUtils.clamp((scene ? heli ? 0.07 : 0.36 : 0.3 - s.slope * (s.slope < 0 ? 0.75 : 0.4)) + this.camPitch, -0.15, 1.35), side = scene ? 1 : -1;
       const want = this.v1.set(Math.sin(yaw) * Math.cos(tilt) * dist * side, Math.sin(tilt) * dist + 0.8, Math.cos(yaw) * Math.cos(tilt) * dist * side), k = this.chase.lengthSq() ? 1 - Math.exp(-dt * (this.orbitIdle < 0.3 ? 16 : scene ? 2.4 : 7)) : 1; this.chase.lerp(want, k);
       cam.position.copy(at).add(this.chase); const low = this.L.near.height(cam.position.x, cam.position.z) + this.snow.surface(cam.position.x, cam.position.z, 0) + 0.7; if (cam.position.y < low) cam.position.y = low;
       this.buildings.collide(cam.position, 0.5); const aim = this.v2.copy(at); if (scene) { aim.y += 0.55; if (r.sky) { const up = this.v1.copy(r.sky).sub(at), l = up.length(); aim.addScaledVector(up, Math.min(9, l * 0.5) / (l || 1)); } } else { aim.addScaledVector(s.forward, 2.2 + v * 0.12); aim.y += 1.05 + Math.min(0, s.slope) * 1.6; } this.camLook.lerp(aim, this.camLook.distanceToSquared(aim) > 900 ? 1 : 1 - Math.exp(-dt * (scene ? 4 : 14)));
       if (this.shock > 0.01) { cam.position.x += Math.sin(this.t * 71) * this.shock * 0.12; cam.position.y += Math.sin(this.t * 83 + 1) * this.shock * 0.12; }
-      cam.up.set(0, 1, 0); cam.lookAt(this.camLook); this.camPos.copy(cam.position); cam.fov += (settings.fov + (scene ? heli ? 4 : -8 : 16 * Math.min(1, v / 34) * settings.speedFx) - cam.fov) * Math.min(1, dt * 4);
+      cam.up.set(0, 1, 0); cam.lookAt(this.camLook); this.camPos.copy(cam.position); cam.fov += (settings.fov + (scene ? heli ? 4 : -8 : 16 * Math.min(1, v / 34) * settings.speedFx * widen()) - cam.fov) * Math.min(1, dt * 4);
     }
     cam.updateProjectionMatrix();
   }
@@ -1806,10 +1806,10 @@ class Game {
     this.camYaw += inp.orbitX; this.camPitch = THREE.MathUtils.clamp(this.camPitch + inp.orbitY, -0.6, 1.1); if (inp.zoom) { settings.camDistance = THREE.MathUtils.clamp(settings.camDistance * (inp.zoom > 0 ? 1.1 : 1 / 1.1), 0.5, 3); saveSettings(); }
     if (inp.orbitX || inp.orbitY) this.orbitIdle = 0; else this.orbitIdle += dt; if (inp.hit('camReset')) this.camYaw = this.camPitch = 0;
     if (settings.camAutoCenter && !inp.orbiting && this.orbitIdle > 1.5 && v > 2) { const k = 1 - Math.exp(-dt * 1.6); this.camYaw = Math.atan2(Math.sin(this.camYaw), Math.cos(this.camYaw)) * (1 - k); this.camPitch *= 1 - k; }
-    const goal = settings.fov + f.fov * settings.speedFx + (this.camMode === 1 ? 10 : 0); cam.fov += (goal - cam.fov) * Math.min(1, dt * 4);
+    const goal = settings.fov + (f.fov * settings.speedFx + (this.camMode === 1 ? 10 : 0)) * widen(); cam.fov += (goal - cam.fov) * Math.min(1, dt * 4);
     if (this.camMode === 1 && o.eye(this.camPos, cam.quaternion)) { cam.rotateY(Math.PI + this.camYaw); cam.rotateX(-this.camPitch); cam.position.copy(this.camPos); }
     else {
-      this.chaseYaw += Math.atan2(Math.sin(f.yaw - this.chaseYaw), Math.cos(f.yaw - this.chaseYaw)) * (1 - Math.exp(-dt * (2.2 + v * 0.2))); const yaw = this.chaseYaw + this.camYaw, tilt = THREE.MathUtils.clamp(f.tilt + this.camPitch, -0.9, 1.35), dist = f.dist * settings.camDistance * (this.camMode === 2 ? 1.8 : 1);
+      this.chaseYaw += Math.atan2(Math.sin(f.yaw - this.chaseYaw), Math.cos(f.yaw - this.chaseYaw)) * (1 - Math.exp(-dt * (2.2 + v * 0.2))); const yaw = this.chaseYaw + this.camYaw, tilt = THREE.MathUtils.clamp(f.tilt + this.camPitch, -0.9, 1.35), dist = f.dist * span() * (this.camMode === 2 ? 1.8 : 1);
       const want = this.v1.set(-Math.sin(yaw) * Math.cos(tilt) * dist, Math.sin(tilt) * dist + f.up, -Math.cos(yaw) * Math.cos(tilt) * dist); this.chase.lerp(want, this.chase.lengthSq() ? 1 - Math.exp(-dt * (this.orbitIdle < 0.3 ? 16 : 7)) : 1); cam.position.copy(f.at).add(this.chase);
       const low = this.L.near.height(cam.position.x, cam.position.z) + this.snow.surface(cam.position.x, cam.position.z, 0) + 0.7; if (cam.position.y < low) cam.position.y = low; this.buildings.collide(cam.position, 0.5);
       const aim = this.v2.copy(f.at); aim.x += Math.sin(f.yaw) * f.ahead; aim.z += Math.cos(f.yaw) * f.ahead; aim.y += f.up; this.camLook.lerp(aim, this.camLook.distanceToSquared(aim) > 900 ? 1 : 1 - Math.exp(-dt * 14)); cam.up.set(0, 1, 0); cam.lookAt(this.camLook); this.camPos.copy(cam.position);
@@ -2286,7 +2286,7 @@ class Game {
       this.camYaw = Math.atan2(Math.sin(this.camYaw), Math.cos(this.camYaw)) * (1 - k); this.camPitch *= 1 - k;
     }
     this.avatar.root.visible = true;
-    v.view(this.camera, dt, this.camYaw, this.camPitch, settings.camDistance, this.camMode === 1);
+    v.view(this.camera, dt, this.camYaw, this.camPitch, span(), this.camMode === 1);
     this.camera.fov += (settings.fov - this.camera.fov) * Math.min(1, dt * 4); this.camera.updateProjectionMatrix();
     this.fx.update(dt, this.skier, false);
     this.fx.updateAir(dt, this.camera.position, this.v1.set(0, 0, 0), 0);
@@ -2766,7 +2766,9 @@ class Game {
     // la voile tient dans l'image : on recule et on vise plus haut
     if (this.mode === 'ski' && sk.wing.fill > 0) { const k = THREE.MathUtils.smoothstep(sk.wing.fill, 0, 0.55); back += 4.3 * k; up -= 0.2 * k; look += 1.8 * k; }
     if (this.camMode === 2) { back *= 2.4; up *= 2.6; }
-    const dist = Math.hypot(back, up) * THREE.MathUtils.lerp(settings.camDistance, Math.min(1, settings.camDistance), this.bore);
+    // de près, on vise plus bas : les skis restent dans l'image
+    if (this.mode === 'ski' && this.camMode === 0) look -= 1.1 * Math.max(0, 1 - settings.camDistance) * (1 - sk.wing.fill) * (1 - this.orbit);
+    const dist = Math.hypot(back, up) * THREE.MathUtils.lerp(this.mode === 'ski' ? THREE.MathUtils.lerp(settings.camDistance, span(), sk.wing.fill) : span(), Math.min(1, span()), this.bore);
     const pitch = THREE.MathUtils.clamp(Math.atan2(up, back) + this.camPitch + tilt * (tilt > 0 ? 0.85 : 0.4), -0.2, 1.4);
     const want = this.v1.copy(p).addScaledVector(dir, -dist * Math.cos(pitch)).addScaledVector(UP, dist * Math.sin(pitch));
     if (helmetOn) {
@@ -2824,7 +2826,7 @@ class Game {
     this.camRoll += (roll - this.camRoll) * Math.min(1, dt * 4);
     if (!helmetOn) cam.rotateZ(-this.camRoll);
     const helmet = helmetOn && this.mode === 'ski';
-    const fov = settings.fov + (helmet ? 20 : 0) + (helmet ? 12 : 24) * Math.min(1, speed / 28) ** 1.2 * fx * (1 - this.orbit) - 9 * this.orbit + (helmet ? 5 * this.helm.free * fx : 7 * this.aloft * fx);
+    const fov = settings.fov + ((helmet ? 20 : 0) + (helmet ? 12 : 24) * Math.min(1, speed / 28) ** 1.2 * fx * (1 - this.orbit) + (helmet ? 5 * this.helm.free * fx : 7 * this.aloft * fx)) * widen() - 9 * this.orbit;
     cam.fov += (fov - cam.fov) * Math.min(1, dt * 3);
     cam.near = helmetOn ? 0.07 : 0.3; cam.updateProjectionMatrix();
     this.wear(dt, helmetOn);
